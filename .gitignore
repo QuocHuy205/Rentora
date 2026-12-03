@@ -1,0 +1,16 @@
+/.gradle/
+/.kotlin/
+/.idea/
+/.rentora-local/
+/local.properties
+**/build/
+*.iml
+*.jks
+*.keystore
+**/google-services.json
+**/service-account*.json
+**/firebase-adminsdk*.json
+**/.env
+**/.env.*
+/supabase/.temp/
+/supabase/.branches/
