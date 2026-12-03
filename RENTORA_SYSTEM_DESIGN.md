@@ -742,7 +742,7 @@ Quy ước cột trạng thái theo thứ tự **L** loading, **R** rỗng/chưa
 | Android và bảo mật | **PASS** — Keystore với phiên thật, đổi tài khoản, xác nhận cấu hình thiếu Firebase, API 33 chạy root navigation và light/dark. Backup và chuyển dữ liệu được loại theo rule, release cấm cleartext, debug giới hạn local. FCM auto-init và Crashlytics collection tắt mặc định. |
 | PostgreSQL 17.12 và migration | **PASS** — hai migration fixture ở project Supabase cô lập. Hai giao dịch cạnh tranh từng tài nguyên chỉ có một kết quả thành công cho cả kỳ thuê `daterange` và lịch xem `tstzrange`. Kiểm khoảng kề nhau, rollback khi lệnh lỗi, idempotency và từ chối sửa khoản thu đã ghi. |
 | Data API, quyền và tài sản | **PASS** — guest chỉ đọc projection công khai. Policy từ chối đọc chéo nhà và chặn truy cập sau khi membership bị thu hồi. RPC tài chính từ chối tenant và chỉ cho actor có grant. Storage private cho chủ thể đúng tải lên/tải xuống và từ chối tài khoản kia. Realtime private kiểm từ chối chéo, nhận broadcast và leave. Edge health có JWT người dùng. |
-| Hosted Development | **BLOCKED** — chờ Supabase dev riêng, OAuth provider và callback Android, Firebase JSON và quyền telemetry thử. Local mặc định phục vụ Auth. Các dịch vụ Storage, Realtime và Edge được bật trong project fixture riêng cho các phép thử trên. |
+| Hosted Development | **PASS** với HTTPS Auth trên AVD, Realtime WSS, FCM HTTP v1 tới AVD và Google OAuth Debug đầu cuối trên Android 15. Phép thử policy với bảng nghiệp vụ và quyền gửi FCM từ Edge có cổng tích hợp riêng theo mục 22 của tài liệu nền tảng. |
 
 Lint có **0 lỗi, 13 cảnh báo**. Kết quả fixture xác minh tính khả thi của các cơ chế dữ liệu. Mục 20.1 là tiêu chí nghiệm thu cho schema và luồng nghiệp vụ khi triển khai từng mốc.
 

@@ -40,6 +40,7 @@ Cấp URL và publishable key thực của stack đang chạy. Cách đã kiểm
 ```powershell
 $status = (& $cli status --output json 2>$null | Out-String) | ConvertFrom-Json
 adb -s $avd reverse tcp:54321 tcp:54321
+$env:GRADLE_USER_HOME = Join-Path (Get-Location).Path '.rentora-local\gradle'
 $env:RENTORA_ENVIRONMENT = 'local'
 $env:RENTORA_SUPABASE_URL = 'http://127.0.0.1:54321'
 $env:RENTORA_SUPABASE_PUBLISHABLE_KEY = $status.PUBLISHABLE_KEY
@@ -49,7 +50,7 @@ adb -s $avd install -r app/build/outputs/apk/debug/app-debug.apk
 
 Trong app, mở **Trạng thái dịch vụ → Kiểm tra kết nối Auth**. Phép thử dùng cùng HTTP client của Supabase SDK. Nếu Health lỗi, kiểm tra stack bằng `& $cli status` và tunnel bằng `adb -s $avd reverse --list`. Khi kết thúc, gỡ tunnel bằng `adb -s $avd reverse --remove tcp:54321`.
 
-Để trở về chế độ chưa kết nối, xóa ba biến môi trường trên khỏi phiên PowerShell hoặc đặt `RENTORA_ENVIRONMENT=disabled` rồi build lại. Nếu chạy từ IDE, dùng Gradle properties tương ứng `rentora.environment`, `rentora.supabaseUrl`, `rentora.supabasePublishableKey` trong Gradle user home của máy. Gradle ưu tiên properties rồi tới biến môi trường.
+Gradle ưu tiên `rentora.environment`, `rentora.supabaseUrl`, `rentora.supabasePublishableKey` từ Gradle properties. Phiên Local dùng Gradle user home riêng để cấu hình Dev trong thư mục người dùng không ghi đè ba biến môi trường Local. Để thử `disabled`, đặt `RENTORA_ENVIRONMENT=disabled` trong chính phiên Local rồi build lại. Đóng phiên đó trước khi quay lại cấu hình Dev của IDE.
 
 Stack mặc định phục vụ Auth và Mailpit. Để kiểm Storage, Realtime, Edge và PostgreSQL bằng fixture tổng hợp, dừng stack mặc định để giải phóng cổng rồi chạy các lệnh sau trong PowerShell 7. Script tạo project `rentora-foundation-validation` riêng. Lệnh `Stop` xóa volume của project thử nghiệm.
 
@@ -69,8 +70,16 @@ try {
 1. Trong Supabase Dashboard, chọn **New project**, tạo project dev riêng trên **Free** tại **Southeast Asia (Singapore)**. Lấy **Project URL** từ **Connect** và **Publishable key** (`sb_publishable_…`) từ **Settings → API Keys**.
 2. Đặt `RENTORA_ENVIRONMENT=dev`, `RENTORA_SUPABASE_URL=https://<project-ref>.supabase.co` và `RENTORA_SUPABASE_PUBLISHABLE_KEY` trong phiên build riêng. Build lại, cài APK vào AVD và mở **Trạng thái dịch vụ → Kiểm tra kết nối Auth** để xác nhận HTTPS.
 3. Tại **Authentication → Sign In / Providers**, bật Email và **Confirm email**. Dùng tài khoản thử nghiệm trong nhóm project với SMTP mặc định. Cấu hình SMTP riêng nếu cần thử người nhận ngoài nhóm. Đăng ký **Site URL** và redirect thực ở **Authentication → URL Configuration** khi luồng email có URL đích.
-4. Với browser OAuth, vào **Google Auth Platform → Audience**, đặt **External / Testing** và thêm tài khoản thử. Tại **Clients**, tạo **Web application** với **Authorized redirect URI** đúng theo Dashboard, `https://<project-ref>.supabase.co/auth/v1/callback`. Trong **Supabase Authentication → Sign In / Providers → Google**, bật provider và nhập Web client ID và secret trực tiếp vào Dashboard.
-5. Callback của Google về Supabase và URL trả về Android là hai bước. Luồng Android hiện chọn PKCE. Đăng ký URL trả về của app trong Supabase sau khi App Link và handler trao đổi code được cấu hình ở lát cắt Auth. Chạy thử browser → Google → Supabase → Android bằng tài khoản thử trước khi đánh dấu OAuth hoàn thành.
+4. Với browser OAuth, vào **Google Auth Platform → Audience**, đặt **External / Testing** và thêm tài khoản thử. Tại **Clients**, tạo **Web application** với **Authorized redirect URI** đúng theo Dashboard, `https://<project-ref>.supabase.co/auth/v1/callback`. Trong **Supabase Authentication → Sign In / Providers → Google**, bật provider và nhập Web client ID và secret trực tiếp vào Dashboard. Nếu Google báo `redirect_uri_mismatch`, đối chiếu URI từng ký tự trên chính Web client có ID đang khai báo trong Supabase. Lưu cấu hình và bắt đầu một lượt đăng nhập mới trên Android.
+5. Trong Supabase **Authentication → URL Configuration → Redirect URLs**, thêm chính xác `vn.rentora.app.debug://auth/callback`. Đây là URI kỹ thuật của bản Debug. Google Cloud vẫn dùng `https://<project-ref>.supabase.co/auth/v1/callback`. Để kiểm trên AVD, cài APK Dev và mở Activity kiểm chứng bằng lệnh sau.
+
+   ```powershell
+   adb -s $avd shell am start -n vn.rentora.app.debug/vn.rentora.app.validation.GoogleOAuthValidationActivity
+   ```
+
+   Chọn **Thử đăng nhập Google** và dùng tài khoản thử đã có trong **Google Auth Platform → Audience → Test users** khi project ở chế độ Testing. App hiển thị **Đã đổi mã PKCE và lưu phiên Supabase** khi callback thành công. Đóng tiến trình, mở lại màn hình Rentora và xác nhận **Đã có phiên đăng nhập**. Bản Release sẽ cần App Link đã xác minh ở lát cắt Auth.
+
+6. Để kiểm Hosted Email Auth, dùng hộp thư thử có thể nhận email từ project. Xác nhận lần đăng nhập đầu bị chặn trước khi mở email xác minh, sau đó đăng nhập lại. Gửi yêu cầu recovery, kiểm link đến đúng đích đã khai báo và xác nhận mật khẩu mới dùng được. Tại **Integrations → Data API**, đối chiếu quyền mặc định của entity mới và danh sách entity được expose. Kiểm RLS và explicit grants bằng role `anon`/`authenticated` trên fixture tổng hợp có người chịu trách nhiệm dọn. Kiểm region của project và gói Free tại **Organization → Billing**.
 
 [Supabase Google provider](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) · [Supabase SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
 
@@ -79,8 +88,10 @@ try {
 1. Tạo Firebase project **Spark** dành cho dev. Đăng ký Android app có package **`vn.rentora.app.debug`**.
 2. Tải cấu hình thật và đặt tại `app/src/debug/google-services.json`. Giữ riêng config theo variant và để Google Services kiểm khớp package. Không dùng file ở root của module để áp chung cho hai variant.
 3. Chạy `.\gradlew.bat :app:processDebugGoogleServices :app:assembleDebug`, cài lên AVD Google Play và mở **Trạng thái dịch vụ**. Dòng Firebase đã khởi tạo xác nhận SDK đọc được cấu hình. FCM auto-init và Crashlytics collection tắt mặc định trong manifest.
-4. Khi đã được phép bật telemetry thử, lấy FCM token trên AVD, gửi một test message trong Firebase Console và kiểm foreground, background và trạng thái từ chối quyền thông báo. Kích hoạt test crash có kiểm soát, mở lại app và đợi báo cáo xuất hiện trong Crashlytics. Khôi phục cài đặt collection và quyền thử sau khi chạy.
+4. Khi đã được phép chạy telemetry thử, dùng AVD lấy token một lần và gửi FCM HTTP v1 tới đúng token đó. Kiểm foreground, background và trạng thái từ chối quyền thông báo, rồi thu hồi token. Khi thử Crashlytics, mở lại app sau lỗi tổng hợp và gửi báo cáo một lần. Xác nhận mục **Crashlytics** của app Debug có sự kiện `Rentora Development synthetic Crashlytics verification`. Giữ collection tự động tắt.
 5. Khi kiểm Edge → FCM HTTP v1, bật API trong project gửi, cấp quyền gửi cho danh tính server riêng và đặt credential vào Supabase Edge secrets. Gọi bằng sự kiện tổng hợp và ghi nhận kết quả gửi lẫn nhận trên AVD.
+
+6. Đối chiếu chứng chỉ khi cần tại **Firebase Console → Project settings → Your apps → Android** bằng `.\gradlew.bat :app:signingReport`. Browser OAuth dùng Web client và callback Supabase. Thêm fingerprint tại đây nếu tính năng Android tương ứng yêu cầu.
 
 Firebase chỉ tích hợp Messaging và Crashlytics. Supabase publishable key và Firebase app config là cấu hình client. Giữ service-role key, secret key, account credentials, khóa ký và FCM sender credentials ở kênh server hoặc kho secrets phù hợp.
 

@@ -10,7 +10,7 @@ Rentora dùng Kotlin, Compose, Material 3 và Hilt. Clean Architecture xác đ�
 
 Supabase phụ trách danh tính, dữ liệu nghiệp vụ, tệp và Realtime. PostgreSQL là nguồn nghiệp vụ có thẩm quyền. Repository dùng Room làm nguồn quan sát cục bộ đối với tập dữ liệu được phép cache. Firebase phụ trách FCM và Crashlytics. Edge Functions gửi FCM HTTP v1 từ sự kiện đã commit trong PostgreSQL.
 
-Project hiện dùng JDK 17, AGP 9.2.1, Gradle 9.9.3, Kotlin 2.4.21, compileSdk 37, targetSdk 36 và minSdk 26. Ba module giữ nguyên, với quản lý phiên trong network và màn hình kiểm chứng trong app. Supabase local dùng PostgreSQL 17, Auth và Mailpit. Singapore là hướng chọn cho hosted dev. Firebase dev và Google Sign-In cần cấu hình thật. Phạm vi setup kết thúc ở Android debug và dịch vụ dev.
+Project hiện dùng JDK 17, AGP 9.2.1, Gradle 9.9.3, Kotlin 2.4.21, compileSdk 37, targetSdk 36 và minSdk 26. Ba module giữ nguyên, với quản lý phiên trong network và màn hình kiểm chứng trong app. Supabase local dùng PostgreSQL 17, Auth và Mailpit. Android đã kết nối Hosted Dev qua HTTPS và nhận FCM từ Firebase Dev. Kết quả đầu cuối và phần còn chờ được ghi ở mục 22.3.
 
 ## 2. Project Overview
 
@@ -396,7 +396,7 @@ Gradle đã resolve baseline và build codegen Hilt/KSP với compileSdk 37. Com
 
 ### 10.1 Môi trường, schema và vận hành
 
-Đã cài Supabase CLI 3.5.0 vào `.rentora-local/cli` và khởi động Docker Linux engine 29.8.2. `supabase/config.jsonc` phục vụ PostgreSQL 17, PostgREST, Auth, Kong và Mailpit, giới hạn schema Data API và yêu cầu grants tường minh cho bảng mới. Kiểm thử dùng PostgreSQL 17.12, email confirmation và secure password change. Migrations, RLS, Storage, Realtime, RPC và Edge bên dưới là định hướng khi làm feature. Hosted Supabase Free và Google OAuth chưa cấu hình.
+Đã cài Supabase CLI 3.5.0 vào `.rentora-local/cli` và khởi động Docker Linux engine 29.8.2. `supabase/config.jsonc` phục vụ PostgreSQL 17, PostgREST, Auth, Kong và Mailpit, giới hạn schema Data API và yêu cầu grants tường minh cho bảng mới. Kiểm thử local dùng PostgreSQL 17.12, email confirmation và secure password change. Hosted Development đã đáp ứng Auth Health, Storage Status và Realtime WSS. Kiểm thử policy nghiệp vụ trên Hosted Development cần fixture riêng và quyền đã xác nhận.
 
 - **Provisioning.** Dùng Supabase local qua Docker và CLI 3.5.0 đã pin. Tạo một hosted development Free khi cần test trên thiết bị thật, email hoặc Realtime managed. Production tách project, credential, dữ liệu và quy trình triển khai trước khi có người dùng thật. Chọn Singapore `ap-southeast-1` sau khi duyệt xử lý dữ liệu xuyên biên giới và đo RTT p50/p95 từ nhà mạng Việt Nam. Chuyển region cần kế hoạch di chuyển project/dữ liệu.
 - **PostgreSQL.** Lấy major và extensions thực tế từ hosted project khi tạo, giữ local/CI cùng major và kiểm drift. PostgreSQL 17 là baseline ứng viên nếu Dashboard/provisioning cung cấp. PostGIS chỉ enable khi có truy vấn tọa độ, dùng Geo/GiST và kiểm query plan. pgTAP cho local test. Cron, pg_net, Vault hay Queues chỉ bật khi có luồng nền cụ thể, cùng cấu hình có thể tái lập.
@@ -554,7 +554,7 @@ Baseline bám OWASP MASVS về STORAGE, CRYPTO, AUTH, NETWORK, PLATFORM, CODE v�
 | Emulator và ADB | ADB 1.0.41 / platform-tools 37.0.0, emulator 36.4.10, WHPX khả dụng. AVD API 31 dùng trong Setup. Đợt nghiệm thu dùng `Rentora_Validation_API_33` headless với ảnh Google Play x86_64. Kiểm thử thiết bị thật DEFERRED. |
 | Docker và WSL2 | Docker client/daemon 29.8.2 hoạt động sau khi khởi động Docker Desktop hiện có. WSL báo Ubuntu-24.04 và docker-desktop dùng version 2. |
 | Supabase CLI và Node.js | Node 24.14.1 có sẵn. Supabase CLI 3.5.0 cài riêng trong workspace với npm. PostgreSQL 17.12 hoạt động trong stack local. |
-| Git và công cụ phụ | Git 2.46.0.windows.1, Firebase CLI 15.14.0 và curl có sẵn. Firebase CLI chưa cần cho build. Git đã khởi tạo cục bộ trên nhánh main. Hosted project và remote chưa được tạo. |
+| Git và công cụ phụ | Git 2.46.0.windows.1, Firebase CLI 15.14.0 và curl có sẵn. Firebase CLI đọc được cấu hình app Dev. Git quản lý lịch sử trên nhánh `main`. |
 
 [Studio matrix](https://developer.android.com/studio/releases/index#android_gradle_plugin_and_android_studio_compatibility) · [Android 17 SDK](https://developer.android.com/about/versions/17/setup-sdk) · [WHPX](https://developer.android.com/studio/run/emulator-acceleration) · [Docker Windows](https://docs.docker.com/desktop/setup/install/windows-install/)
 
@@ -717,6 +717,25 @@ Bộ instrumentation nằm trong source set `androidTest` và dùng probe trong 
 
 Kết luận **GO cho UI/UX** dựa trên bản Debug chạy trên AVD, khóa phiên đã kiểm chứng và các quyết định nghiệp vụ đã chốt. Hosted Auth, Google OAuth và Firebase tiếp tục bị chặn ở cổng tích hợp của từng lát cắt. Làm lại IDE Sync trên Android Studio hỗ trợ AGP 9.2. UI/UX chi tiết, kiểm thử thiết bị thật và triển khai nghiệp vụ thuộc các giai đoạn sau.
 
+### 22.3 Kiểm chứng Cloud Development sau nghiệm thu nền tảng
+
+| Hạng mục | Trạng thái | Bằng chứng | Vấn đề còn tồn tại | Hành động cần thực hiện |
+| --- | --- | --- | --- | --- |
+| Supabase Hosted và chuyển môi trường | PASS | Gradle user properties chọn Dev, Project URL HTTPS và publishable key hợp lệ. AVD API 33 gọi Auth Health qua cùng SDK. Chuyển Dev → Local → Dev thành công. Dev từ chối HTTP cục bộ. Auth Health thất bại khi bật chế độ máy bay và đạt khi kết nối lại. | Region và plan cần quyền quản trị. | Đối chiếu Project/Organization Settings trong Supabase Dashboard. |
+| Cấu hình Hosted Auth | PASS | `/auth/v1/settings` HTTP 200. Email và Google bật, cho phép đăng ký, yêu cầu xác minh email, tắt anonymous sign-in. | Email signup, verification và recovery đầu cuối cần hộp thư thử. | Chạy các bước Email Auth trong README với hộp thư kiểm thử. |
+| Supabase Data API | PASS ở mức gateway | Truy cập quan hệ thăm dò không tồn tại trả `404 PGRST205`. REST root với publishable key trả `401`. | Chưa kiểm dữ liệu hợp lệ, RLS và explicit grants trên Hosted Development. | Dùng tài khoản thử và fixture riêng khi có quyền SQL. Kiểm cấu hình tự cấp quyền trên Dashboard trước migration. |
+| Supabase Realtime và Storage | PASS ở mức kết nối | WSS join/leave thành công. Storage Status và bucket endpoint phản hồi HTTP 200. | Chưa tải tệp thử hoặc kiểm policy Storage/Realtime private trên Hosted Development. | Tạo bucket/topic thử riêng và chạy đối chiếu giữa hai tài khoản khi được cấp quyền. |
+| Hosted RPC và Edge Functions | BLOCKED | Endpoint Edge fixture trả HTTP 404 trên Dev, fixture này đã qua kiểm thử ở Local. | Kết nối không xác thực được RPC hoặc Edge nghiệp vụ. | Cấp quyền triển khai và dọn fixture. Dùng danh tính gửi FCM riêng qua Edge secrets khi kiểm Edge → FCM HTTP v1. |
+| OAuth Google → Supabase | PASS đầu cuối trên Debug | Sau khi sửa Authorized redirect URIs, Google đã chấp nhận callback HTTPS của Hosted Dev. Lượt đăng nhập bằng Chrome gốc trên Android 15 hoàn tất và Rentora đổi mã PKCE thành công. | Cấu hình Release vẫn thuộc lát cắt Auth. | Dùng callback Release đã xác minh khi triển khai Google OAuth cho Release. |
+| OAuth Supabase → Android | PASS đầu cuối trên Debug | Chrome nhân bản trong hồ sơ `999` từng không mở được callback. Lượt chạy lại bằng Chrome gốc trong hồ sơ `0` nhận callback và lưu phiên. ADB xác nhận màn hình vẫn hiện **Đã có phiên đăng nhập** sau cold start. Probe `google_restore` đối chiếu đúng tài khoản trên Supabase Dev, làm mới và xác nhận token mới được lưu trong kho mã hóa. | Kiểm trên các thiết bị và cấu hình Release khác thuộc cổng phát hành. | Dùng Chrome gốc khi kiểm thử trên điện thoại có ứng dụng kép. |
+| Firebase App và chứng chỉ | PASS ở mức khởi tạo | File variant Debug khớp `vn.rentora.app.debug`; Google Services task và FirebaseApp trên AVD đều qua. `signingReport` trả SHA-1 và SHA-256. Firebase CLI đọc được app. | Console chưa có fingerprint. Browser OAuth dùng Web client. | Đăng ký fingerprint khi tính năng Android tương ứng cần đối chiếu chữ ký. |
+| FCM đến AVD | PASS | Lấy token thật một lần. FCM HTTP v1 trả 200, app nhận foreground và hệ thống đăng background. Khi từ chối quyền, hệ thống không đăng thông báo. Thu hồi token và xóa kênh thử. | Đường gửi từ Edge vẫn chờ danh tính server. | Kiểm lại với Edge khi được cấp quyền và cấu hình secrets. |
+| Crashlytics | BLOCKED ở bước xác nhận server | Tạo một crash tổng hợp, khôi phục báo cáo và gọi gửi một lần. Giữ collection mặc định tắt. | Chưa có bằng chứng báo cáo xuất hiện trên Firebase Console. | Xem mục Crashlytics của app Debug theo dấu lỗi thử ghi trong README. |
+| Build và IDE | PASS với CLI / BLOCKED với Sync | Debug APK, AndroidTest, manifest Release, Hilt/KSP, 2 unit test và Lint 0 lỗi, 13 cảnh báo. Studio Panda 2 chỉ hỗ trợ AGP 9.1. | Chưa có Studio trên máy hỗ trợ AGP 9.2.1. | Cài Panda 4 hoặc stable tương thích theo bảng của Android Developers, chọn Gradle JDK 17 rồi Sync. |
+| Điện thoại thật cho OAuth | PASS | Cài và chạy Rentora Debug trên điện thoại Android 15 có Google Play Services. Hoàn tất Google OAuth, khôi phục phiên và refresh token. | Các phép thử FCM và Crashlytics của đợt này dùng AVD. | Giữ kết quả điện thoại thật làm bằng chứng cho OAuth Debug. |
+
+Kết luận hiện tại là **Cloud Integration INCOMPLETE** và **UI/UX Readiness GO**. Các cổng cloud cần bằng chứng đầu cuối trước khi dùng trong tính năng tương ứng.
+
 ## 23. Architecture Decision Records
 
 | ADR | Quyết định và trạng thái | Lý do và hệ quả | Điều kiện xem lại |
@@ -735,9 +754,9 @@ Kết luận **GO cho UI/UX** dựa trên bản Debug chạy trên AVD, khóa ph
 | Điểm còn mở | Hướng xử lý |
 | --- | --- |
 | IDE sync | CLI đã chạy. Nếu dùng IDE trên máy này, chọn Studio stable hỗ trợ AGP 9.2 và API 37, chọn Gradle JDK 17 ở phạm vi project. |
-| Hosted Supabase dev | Khi cần test ngoài local, chủ dự án tạo Supabase Free ở Singapore theo README. Nhập URL/publishable key vào cấu hình dev. |
-| Google Auth và App Links | Đã chốt email/password và Google qua Supabase. Cần cấu hình Google OAuth clients, provider và domain callback. UI Auth sẽ triển khai trong lát cắt tương ứng. |
-| Firebase dev | Tạo Firebase Spark, đăng ký vn.rentora.app.debug và đặt JSON thật đúng variant. Sau đó mới kiểm FCM/Crashlytics và consent trên thiết bị có GMS. |
+| Hosted Supabase dev | URL/publishable key Dev đã có và HTTPS trên AVD đã qua. Cần xác minh region/plan và xác thực email, Data API, Storage/RLS, RPC và Edge với dữ liệu kiểm thử. |
+| Google Auth và App Links | Google OAuth Debug đã qua phép thử đầu cuối bằng tài khoản thử trên Android 15. Chốt App Link cho Release trong lát cắt Auth. |
+| Firebase dev | JSON Debug và FCM tới AVD đã qua. Xác nhận Crashlytics trên Dashboard và danh tính gửi FCM của Supabase Edge. |
 | Model nghiệp vụ | Baseline nghiệp vụ đã chốt ở mục 22 tài liệu thiết kế hệ thống. Các migration nghiệp vụ và test quyền theo lát cắt nằm ở mốc triển khai. |
 | Kiểm thử rộng hơn | Mở rộng ma trận API/thiết bị ở giai đoạn sau. OAuth, Firebase và HTTPS hosted chờ cấu hình riêng. |
 | Production, Maps và chi phí | Chốt provider, ngân sách, quyền riêng tư, retention, SLO và quy trình phát hành khi đến mốc phù hợp. |
