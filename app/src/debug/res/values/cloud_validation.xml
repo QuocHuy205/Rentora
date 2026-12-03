@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="oauth_validation_start">Thử đăng nhập Google</string>
+    <string name="oauth_validation_ready">Kiểm chứng Google OAuth trên Supabase Dev.</string>
+    <string name="oauth_validation_disabled">Kiểm chứng OAuth cần môi trường dev.</string>
+    <string name="oauth_validation_working">Đang kiểm chứng OAuth.</string>
+    <string name="oauth_validation_browser">Hoàn tất đăng nhập trong trình duyệt.</string>
+    <string name="oauth_validation_success">Đã đổi mã PKCE và lưu phiên Supabase.</string>
+    <string name="oauth_validation_invalid">Callback OAuth không hợp lệ.</string>
+    <string name="oauth_validation_failed">Không hoàn tất được Google OAuth.</string>
+</resources>

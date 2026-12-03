@@ -7,14 +7,19 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Bundle
 import android.os.Process
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.FirebaseApp
+import com.google.firebase.crashlytics.FirebaseCrashlytics
+import com.google.firebase.messaging.FirebaseMessaging
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import vn.rentora.app.BuildConfig
 import vn.rentora.core.network.FoundationAuthProbe
+import vn.rentora.core.network.GoogleOAuthProbe
 
 class FoundationValidationRunner : Instrumentation() {
     private var mode: String? = null
@@ -32,6 +37,18 @@ class FoundationValidationRunner : Instrumentation() {
                 withTimeout(100_000) {
                     when (mode) {
                         "firebase_unconfigured" -> check(FirebaseApp.getApps(targetContext).isEmpty())
+                        "cloud_health" -> check(BuildConfig.RENTORA_ENVIRONMENT == "dev" &&
+                            entryPoint().connection().checkAuthHealth())
+                        "cloud_offline" -> check(BuildConfig.RENTORA_ENVIRONMENT == "dev" &&
+                            !entryPoint().connection().checkAuthHealth())
+                        "local_health" -> check(BuildConfig.RENTORA_ENVIRONMENT == "local" &&
+                            entryPoint().connection().checkAuthHealth())
+                        "google_restore" -> GoogleOAuthProbe(entryPoint().connection()).verifyRestoredSession()
+                        "firebase_configured" -> check(FirebaseApp.getApps(targetContext).size == 1)
+                        "firebase_token" -> registerFirebaseTestToken()
+                        "firebase_cleanup" -> cleanFirebaseTestState()
+                        "firebase_crash" -> forceFirebaseTestCrash()
+                        "firebase_send_crash" -> submitFirebaseTestCrash()
                         "notification_denied" -> verifyNotification(granted = false)
                         "notification_granted" -> verifyNotification(granted = true)
                         else -> verifyAuth()
@@ -55,10 +72,7 @@ class FoundationValidationRunner : Instrumentation() {
         check(BuildConfig.RENTORA_ENVIRONMENT == "local")
         // The host injects disposable fixture credentials over stdin into no-backup storage.
         val fixtures = JSONObject(File(targetContext.noBackupFilesDir, "foundation-validation.json").readText())
-        val entryPoint = EntryPointAccessors.fromApplication(
-            targetContext.applicationContext,
-            ValidationEntryPoint::class.java,
-        )
+        val entryPoint = entryPoint()
         val probe = FoundationAuthProbe(targetContext, entryPoint.connection(), entryPoint.configuration())
         probe.initialize()
         when (mode) {
@@ -70,6 +84,49 @@ class FoundationValidationRunner : Instrumentation() {
             "expired" -> probe.validateExpired(fixtures.credential("a"))
             else -> error("Unknown validation mode")
         }
+    }
+
+    private fun entryPoint() = EntryPointAccessors.fromApplication(
+        targetContext.applicationContext,
+        ValidationEntryPoint::class.java,
+    )
+
+    private fun registerFirebaseTestToken() {
+        check(BuildConfig.RENTORA_ENVIRONMENT == "dev")
+        val messaging = FirebaseMessaging.getInstance()
+        check(!messaging.isAutoInitEnabled)
+        val token = Tasks.await(messaging.token, 30, TimeUnit.SECONDS)
+        check(token.isNotBlank())
+        File(targetContext.noBackupFilesDir, "foundation-fcm-token").writeText(token)
+        targetContext.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel("rentora_cloud_smoke", "Kiểm chứng FCM", NotificationManager.IMPORTANCE_DEFAULT),
+        )
+    }
+
+    private fun cleanFirebaseTestState() {
+        val messaging = FirebaseMessaging.getInstance()
+        try {
+            Tasks.await(messaging.deleteToken(), 30, TimeUnit.SECONDS)
+        } finally {
+            File(targetContext.noBackupFilesDir, "foundation-fcm-token").delete()
+            targetContext.getSystemService(NotificationManager::class.java)
+                .deleteNotificationChannel("rentora_cloud_smoke")
+        }
+        check(!messaging.isAutoInitEnabled)
+    }
+
+    private fun forceFirebaseTestCrash() {
+        check(BuildConfig.RENTORA_ENVIRONMENT == "dev")
+        FirebaseCrashlytics.getInstance()
+        runOnMainSync { error("Rentora Development synthetic Crashlytics verification") }
+    }
+
+    private fun submitFirebaseTestCrash() {
+        check(BuildConfig.RENTORA_ENVIRONMENT == "dev")
+        val crashlytics = FirebaseCrashlytics.getInstance()
+        check(crashlytics.didCrashOnPreviousExecution())
+        check(Tasks.await(crashlytics.checkForUnsentReports(), 20, TimeUnit.SECONDS))
+        crashlytics.sendUnsentReports()
     }
 
     private fun JSONObject.credential(name: String): FoundationAuthProbe.Credential {
