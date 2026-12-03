@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rentora</string>
+    <string name="foundation_title">Nền tảng Rentora</string>
+    <string name="foundation_description">Màn hình kiểm chứng khởi động và dịch vụ.</string>
+    <string name="foundation_open_services">Xem trạng thái dịch vụ</string>
+    <string name="foundation_services_title">Trạng thái dịch vụ</string>
+    <string name="foundation_back">Quay lại</string>
+    <string name="foundation_supabase_label">Supabase Auth</string>
+    <string name="foundation_supabase_unconfigured">Chưa cấu hình kết nối</string>
+    <string name="foundation_supabase_initializing">Đang khôi phục phiên</string>
+    <string name="foundation_supabase_signed_out">Đã cấu hình · Chưa đăng nhập</string>
+    <string name="foundation_supabase_signed_in">Đã có phiên đăng nhập</string>
+    <string name="foundation_supabase_session_unavailable">Phiên chưa sẵn sàng · Có thể thử lại khi có kết nối</string>
+    <string name="foundation_supabase_check">Kiểm tra kết nối Auth</string>
+    <string name="foundation_supabase_checking">Đang kiểm tra kết nối</string>
+    <string name="foundation_supabase_reachable">Supabase Auth phản hồi thành công</string>
+    <string name="foundation_supabase_unreachable">Chưa kết nối được Supabase Auth</string>
+    <string name="foundation_firebase_label">Firebase</string>
+    <string name="foundation_firebase_unconfigured">Chưa cấu hình cho bản build này</string>
+    <string name="foundation_firebase_configured">Đã khởi tạo cấu hình · Chưa xác minh FCM và báo lỗi</string>
+</resources>
