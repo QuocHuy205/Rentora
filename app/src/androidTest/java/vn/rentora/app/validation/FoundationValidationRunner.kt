@@ -14,12 +14,14 @@ import com.google.firebase.messaging.FirebaseMessaging
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import vn.rentora.app.BuildConfig
 import vn.rentora.core.network.FoundationAuthProbe
 import vn.rentora.core.network.GoogleOAuthProbe
+import vn.rentora.core.network.HostedEmailAuthProbe
 
 class FoundationValidationRunner : Instrumentation() {
     private var mode: String? = null
@@ -44,6 +46,8 @@ class FoundationValidationRunner : Instrumentation() {
                         "local_health" -> check(BuildConfig.RENTORA_ENVIRONMENT == "local" &&
                             entryPoint().connection().checkAuthHealth())
                         "google_restore" -> GoogleOAuthProbe(entryPoint().connection()).verifyRestoredSession()
+                        "hosted_email_signup", "hosted_email_verify",
+                        "hosted_email_recover", "hosted_email_reset" -> verifyHostedEmail()
                         "firebase_configured" -> check(FirebaseApp.getApps(targetContext).size == 1)
                         "firebase_token" -> registerFirebaseTestToken()
                         "firebase_cleanup" -> cleanFirebaseTestState()
@@ -91,6 +95,26 @@ class FoundationValidationRunner : Instrumentation() {
         ValidationEntryPoint::class.java,
     )
 
+    private suspend fun verifyHostedEmail() {
+        check(BuildConfig.RENTORA_ENVIRONMENT == "dev")
+        val file = File(targetContext.noBackupFilesDir, "hosted-email-validation.json")
+        val credentials = JSONObject(file.readText())
+        val address = credentials.getString("email")
+        val probe = HostedEmailAuthProbe(entryPoint().connection())
+        try {
+            when (mode) {
+                "hosted_email_signup" -> probe.signUp(address, credentials.getString("password"))
+                "hosted_email_verify" -> probe.verifyAndSignIn(address, credentials.getString("password"))
+                "hosted_email_recover" -> probe.recover(address)
+                "hosted_email_reset" -> probe.resetAndSignIn(
+                    address, credentials.getString("password"), credentials.getString("newPassword"),
+                )
+            }
+        } finally {
+            if (mode == "hosted_email_reset") file.delete()
+        }
+    }
+
     private fun registerFirebaseTestToken() {
         check(BuildConfig.RENTORA_ENVIRONMENT == "dev")
         val messaging = FirebaseMessaging.getInstance()
@@ -121,12 +145,14 @@ class FoundationValidationRunner : Instrumentation() {
         runOnMainSync { error("Rentora Development synthetic Crashlytics verification") }
     }
 
-    private fun submitFirebaseTestCrash() {
+    private suspend fun submitFirebaseTestCrash() {
         check(BuildConfig.RENTORA_ENVIRONMENT == "dev")
         val crashlytics = FirebaseCrashlytics.getInstance()
         check(crashlytics.didCrashOnPreviousExecution())
         check(Tasks.await(crashlytics.checkForUnsentReports(), 20, TimeUnit.SECONDS))
         crashlytics.sendUnsentReports()
+        // The runner can terminate the app process at finish; keep it alive for the async upload.
+        delay(30_000)
     }
 
     private fun JSONObject.credential(name: String): FoundationAuthProbe.Credential {

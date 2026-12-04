@@ -4,7 +4,7 @@ Nền tảng Android Native cho tìm và quản lý phòng trọ tại Việt Na
 
 ## Build và chạy trên Windows
 
-1. Mở thư mục root trong Android Studio stable hỗ trợ AGP 9.2 và SDK Platform 37.0. Bản Panda 2 trên máy chỉ hỗ trợ đến AGP 9.1. Dùng Panda 4 hoặc bản stable tương thích trong [bảng Android Studio](https://developer.android.com/studio/releases/index#android_gradle_plugin_and_android_studio_compatibility). Chọn JDK 17 tại **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK**. Gradle daemon của project đã pin Java 17.
+1. Mở thư mục root trong Android Studio stable hỗ trợ AGP 9.2 và SDK Platform 37.0. Đợt nghiệm thu dùng **Rabbit 2 2026.2.2 Patch 3** bản ZIP của Google. Bản portable nằm trong `.rentora-local/studio-rabbit2/`. Gradle dùng JDK 17 theo `.gradle/config.properties` của project. Khi mở ở máy khác, chọn JDK 17 trong **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK**, rồi dùng **Sync Project with Gradle Files**. [Bảng tương thích Android Studio](https://developer.android.com/studio/releases/index#android_gradle_plugin_and_android_studio_compatibility)
 2. Trong SDK Manager, cài **Android SDK Platform 37.0** nếu SDK hiện tại chưa có. Build Tools 36.0.0 là mặc định của AGP 9.2. `targetSdk` vẫn là 36 và `minSdk` là 26.
 3. Chọn variant **debug** và chạy cấu hình **app** trên Emulator/AVD. Dùng ảnh hệ thống **Google Play** cho Firebase. Màn hình **Trạng thái dịch vụ** hiển thị cấu hình Supabase và Firebase. Thiết bị thật thuộc đợt kiểm thử sau.
 
@@ -83,13 +83,28 @@ try {
 
 [Supabase Google provider](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) · [Supabase SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
 
+### Kiểm chứng Hosted Dev
+
+Đăng nhập Supabase CLI bằng tài khoản có quyền trên project Dev. CLI lưu thông tin đăng nhập tại máy đang dùng.
+
+```powershell
+$cli = '.\.rentora-local\cli\node_modules\.bin\supabase.cmd'
+& $cli login
+& $cli projects list
+.\supabase\validation\hosted\run-db.ps1 -ProjectRef '<project-ref>'
+```
+
+Runner đối chiếu project ref với URL Dev đang cấu hình, kiểm tên tài nguyên còn trống, áp SQL fixture rõ ràng và dọn riêng những đối tượng đã tạo. Nó dùng hai user tổng hợp để kiểm Data API, quyền cấp, RLS, RPC, Storage và Realtime riêng. Edge health kiểm JWT với Supabase Auth trước khi trả kết quả.
+
+SMTP mặc định của Supabase hiện chỉ gửi tới địa chỉ thuộc team và giới hạn 2 email mỗi giờ. Dùng hộp thư thử của team chưa có tài khoản Auth trên Dev để thực hiện xác minh và recovery. Nếu cần gửi tới hộp thư ngoài team, dùng SMTP riêng như **Resend Free** với tên miền gửi đã xác minh. Trong Supabase Dashboard mở **Authentication → Emails → SMTP Settings**, bật Custom SMTP và nhập máy chủ `smtp.resend.com`, cổng `587`, user `resend`, API key từ Resend và địa chỉ gửi thuộc tên miền đã xác minh. Kiểm cả hai email bằng hộp thư thử. [Giới hạn SMTP Supabase](https://supabase.com/docs/guides/auth/auth-smtp) · [Thiết lập SMTP Resend](https://resend.com/docs/send-with-smtp)
+
 ### Firebase dev
 
 1. Tạo Firebase project **Spark** dành cho dev. Đăng ký Android app có package **`vn.rentora.app.debug`**.
 2. Tải cấu hình thật và đặt tại `app/src/debug/google-services.json`. Giữ riêng config theo variant và để Google Services kiểm khớp package. Không dùng file ở root của module để áp chung cho hai variant.
 3. Chạy `.\gradlew.bat :app:processDebugGoogleServices :app:assembleDebug`, cài lên AVD Google Play và mở **Trạng thái dịch vụ**. Dòng Firebase đã khởi tạo xác nhận SDK đọc được cấu hình. FCM auto-init và Crashlytics collection tắt mặc định trong manifest.
 4. Khi đã được phép chạy telemetry thử, dùng AVD lấy token một lần và gửi FCM HTTP v1 tới đúng token đó. Kiểm foreground, background và trạng thái từ chối quyền thông báo, rồi thu hồi token. Khi thử Crashlytics, mở lại app sau lỗi tổng hợp và gửi báo cáo một lần. Xác nhận mục **Crashlytics** của app Debug có sự kiện `Rentora Development synthetic Crashlytics verification`. Giữ collection tự động tắt.
-5. Khi kiểm Edge → FCM HTTP v1, bật API trong project gửi, cấp quyền gửi cho danh tính server riêng và đặt credential vào Supabase Edge secrets. Gọi bằng sự kiện tổng hợp và ghi nhận kết quả gửi lẫn nhận trên AVD.
+5. Khi kiểm Edge → FCM HTTP v1, xác nhận FCM API đã bật. Tạo danh tính gửi riêng và custom role chỉ có `cloudmessaging.messages.create`. Fixture `supabase/validation/hosted/functions/rentora-fcm-smoke` xác thực người gọi bằng secret tạm, lấy đúng token AVD từ Edge secrets và không nhận token đích trong request. Chờ IAM có hiệu lực trước khi gửi. Sau kiểm thử, thu hồi khóa, xóa quyền tạm, function, Edge secrets và token AVD. [Quyền FCM](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging) · [Độ trễ IAM](https://docs.cloud.google.com/iam/docs/access-change-propagation)
 
 6. Đối chiếu chứng chỉ khi cần tại **Firebase Console → Project settings → Your apps → Android** bằng `.\gradlew.bat :app:signingReport`. Browser OAuth dùng Web client và callback Supabase. Thêm fingerprint tại đây nếu tính năng Android tương ứng yêu cầu.
 

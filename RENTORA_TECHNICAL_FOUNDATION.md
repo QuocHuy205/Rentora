@@ -730,11 +730,21 @@ Kết luận **GO cho UI/UX** dựa trên bản Debug chạy trên AVD, khóa ph
 | OAuth Supabase → Android | PASS đầu cuối trên Debug | Chrome nhân bản trong hồ sơ `999` từng không mở được callback. Lượt chạy lại bằng Chrome gốc trong hồ sơ `0` nhận callback và lưu phiên. ADB xác nhận màn hình vẫn hiện **Đã có phiên đăng nhập** sau cold start. Probe `google_restore` đối chiếu đúng tài khoản trên Supabase Dev, làm mới và xác nhận token mới được lưu trong kho mã hóa. | Kiểm trên các thiết bị và cấu hình Release khác thuộc cổng phát hành. | Dùng Chrome gốc khi kiểm thử trên điện thoại có ứng dụng kép. |
 | Firebase App và chứng chỉ | PASS ở mức khởi tạo | File variant Debug khớp `vn.rentora.app.debug`; Google Services task và FirebaseApp trên AVD đều qua. `signingReport` trả SHA-1 và SHA-256. Firebase CLI đọc được app. | Console chưa có fingerprint. Browser OAuth dùng Web client. | Đăng ký fingerprint khi tính năng Android tương ứng cần đối chiếu chữ ký. |
 | FCM đến AVD | PASS | Lấy token thật một lần. FCM HTTP v1 trả 200, app nhận foreground và hệ thống đăng background. Khi từ chối quyền, hệ thống không đăng thông báo. Thu hồi token và xóa kênh thử. | Đường gửi từ Edge vẫn chờ danh tính server. | Kiểm lại với Edge khi được cấp quyền và cấu hình secrets. |
-| Crashlytics | BLOCKED ở bước xác nhận server | Tạo một crash tổng hợp, khôi phục báo cáo và gọi gửi một lần. Giữ collection mặc định tắt. | Chưa có bằng chứng báo cáo xuất hiện trên Firebase Console. | Xem mục Crashlytics của app Debug theo dấu lỗi thử ghi trong README. |
-| Build và IDE | PASS với CLI / BLOCKED với Sync | Debug APK, AndroidTest, manifest Release, Hilt/KSP, 2 unit test và Lint 0 lỗi, 13 cảnh báo. Studio Panda 2 chỉ hỗ trợ AGP 9.1. | Chưa có Studio trên máy hỗ trợ AGP 9.2.1. | Cài Panda 4 hoặc stable tương thích theo bảng của Android Developers, chọn Gradle JDK 17 rồi Sync. |
+| Crashlytics | PASS | Bộ kiểm thử giữ tiến trình sống trong lúc gửi báo cáo một lần. Endpoint Crashlytics trả HTTP 200. API chính thức xác nhận issue `3f8f46a41e7d0121d6b72808c2cdc310` và đúng sự kiện lỗi tổng hợp trong app Debug. | Collection tự động vẫn tắt. | Dùng issue ID để đối chiếu trong Firebase Console khi cần. |
+| Build và IDE | PASS | Android Studio Rabbit 2 2026.2.2 Patch 3 bản portable đã đối chiếu SHA-256. IDE ghi `onSuccess`, `onImportFinished`, hoàn tất Gradle Sync trong 2 phút 2 giây. Gradle nhận `:app`, `:core:designsystem` và `:core:network`. Build Debug sau Sync qua, cài và mở MainActivity trên AVD API 33. | Studio Panda 2 vẫn có thể dùng cho dự án khác. | Dùng bản portable và JDK 17 đã cấu hình riêng cho Rentora. |
 | Điện thoại thật cho OAuth | PASS | Cài và chạy Rentora Debug trên điện thoại Android 15 có Google Play Services. Hoàn tất Google OAuth, khôi phục phiên và refresh token. | Các phép thử FCM và Crashlytics của đợt này dùng AVD. | Giữ kết quả điện thoại thật làm bằng chứng cho OAuth Debug. |
 
 Kết luận hiện tại là **Cloud Integration INCOMPLETE** và **UI/UX Readiness GO**. Các cổng cloud cần bằng chứng đầu cuối trước khi dùng trong tính năng tương ứng.
+
+### 22.4 Nghiệm thu các hạng mục Cloud Dev còn lại
+
+| Hạng mục | Trạng thái | Bằng chứng và điều kiện tiếp tục |
+| --- | --- | --- |
+| Hosted Auth email và Region/gói dịch vụ | **BLOCKED** | Probe Android cho signup, xác minh, recovery PKCE, đổi mật khẩu và đăng nhập lại đã build. Hosted cần Supabase CLI đăng nhập để đối chiếu thông tin Dev và một hộp thư thử đủ điều kiện nhận email. |
+| Hosted Database & Services | **BLOCKED** | Bộ fixture mới đã áp SQL, kiểm quyền cấp, RLS chéo, RPC, rollback/idempotency, Storage private, Realtime private và Edge Auth trên stack cô lập. Đã gỡ schema, bucket, policy và user thử. Chưa chạy trên Hosted vì Supabase CLI chưa đăng nhập. |
+| Edge → FCM HTTP v1 | **FAIL** ở lượt Local Edge, **BLOCKED** trên Hosted | Firebase Dev xác nhận API hoạt động. Lượt thử đã tạo danh tính tạm chỉ có `cloudmessaging.messages.create`. Edge đã gọi FCM và nhận HTTP 403 trước khi gửi. Đã dọn container, volume, khóa, IAM, danh tính và token AVD. Lượt Hosted đã được phép thử lại khi CLI truy cập được project. |
+
+Foundation Finalization vẫn mở. Kết quả UI/UX Readiness ghi nhận trạng thái kỹ thuật hiện có. Việc chuyển giai đoạn chờ nghiệm thu Cloud Dev và xác nhận của chủ dự án.
 
 ## 23. Architecture Decision Records
 
@@ -753,10 +763,10 @@ Kết luận hiện tại là **Cloud Integration INCOMPLETE** và **UI/UX Readi
 
 | Điểm còn mở | Hướng xử lý |
 | --- | --- |
-| IDE sync | CLI đã chạy. Nếu dùng IDE trên máy này, chọn Studio stable hỗ trợ AGP 9.2 và API 37, chọn Gradle JDK 17 ở phạm vi project. |
+| IDE sync | Rabbit 2 Patch 3 portable và Gradle JDK 17 đã Sync, nhận đủ ba module và chạy Debug trên AVD. |
 | Hosted Supabase dev | URL/publishable key Dev đã có và HTTPS trên AVD đã qua. Cần xác minh region/plan và xác thực email, Data API, Storage/RLS, RPC và Edge với dữ liệu kiểm thử. |
 | Google Auth và App Links | Google OAuth Debug đã qua phép thử đầu cuối bằng tài khoản thử trên Android 15. Chốt App Link cho Release trong lát cắt Auth. |
-| Firebase dev | JSON Debug và FCM tới AVD đã qua. Xác nhận Crashlytics trên Dashboard và danh tính gửi FCM của Supabase Edge. |
+| Firebase dev | JSON Debug, FCM trực tiếp tới AVD và issue Crashlytics đã qua. Supabase Hosted Edge → FCM còn chờ lượt xác minh đầu cuối. |
 | Model nghiệp vụ | Baseline nghiệp vụ đã chốt ở mục 22 tài liệu thiết kế hệ thống. Các migration nghiệp vụ và test quyền theo lát cắt nằm ở mốc triển khai. |
 | Kiểm thử rộng hơn | Mở rộng ma trận API/thiết bị ở giai đoạn sau. OAuth, Firebase và HTTPS hosted chờ cấu hình riêng. |
 | Production, Maps và chi phí | Chốt provider, ngân sách, quyền riêng tư, retention, SLO và quy trình phát hành khi đến mốc phù hợp. |
