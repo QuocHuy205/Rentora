@@ -741,18 +741,23 @@ Kết quả ban đầu trong bảng được bổ sung bởi lượt nghiệm th
 | Hạng mục ngày 04/12/2026 | Trạng thái | Bằng chứng | Ảnh hưởng và thời điểm xử lý |
 | --- | --- | --- | --- |
 | Project, Region và gói | **PASS** | CLI xác nhận `Rentora-Dev` đang `ACTIVE_HEALTHY` tại Singapore (`ap-southeast-1`), khớp project ref trong cấu hình Android Dev. Management API xác nhận tổ chức dùng gói `free`. PostgreSQL `17.12`. | Dùng cấu hình Dev hiện tại. |
-| Cấu hình Hosted Auth và Data API | **PASS** | Email, signup, Confirm email và Google bật. Allowlist có `vn.rentora.app.debug://auth/callback`. Data API expose `public`, `graphql_public`, giới hạn 1.000 dòng mỗi response. PostgreSQL có default table ACL trong `public` cho `anon` và `authenticated`. | Đối chiếu quyền mặc định và khai báo explicit grants cho `api` khi triển khai migration nghiệp vụ. |
+| Cấu hình Hosted Auth và Data API | **PASS** | Email, signup, Confirm email và Google bật. Allowlist có `vn.rentora.app.debug://auth/callback`. Data API expose `public`, `graphql_public`, giới hạn 1.000 dòng mỗi response. PostgreSQL có default table ACL trong `public` cho `anon` và `authenticated`. | Khi triển khai migration nghiệp vụ đầu tiên, đối chiếu quyền mặc định của schema `public` trên Hosted Dev và xác minh explicit grants cho từng contract `api`. |
 | Migration fixture, Data API và RLS | **PASS** | Áp SQL fixture bằng CLI, đăng nhập bằng hai tài khoản tổng hợp. Explicit grants từ chối khách. RLS giới hạn dữ liệu theo tài khoản. Gỡ fixture SQL và xác nhận schema, view, RPC và policy thử đã được dọn. | Giữ bộ thử quyền theo từng contract nghiệp vụ. |
 | Storage và Realtime riêng | **PASS** | Chủ tệp tải lên và tải xuống đúng nội dung. Tài khoản kia bị từ chối đọc. Thành viên hợp lệ vào Private Channel và nhận broadcast. Tài khoản kia bị từ chối vào. Đã xóa tệp, bucket, policy thử và cả hai tài khoản tổng hợp. | Điều kiện quyền cụ thể được kiểm theo tính năng. |
 | RPC, transaction, idempotency và Edge Auth | **PASS** | Tài khoản sai quyền bị từ chối. Gọi lại với cùng khóa giữ một giao dịch. Lỗi có chủ đích không lưu thay đổi. Edge health từ chối khi thiếu phiên và chấp nhận JWT của người dùng đã đăng nhập. Đã xóa hàm Edge thử. | Các cổng nghiệp vụ vẫn theo mục 20.1 tài liệu thiết kế hệ thống. |
 | Hosted Edge → FCM HTTP v1 → AVD | **PASS** | Firebase Dev `rentora-bf16a`, API FCM HTTP v1, scope `firebase.messaging` và quyền `cloudmessaging.messages.create` được kiểm trên danh tính tạm. Lúc đầu FCM trả `403 IAM_PERMISSION_DENIED`. Với cùng quyền, lần thăm dò `validate_only` sau đó trả HTTP 400 như dự kiến cho giá trị thử không hợp lệ. FCM chấp nhận lượt gửi thật và app ghi nhận nhận foreground trên `Rentora_Validation_API_33`. Đã xóa Edge Function, ba Edge secrets, khóa, IAM binding, service account, custom role và token/kênh AVD. | Lượt Hosted tái hiện độ trễ IAM của quyền vừa cấp. Bằng chứng lượt Local trước chỉ có HTTP 403. [FCM HTTP v1](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send) · [Google IAM](https://docs.cloud.google.com/iam/docs/access-change-propagation) |
-| Hosted Email Signup, Verification, Password Recovery và Android Callback | **BLOCKED** | Dev dùng SMTP mặc định, giới hạn 2 email/giờ và chỉ gửi đến thành viên team. Địa chỉ duy nhất đủ điều kiện đã gắn với tài khoản Google OAuth đã nghiệm thu. Hai tài khoản tổng hợp của fixture dùng xác nhận qua API quản trị cho phép thử quyền. | Đề xuất chủ dự án xác nhận hoãn kiểm đầu cuối sang lúc triển khai Authentication với hộp thư thử đủ điều kiện. UI/UX có thể chuẩn bị luồng đăng ký, xác minh và recovery dựa trên đặc tả và kết quả Local. [Supabase SMTP](https://supabase.com/docs/guides/auth/auth-smtp) |
+| Hosted Email Signup, Verification, Password Recovery và Android Callback | **DEFERRED** | Dev dùng SMTP mặc định, giới hạn 2 email/giờ và chỉ gửi đến thành viên team. Địa chỉ duy nhất đủ điều kiện đã gắn với tài khoản Google OAuth đã nghiệm thu. Hai tài khoản tổng hợp của fixture dùng xác nhận qua API quản trị cho phép thử quyền. | Chủ dự án đã chấp nhận hoãn. Bắt buộc hoàn tất cả bốn phép thử đầu cuối khi triển khai Authentication với hộp thư thử đủ điều kiện. Giữ Confirm email và các yêu cầu bảo mật đã chốt. [Supabase SMTP](https://supabase.com/docs/guides/auth/auth-smtp) |
 
-**Cloud Development Integration · INCOMPLETE.** Hosted Email Auth đầu cuối còn chờ kiểm chứng.
+Chủ dự án đã chốt Foundation dựa trên kết quả nghiệm thu tại commit `c57d84a`. Toàn bộ kết quả **PASS** được kế thừa.
 
-**Foundation Finalization · NOT READY.** Cần chủ dự án xác nhận dời kiểm thử email đầu cuối hoặc hoàn tất kiểm thử đó để chốt Foundation.
-
-**UI/UX Readiness · GO.** Nền tảng đủ để thiết kế UI/UX. Chuyển giai đoạn sau khi chủ dự án xác nhận chốt Foundation.
+| Hạng mục | Trạng thái chốt |
+| --- | --- |
+| Project Setup | **COMPLETED** |
+| Business & System Design | **COMPLETED** |
+| Foundation Finalization | **CLOSED** |
+| Cloud Development Integration | **ACCEPTED WITH DEFERRED ITEM** |
+| Hosted Email Auth E2E | **DEFERRED UNTIL AUTHENTICATION IMPLEMENTATION** |
+| UI/UX Readiness | **GO** |
 
 ## 23. Architecture Decision Records
 
@@ -772,14 +777,14 @@ Kết quả ban đầu trong bảng được bổ sung bởi lượt nghiệm th
 | Điểm còn mở | Hướng xử lý |
 | --- | --- |
 | IDE sync | Rabbit 2 Patch 3 portable và Gradle JDK 17 đã Sync, nhận đủ ba module và chạy Debug trên AVD. |
-| Hosted Supabase dev | Singapore Free, Hosted Auth config và fixture Data API, Storage, Realtime, RPC và Edge đã qua. Email đầu cuối chờ hộp thư thử đủ điều kiện ở lát cắt Authentication. |
+| Hosted Supabase dev | Singapore Free, Hosted Auth config và fixture Data API, Storage, Realtime, RPC và Edge đã qua. Hosted Email Auth đầu cuối là **DEFERRED** và phải hoàn tất khi triển khai Authentication. |
 | Google Auth và App Links | Google OAuth Debug đã qua phép thử đầu cuối bằng tài khoản thử trên Android 15. Chốt App Link cho Release trong lát cắt Auth. |
 | Firebase dev | JSON Debug, FCM trực tiếp, Crashlytics và Hosted Edge → FCM đã qua. Cấu hình danh tính gửi của tính năng push thuộc mốc triển khai tính năng. |
 | Model nghiệp vụ | Baseline nghiệp vụ đã chốt ở mục 22 tài liệu thiết kế hệ thống. Các migration nghiệp vụ và test quyền theo lát cắt nằm ở mốc triển khai. |
 | Kiểm thử rộng hơn | Mở rộng ma trận API/thiết bị ở giai đoạn sau. OAuth, Firebase và HTTPS hosted chờ cấu hình riêng. |
 | Production, Maps và chi phí | Chốt provider, ngân sách, quyền riêng tư, retention, SLO và quy trình phát hành khi đến mốc phù hợp. |
 
-Đợt Foundation Finalization đánh giá cổng UI/UX. Trạng thái kiểm thử và các điều kiện còn thiếu được ghi tại mục 22.
+Trạng thái chốt Foundation, bằng chứng kiểm thử và hạng mục hoãn được ghi tại mục 22.4.
 
 ## 25. Official References
 

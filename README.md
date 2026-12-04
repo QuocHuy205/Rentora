@@ -2,6 +2,8 @@
 
 Nền tảng Android Native cho tìm và quản lý phòng trọ tại Việt Nam. Bản hiện tại có màn hình kiểm chứng khởi động, điều hướng, Hilt và trạng thái dịch vụ. Các luồng nghiệp vụ được mô tả trong [tài liệu nền tảng](RENTORA_TECHNICAL_FOUNDATION.md).
 
+Foundation Finalization đã **CLOSED** theo kết quả nghiệm thu tại `c57d84a`. Project Setup và Business & System Design đã hoàn tất, UI/UX Readiness là **GO**. Cloud Development Integration được chấp nhận với một hạng mục hoãn. [Trạng thái chốt Foundation](RENTORA_TECHNICAL_FOUNDATION.md#224-nghiệm-thu-các-hạng-mục-cloud-dev-còn-lại)
+
 ## Build và chạy trên Windows
 
 1. Mở thư mục root trong Android Studio stable hỗ trợ AGP 9.2 và SDK Platform 37.0. Đợt nghiệm thu dùng **Rabbit 2 2026.2.2 Patch 3** bản ZIP của Google. Bản portable nằm trong `.rentora-local/studio-rabbit2/`. Gradle dùng JDK 17 theo `.gradle/config.properties` của project. Khi mở ở máy khác, chọn JDK 17 trong **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK**, rồi dùng **Sync Project with Gradle Files**. [Bảng tương thích Android Studio](https://developer.android.com/studio/releases/index#android_gradle_plugin_and_android_studio_compatibility)
@@ -96,7 +98,9 @@ $cli = '.\.rentora-local\cli\node_modules\.bin\supabase.cmd'
 
 Chạy runner bằng PowerShell 7. Runner đối chiếu project ref với URL Dev đang cấu hình, kiểm tên tài nguyên còn trống, áp và gỡ SQL fixture. Hai tài khoản tổng hợp dùng để kiểm Data API, explicit grants, RLS, RPC, Storage và Realtime riêng. Edge health kiểm JWT với Supabase Auth. Kết quả Hosted, gồm region, gói và cấu hình hiện hành, nằm ở [mục 22.4 tài liệu nền tảng](RENTORA_TECHNICAL_FOUNDATION.md#224-nghiệm-thu-các-hạng-mục-cloud-dev-còn-lại).
 
-SMTP mặc định của Rentora Dev chỉ gửi tới địa chỉ thuộc team, giới hạn 2 email mỗi giờ. Hộp thư duy nhất của team hiện đã gắn với tài khoản Google OAuth trên Dev. Khi triển khai Authentication, kiểm xác minh và recovery bằng hộp thư thử đã được duyệt, có thể nhận mail từ Dev và chưa có tài khoản Auth trên project. Nếu tính năng cần gửi tới hộp thư ngoài team, chọn và cấu hình SMTP ở giai đoạn đó. [Giới hạn SMTP Supabase](https://supabase.com/docs/guides/auth/auth-smtp)
+**Hosted Email Auth E2E — DEFERRED UNTIL AUTHENTICATION IMPLEMENTATION.** Lúc nghiệm thu, SMTP mặc định của Rentora Dev chỉ gửi tới địa chỉ thuộc team và giới hạn 2 email mỗi giờ. Hộp thư duy nhất của team đã gắn với tài khoản Google OAuth trên Dev. Khi triển khai Authentication, bắt buộc kiểm đầu cuối Signup, Verification, Password Recovery và Android Callback bằng hộp thư thử đủ điều kiện. Giữ Confirm email và các yêu cầu bảo mật đã chốt. [Giới hạn SMTP Supabase](https://supabase.com/docs/guides/auth/auth-smtp)
+
+Khi triển khai migration nghiệp vụ đầu tiên, đối chiếu quyền mặc định của schema `public` trên Hosted Dev và xác minh explicit grants cho từng contract `api`. [Quyền PostgreSQL, RLS và RPC](RENTORA_SYSTEM_DESIGN.md#151-postgresql-grants-rls-và-rpc)
 
 ### Firebase dev
 
