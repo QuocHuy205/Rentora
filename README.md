@@ -79,7 +79,7 @@ try {
 
    Chọn **Thử đăng nhập Google** và dùng tài khoản thử đã có trong **Google Auth Platform → Audience → Test users** khi project ở chế độ Testing. App hiển thị **Đã đổi mã PKCE và lưu phiên Supabase** khi callback thành công. Đóng tiến trình, mở lại màn hình Rentora và xác nhận **Đã có phiên đăng nhập**. Bản Release sẽ cần App Link đã xác minh ở lát cắt Auth.
 
-6. Để kiểm Hosted Email Auth, dùng hộp thư thử có thể nhận email từ project. Xác nhận lần đăng nhập đầu bị chặn trước khi mở email xác minh, sau đó đăng nhập lại. Gửi yêu cầu recovery, kiểm link đến đúng đích đã khai báo và xác nhận mật khẩu mới dùng được. Tại **Integrations → Data API**, đối chiếu quyền mặc định của entity mới và danh sách entity được expose. Kiểm RLS và explicit grants bằng role `anon`/`authenticated` trên fixture tổng hợp có người chịu trách nhiệm dọn. Kiểm region của project và gói Free tại **Organization → Billing**.
+6. Kiểm Hosted Email Auth bằng hộp thư thử đủ điều kiện nhận email từ Dev. Xác nhận lần đăng nhập đầu bị chặn trước khi mở email xác minh, sau đó đăng nhập lại. Kiểm link recovery mở callback Android đã khai báo và mật khẩu mới dùng được. Xem điều kiện hộp thư ở phần **Kiểm chứng Hosted Dev**.
 
 [Supabase Google provider](https://supabase.com/docs/guides/auth/social-sign-in/auth-google) · [Supabase SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
 
@@ -94,9 +94,9 @@ $cli = '.\.rentora-local\cli\node_modules\.bin\supabase.cmd'
 .\supabase\validation\hosted\run-db.ps1 -ProjectRef '<project-ref>'
 ```
 
-Runner đối chiếu project ref với URL Dev đang cấu hình, kiểm tên tài nguyên còn trống, áp SQL fixture rõ ràng và dọn riêng những đối tượng đã tạo. Nó dùng hai user tổng hợp để kiểm Data API, quyền cấp, RLS, RPC, Storage và Realtime riêng. Edge health kiểm JWT với Supabase Auth trước khi trả kết quả.
+Chạy runner bằng PowerShell 7. Runner đối chiếu project ref với URL Dev đang cấu hình, kiểm tên tài nguyên còn trống, áp và gỡ SQL fixture. Hai tài khoản tổng hợp dùng để kiểm Data API, explicit grants, RLS, RPC, Storage và Realtime riêng. Edge health kiểm JWT với Supabase Auth. Kết quả Hosted, gồm region, gói và cấu hình hiện hành, nằm ở [mục 22.4 tài liệu nền tảng](RENTORA_TECHNICAL_FOUNDATION.md#224-nghiệm-thu-các-hạng-mục-cloud-dev-còn-lại).
 
-SMTP mặc định của Supabase hiện chỉ gửi tới địa chỉ thuộc team và giới hạn 2 email mỗi giờ. Dùng hộp thư thử của team chưa có tài khoản Auth trên Dev để thực hiện xác minh và recovery. Nếu cần gửi tới hộp thư ngoài team, dùng SMTP riêng như **Resend Free** với tên miền gửi đã xác minh. Trong Supabase Dashboard mở **Authentication → Emails → SMTP Settings**, bật Custom SMTP và nhập máy chủ `smtp.resend.com`, cổng `587`, user `resend`, API key từ Resend và địa chỉ gửi thuộc tên miền đã xác minh. Kiểm cả hai email bằng hộp thư thử. [Giới hạn SMTP Supabase](https://supabase.com/docs/guides/auth/auth-smtp) · [Thiết lập SMTP Resend](https://resend.com/docs/send-with-smtp)
+SMTP mặc định của Rentora Dev chỉ gửi tới địa chỉ thuộc team, giới hạn 2 email mỗi giờ. Hộp thư duy nhất của team hiện đã gắn với tài khoản Google OAuth trên Dev. Khi triển khai Authentication, kiểm xác minh và recovery bằng hộp thư thử đã được duyệt, có thể nhận mail từ Dev và chưa có tài khoản Auth trên project. Nếu tính năng cần gửi tới hộp thư ngoài team, chọn và cấu hình SMTP ở giai đoạn đó. [Giới hạn SMTP Supabase](https://supabase.com/docs/guides/auth/auth-smtp)
 
 ### Firebase dev
 
@@ -104,7 +104,7 @@ SMTP mặc định của Supabase hiện chỉ gửi tới địa chỉ thuộc 
 2. Tải cấu hình thật và đặt tại `app/src/debug/google-services.json`. Giữ riêng config theo variant và để Google Services kiểm khớp package. Không dùng file ở root của module để áp chung cho hai variant.
 3. Chạy `.\gradlew.bat :app:processDebugGoogleServices :app:assembleDebug`, cài lên AVD Google Play và mở **Trạng thái dịch vụ**. Dòng Firebase đã khởi tạo xác nhận SDK đọc được cấu hình. FCM auto-init và Crashlytics collection tắt mặc định trong manifest.
 4. Khi đã được phép chạy telemetry thử, dùng AVD lấy token một lần và gửi FCM HTTP v1 tới đúng token đó. Kiểm foreground, background và trạng thái từ chối quyền thông báo, rồi thu hồi token. Khi thử Crashlytics, mở lại app sau lỗi tổng hợp và gửi báo cáo một lần. Xác nhận mục **Crashlytics** của app Debug có sự kiện `Rentora Development synthetic Crashlytics verification`. Giữ collection tự động tắt.
-5. Khi kiểm Edge → FCM HTTP v1, xác nhận FCM API đã bật. Tạo danh tính gửi riêng và custom role chỉ có `cloudmessaging.messages.create`. Fixture `supabase/validation/hosted/functions/rentora-fcm-smoke` xác thực người gọi bằng secret tạm, lấy đúng token AVD từ Edge secrets và không nhận token đích trong request. Chờ IAM có hiệu lực trước khi gửi. Sau kiểm thử, thu hồi khóa, xóa quyền tạm, function, Edge secrets và token AVD. [Quyền FCM](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging) · [Độ trễ IAM](https://docs.cloud.google.com/iam/docs/access-change-propagation)
+5. Khi kiểm Edge → FCM HTTP v1, xác nhận FCM API đã bật. Tạo danh tính gửi riêng và custom role chỉ có `cloudmessaging.messages.create`. Fixture `supabase/validation/hosted/functions/rentora-fcm-smoke` xác thực người gọi bằng secret tạm và lấy token AVD từ Edge secrets. Khi Google trả `IAM_PERMISSION_DENIED` ngay sau khi cấp quyền, dùng `validate_only` để chờ quyền có hiệu lực trước khi gửi push. Sau kiểm thử, thu hồi khóa và xóa quyền tạm, danh tính gửi, function, Edge secrets và token AVD. [FCM HTTP v1](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send) · [Độ trễ IAM](https://docs.cloud.google.com/iam/docs/access-change-propagation)
 
 6. Đối chiếu chứng chỉ khi cần tại **Firebase Console → Project settings → Your apps → Android** bằng `.\gradlew.bat :app:signingReport`. Browser OAuth dùng Web client và callback Supabase. Thêm fingerprint tại đây nếu tính năng Android tương ứng yêu cầu.
 

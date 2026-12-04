@@ -10,7 +10,7 @@ Rentora dùng Kotlin, Compose, Material 3 và Hilt. Clean Architecture xác đ�
 
 Supabase phụ trách danh tính, dữ liệu nghiệp vụ, tệp và Realtime. PostgreSQL là nguồn nghiệp vụ có thẩm quyền. Repository dùng Room làm nguồn quan sát cục bộ đối với tập dữ liệu được phép cache. Firebase phụ trách FCM và Crashlytics. Edge Functions gửi FCM HTTP v1 từ sự kiện đã commit trong PostgreSQL.
 
-Project hiện dùng JDK 17, AGP 9.2.1, Gradle 9.9.3, Kotlin 2.4.21, compileSdk 37, targetSdk 36 và minSdk 26. Ba module giữ nguyên, với quản lý phiên trong network và màn hình kiểm chứng trong app. Supabase local dùng PostgreSQL 17, Auth và Mailpit. Android đã kết nối Hosted Dev qua HTTPS và nhận FCM từ Firebase Dev. Kết quả đầu cuối và phần còn chờ được ghi ở mục 22.3.
+Project hiện dùng JDK 17, AGP 9.2.1, Gradle 9.9.3, Kotlin 2.4.21, compileSdk 37, targetSdk 36 và minSdk 26. Ba module giữ nguyên, với quản lý phiên trong network và màn hình kiểm chứng trong app. Supabase local dùng PostgreSQL 17, Auth và Mailpit. Android đã kết nối Hosted Dev qua HTTPS và nhận FCM từ Firebase Dev. Kết quả nghiệm thu và phần còn chờ được ghi ở mục 22.3–22.4.
 
 ## 2. Project Overview
 
@@ -396,7 +396,7 @@ Gradle đã resolve baseline và build codegen Hilt/KSP với compileSdk 37. Com
 
 ### 10.1 Môi trường, schema và vận hành
 
-Đã cài Supabase CLI 3.5.0 vào `.rentora-local/cli` và khởi động Docker Linux engine 29.8.2. `supabase/config.jsonc` phục vụ PostgreSQL 17, PostgREST, Auth, Kong và Mailpit, giới hạn schema Data API và yêu cầu grants tường minh cho bảng mới. Kiểm thử local dùng PostgreSQL 17.12, email confirmation và secure password change. Hosted Development đã đáp ứng Auth Health, Storage Status và Realtime WSS. Kiểm thử policy nghiệp vụ trên Hosted Development cần fixture riêng và quyền đã xác nhận.
+Đã cài Supabase CLI 3.5.0 vào `.rentora-local/cli` và khởi động Docker Linux engine 29.8.2. `supabase/config.jsonc` phục vụ PostgreSQL 17, PostgREST, Auth, Kong và Mailpit, giới hạn schema Data API và yêu cầu grants tường minh cho bảng mới. Kiểm thử local dùng PostgreSQL 17.12, email confirmation và secure password change. Bộ fixture Hosted Development đã xác minh các cơ chế quyền và dịch vụ ở mục 22.4. Khi triển khai schema nghiệp vụ, đối chiếu cấu hình expose schema và grants cho từng contract `api`.
 
 - **Provisioning.** Dùng Supabase local qua Docker và CLI 3.5.0 đã pin. Tạo một hosted development Free khi cần test trên thiết bị thật, email hoặc Realtime managed. Production tách project, credential, dữ liệu và quy trình triển khai trước khi có người dùng thật. Chọn Singapore `ap-southeast-1` sau khi duyệt xử lý dữ liệu xuyên biên giới và đo RTT p50/p95 từ nhà mạng Việt Nam. Chuyển region cần kế hoạch di chuyển project/dữ liệu.
 - **PostgreSQL.** Lấy major và extensions thực tế từ hosted project khi tạo, giữ local/CI cùng major và kiểm drift. PostgreSQL 17 là baseline ứng viên nếu Dashboard/provisioning cung cấp. PostGIS chỉ enable khi có truy vấn tọa độ, dùng Geo/GiST và kiểm query plan. pgTAP cho local test. Cron, pg_net, Vault hay Queues chỉ bật khi có luồng nền cụ thể, cùng cấu hình có thể tái lập.
@@ -719,6 +719,8 @@ Kết luận **GO cho UI/UX** dựa trên bản Debug chạy trên AVD, khóa ph
 
 ### 22.3 Kiểm chứng Cloud Development sau nghiệm thu nền tảng
 
+Kết quả ban đầu trong bảng được bổ sung bởi lượt nghiệm thu ngày 04/12/2026 ở mục 22.4.
+
 | Hạng mục | Trạng thái | Bằng chứng | Vấn đề còn tồn tại | Hành động cần thực hiện |
 | --- | --- | --- | --- | --- |
 | Supabase Hosted và chuyển môi trường | PASS | Gradle user properties chọn Dev, Project URL HTTPS và publishable key hợp lệ. AVD API 33 gọi Auth Health qua cùng SDK. Chuyển Dev → Local → Dev thành công. Dev từ chối HTTP cục bộ. Auth Health thất bại khi bật chế độ máy bay và đạt khi kết nối lại. | Region và plan cần quyền quản trị. | Đối chiếu Project/Organization Settings trong Supabase Dashboard. |
@@ -734,17 +736,23 @@ Kết luận **GO cho UI/UX** dựa trên bản Debug chạy trên AVD, khóa ph
 | Build và IDE | PASS | Android Studio Rabbit 2 2026.2.2 Patch 3 bản portable đã đối chiếu SHA-256. IDE ghi `onSuccess`, `onImportFinished`, hoàn tất Gradle Sync trong 2 phút 2 giây. Gradle nhận `:app`, `:core:designsystem` và `:core:network`. Build Debug sau Sync qua, cài và mở MainActivity trên AVD API 33. | Studio Panda 2 vẫn có thể dùng cho dự án khác. | Dùng bản portable và JDK 17 đã cấu hình riêng cho Rentora. |
 | Điện thoại thật cho OAuth | PASS | Cài và chạy Rentora Debug trên điện thoại Android 15 có Google Play Services. Hoàn tất Google OAuth, khôi phục phiên và refresh token. | Các phép thử FCM và Crashlytics của đợt này dùng AVD. | Giữ kết quả điện thoại thật làm bằng chứng cho OAuth Debug. |
 
-Kết luận hiện tại là **Cloud Integration INCOMPLETE** và **UI/UX Readiness GO**. Các cổng cloud cần bằng chứng đầu cuối trước khi dùng trong tính năng tương ứng.
-
 ### 22.4 Nghiệm thu các hạng mục Cloud Dev còn lại
 
-| Hạng mục | Trạng thái | Bằng chứng và điều kiện tiếp tục |
-| --- | --- | --- |
-| Hosted Auth email và Region/gói dịch vụ | **BLOCKED** | Probe Android cho signup, xác minh, recovery PKCE, đổi mật khẩu và đăng nhập lại đã build. Hosted cần Supabase CLI đăng nhập để đối chiếu thông tin Dev và một hộp thư thử đủ điều kiện nhận email. |
-| Hosted Database & Services | **BLOCKED** | Bộ fixture mới đã áp SQL, kiểm quyền cấp, RLS chéo, RPC, rollback/idempotency, Storage private, Realtime private và Edge Auth trên stack cô lập. Đã gỡ schema, bucket, policy và user thử. Chưa chạy trên Hosted vì Supabase CLI chưa đăng nhập. |
-| Edge → FCM HTTP v1 | **FAIL** ở lượt Local Edge, **BLOCKED** trên Hosted | Firebase Dev xác nhận API hoạt động. Lượt thử đã tạo danh tính tạm chỉ có `cloudmessaging.messages.create`. Edge đã gọi FCM và nhận HTTP 403 trước khi gửi. Đã dọn container, volume, khóa, IAM, danh tính và token AVD. Lượt Hosted đã được phép thử lại khi CLI truy cập được project. |
+| Hạng mục ngày 04/12/2026 | Trạng thái | Bằng chứng | Ảnh hưởng và thời điểm xử lý |
+| --- | --- | --- | --- |
+| Project, Region và gói | **PASS** | CLI xác nhận `Rentora-Dev` đang `ACTIVE_HEALTHY` tại Singapore (`ap-southeast-1`), khớp project ref trong cấu hình Android Dev. Management API xác nhận tổ chức dùng gói `free`. PostgreSQL `17.12`. | Dùng cấu hình Dev hiện tại. |
+| Cấu hình Hosted Auth và Data API | **PASS** | Email, signup, Confirm email và Google bật. Allowlist có `vn.rentora.app.debug://auth/callback`. Data API expose `public`, `graphql_public`, giới hạn 1.000 dòng mỗi response. PostgreSQL có default table ACL trong `public` cho `anon` và `authenticated`. | Đối chiếu quyền mặc định và khai báo explicit grants cho `api` khi triển khai migration nghiệp vụ. |
+| Migration fixture, Data API và RLS | **PASS** | Áp SQL fixture bằng CLI, đăng nhập bằng hai tài khoản tổng hợp. Explicit grants từ chối khách. RLS giới hạn dữ liệu theo tài khoản. Gỡ fixture SQL và xác nhận schema, view, RPC và policy thử đã được dọn. | Giữ bộ thử quyền theo từng contract nghiệp vụ. |
+| Storage và Realtime riêng | **PASS** | Chủ tệp tải lên và tải xuống đúng nội dung. Tài khoản kia bị từ chối đọc. Thành viên hợp lệ vào Private Channel và nhận broadcast. Tài khoản kia bị từ chối vào. Đã xóa tệp, bucket, policy thử và cả hai tài khoản tổng hợp. | Điều kiện quyền cụ thể được kiểm theo tính năng. |
+| RPC, transaction, idempotency và Edge Auth | **PASS** | Tài khoản sai quyền bị từ chối. Gọi lại với cùng khóa giữ một giao dịch. Lỗi có chủ đích không lưu thay đổi. Edge health từ chối khi thiếu phiên và chấp nhận JWT của người dùng đã đăng nhập. Đã xóa hàm Edge thử. | Các cổng nghiệp vụ vẫn theo mục 20.1 tài liệu thiết kế hệ thống. |
+| Hosted Edge → FCM HTTP v1 → AVD | **PASS** | Firebase Dev `rentora-bf16a`, API FCM HTTP v1, scope `firebase.messaging` và quyền `cloudmessaging.messages.create` được kiểm trên danh tính tạm. Lúc đầu FCM trả `403 IAM_PERMISSION_DENIED`. Với cùng quyền, lần thăm dò `validate_only` sau đó trả HTTP 400 như dự kiến cho giá trị thử không hợp lệ. FCM chấp nhận lượt gửi thật và app ghi nhận nhận foreground trên `Rentora_Validation_API_33`. Đã xóa Edge Function, ba Edge secrets, khóa, IAM binding, service account, custom role và token/kênh AVD. | Lượt Hosted tái hiện độ trễ IAM của quyền vừa cấp. Bằng chứng lượt Local trước chỉ có HTTP 403. [FCM HTTP v1](https://firebase.google.com/docs/reference/fcm/rest/v1/projects.messages/send) · [Google IAM](https://docs.cloud.google.com/iam/docs/access-change-propagation) |
+| Hosted Email Signup, Verification, Password Recovery và Android Callback | **BLOCKED** | Dev dùng SMTP mặc định, giới hạn 2 email/giờ và chỉ gửi đến thành viên team. Địa chỉ duy nhất đủ điều kiện đã gắn với tài khoản Google OAuth đã nghiệm thu. Hai tài khoản tổng hợp của fixture dùng xác nhận qua API quản trị cho phép thử quyền. | Đề xuất chủ dự án xác nhận hoãn kiểm đầu cuối sang lúc triển khai Authentication với hộp thư thử đủ điều kiện. UI/UX có thể chuẩn bị luồng đăng ký, xác minh và recovery dựa trên đặc tả và kết quả Local. [Supabase SMTP](https://supabase.com/docs/guides/auth/auth-smtp) |
 
-Foundation Finalization vẫn mở. Kết quả UI/UX Readiness ghi nhận trạng thái kỹ thuật hiện có. Việc chuyển giai đoạn chờ nghiệm thu Cloud Dev và xác nhận của chủ dự án.
+**Cloud Development Integration · INCOMPLETE.** Hosted Email Auth đầu cuối còn chờ kiểm chứng.
+
+**Foundation Finalization · NOT READY.** Cần chủ dự án xác nhận dời kiểm thử email đầu cuối hoặc hoàn tất kiểm thử đó để chốt Foundation.
+
+**UI/UX Readiness · GO.** Nền tảng đủ để thiết kế UI/UX. Chuyển giai đoạn sau khi chủ dự án xác nhận chốt Foundation.
 
 ## 23. Architecture Decision Records
 
@@ -764,9 +772,9 @@ Foundation Finalization vẫn mở. Kết quả UI/UX Readiness ghi nhận trạ
 | Điểm còn mở | Hướng xử lý |
 | --- | --- |
 | IDE sync | Rabbit 2 Patch 3 portable và Gradle JDK 17 đã Sync, nhận đủ ba module và chạy Debug trên AVD. |
-| Hosted Supabase dev | URL/publishable key Dev đã có và HTTPS trên AVD đã qua. Cần xác minh region/plan và xác thực email, Data API, Storage/RLS, RPC và Edge với dữ liệu kiểm thử. |
+| Hosted Supabase dev | Singapore Free, Hosted Auth config và fixture Data API, Storage, Realtime, RPC và Edge đã qua. Email đầu cuối chờ hộp thư thử đủ điều kiện ở lát cắt Authentication. |
 | Google Auth và App Links | Google OAuth Debug đã qua phép thử đầu cuối bằng tài khoản thử trên Android 15. Chốt App Link cho Release trong lát cắt Auth. |
-| Firebase dev | JSON Debug, FCM trực tiếp tới AVD và issue Crashlytics đã qua. Supabase Hosted Edge → FCM còn chờ lượt xác minh đầu cuối. |
+| Firebase dev | JSON Debug, FCM trực tiếp, Crashlytics và Hosted Edge → FCM đã qua. Cấu hình danh tính gửi của tính năng push thuộc mốc triển khai tính năng. |
 | Model nghiệp vụ | Baseline nghiệp vụ đã chốt ở mục 22 tài liệu thiết kế hệ thống. Các migration nghiệp vụ và test quyền theo lát cắt nằm ở mốc triển khai. |
 | Kiểm thử rộng hơn | Mở rộng ma trận API/thiết bị ở giai đoạn sau. OAuth, Firebase và HTTPS hosted chờ cấu hình riêng. |
 | Production, Maps và chi phí | Chốt provider, ngân sách, quyền riêng tư, retention, SLO và quy trình phát hành khi đến mốc phù hợp. |
