@@ -4,10 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.Surface
+import androidx.core.view.WindowCompat
 import dagger.hilt.android.AndroidEntryPoint
-import vn.rentora.app.foundation.FoundationNavHost
-import vn.rentora.core.designsystem.RentoraTheme
+import vn.rentora.app.navigation.RentoraApp
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -15,9 +14,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            RentoraTheme {
-                Surface {
-                    FoundationNavHost()
+            RentoraApp { darkTheme ->
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
                 }
             }
         }

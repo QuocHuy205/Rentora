@@ -1,0 +1,69 @@
+package vn.rentora.app.feature.operations
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import vn.rentora.app.R
+import vn.rentora.app.feature.marketplace.presentation.MarketMessage
+import vn.rentora.core.designsystem.RentoraSymbol
+
+@Composable
+internal fun OperationsScreen(
+    page: OperationsPage,
+    host: Boolean,
+    mockEnabled: Boolean,
+    model: OperationsViewModel,
+    onNavigate: (OperationsPage) -> Unit,
+    onBack: () -> Unit,
+) {
+    val source by model.uiState.collectAsStateWithLifecycle()
+    val state = source.visibleTo(host)
+    val messages = remember { SnackbarHostState() }
+    val feedback = state.feedback?.let { stringResource(it.label()) }
+    LaunchedEffect(feedback) {
+        if (feedback != null) {
+            messages.showSnackbar(feedback)
+            model.submit(OperationsAction.DismissFeedback, host)
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        val onAction: (OperationsAction) -> Unit = { model.submit(it, host) }
+        if (!mockEnabled) {
+            MarketMessage(
+                RentoraSymbol.Info, stringResource(R.string.operations_unavailable), stringResource(R.string.operations_unavailable_help),
+                stringResource(R.string.nav_return), onBack,
+            )
+        } else when (page) {
+            OperationsPage.Leases, OperationsPage.LeaseDetail, OperationsPage.AddLease, OperationsPage.Invite,
+            OperationsPage.Agreement, OperationsPage.AgreementHistory, OperationsPage.CreateAgreement,
+            OperationsPage.Handover, OperationsPage.Maintenance, OperationsPage.MaintenanceDetail,
+            OperationsPage.NewMaintenance -> LeaseAndMaintenanceScreen(page, state, host, onNavigate, onAction, onBack)
+
+            OperationsPage.Utilities, OperationsPage.Meter, OperationsPage.Reading, OperationsPage.UtilityCycle,
+            OperationsPage.Invoices, OperationsPage.InvoiceDetail, OperationsPage.PaymentRecord,
+            OperationsPage.Deposit -> FinanceScreen(page, state, host, onNavigate, onAction, onBack)
+
+            OperationsPage.Renewal, OperationsPage.Checkout, OperationsPage.Settlement ->
+                LifecycleScreen(page, state, host, onNavigate, onAction, onBack)
+        }
+        SnackbarHost(messages, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+private fun OperationFeedback.label(): Int = when (this) {
+    OperationFeedback.Saved -> R.string.operations_saved
+    OperationFeedback.AccessDenied -> R.string.nav_access_denied_title
+    OperationFeedback.Invalid -> R.string.operations_invalid
+    OperationFeedback.Conflict -> R.string.operations_conflict
+    OperationFeedback.Unavailable -> R.string.operations_unavailable
+}

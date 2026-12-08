@@ -105,4 +105,8 @@ dependencies {
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
     implementation(libs.firebase.crashlytics)
+
+    debugImplementation(libs.androidx.compose.debugtooling)
+    debugImplementation(libs.androidx.compose.preview)
+    testImplementation(libs.junit)
 }

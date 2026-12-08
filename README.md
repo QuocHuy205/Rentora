@@ -1,6 +1,6 @@
 # Rentora
 
-Nền tảng Android Native cho tìm và quản lý phòng trọ tại Việt Nam. Bản hiện tại có màn hình kiểm chứng khởi động, điều hướng, Hilt và trạng thái dịch vụ. Các luồng nghiệp vụ được mô tả trong [tài liệu nền tảng](RENTORA_TECHNICAL_FOUNDATION.md).
+Ứng dụng Android Native cho tìm và quản lý phòng trọ tại Việt Nam. Bản Debug mở ở Khám phá với dữ liệu mẫu để kiểm các luồng của ba MVP. [Tiến độ triển khai](RENTORA_IMPLEMENTATION_PROGRESS.md) · [Đặc tả nghiệp vụ](RENTORA_SYSTEM_DESIGN.md)
 
 Foundation Finalization đã **CLOSED** theo kết quả nghiệm thu tại `c57d84a`. Project Setup và Business & System Design đã hoàn tất, UI/UX Readiness là **GO**. Cloud Development Integration được chấp nhận với một hạng mục hoãn. [Trạng thái chốt Foundation](RENTORA_TECHNICAL_FOUNDATION.md#224-nghiệm-thu-các-hạng-mục-cloud-dev-còn-lại)
 
@@ -8,7 +8,7 @@ Foundation Finalization đã **CLOSED** theo kết quả nghiệm thu tại `c57
 
 1. Mở thư mục root trong Android Studio stable hỗ trợ AGP 9.2 và SDK Platform 37.0. Đợt nghiệm thu dùng **Rabbit 2 2026.2.2 Patch 3** bản ZIP của Google. Bản portable nằm trong `.rentora-local/studio-rabbit2/`. Gradle dùng JDK 17 theo `.gradle/config.properties` của project. Khi mở ở máy khác, chọn JDK 17 trong **Settings → Build, Execution, Deployment → Build Tools → Gradle → Gradle JDK**, rồi dùng **Sync Project with Gradle Files**. [Bảng tương thích Android Studio](https://developer.android.com/studio/releases/index#android_gradle_plugin_and_android_studio_compatibility)
 2. Trong SDK Manager, cài **Android SDK Platform 37.0** nếu SDK hiện tại chưa có. Build Tools 36.0.0 là mặc định của AGP 9.2. `targetSdk` vẫn là 36 và `minSdk` là 26.
-3. Chọn variant **debug** và chạy cấu hình **app** trên Emulator/AVD. Dùng ảnh hệ thống **Google Play** cho Firebase. Màn hình **Trạng thái dịch vụ** hiển thị cấu hình Supabase và Firebase. Thiết bị thật thuộc đợt kiểm thử sau.
+3. Chọn variant **debug** và chạy cấu hình **app** trên Emulator/AVD. Launcher hiển thị **Rentora · UI mẫu**. Vào **Tài khoản** để đăng nhập mẫu hoặc mở **Trạng thái dịch vụ** để kiểm cấu hình Supabase và Firebase. Dùng ảnh hệ thống **Google Play** khi chạy kiểm thử Firebase.
 
 Từ PowerShell, điều chỉnh hai đường dẫn cho máy đang dùng. Các biến bên dưới chỉ có hiệu lực trong phiên lệnh.
 
@@ -23,7 +23,13 @@ adb -s $avd install -r app/build/outputs/apk/debug/app-debug.apk
 adb -s $avd shell am start -n vn.rentora.app.debug/vn.rentora.app.MainActivity
 ```
 
-Lần nghiệm thu dùng Zulu JDK 17.0.21.1 trong `.rentora-local/jdk17/`. Nếu dùng bản này, chọn thư mục chứa `bin/java.exe` làm `JAVA_HOME`. Lần đầu build cần kết nối Gradle Distributions, Google Maven, Maven Central và Gradle Plugin Portal. APK debug nằm ở `app/build/outputs/apk/debug/app-debug.apk`. Application ID là `vn.rentora.app.debug`. Mặc định app chạy với Supabase bị tắt và vẫn khởi động khi thiếu cấu hình Firebase.
+Lần nghiệm thu dùng Zulu JDK 17.0.21.1 trong `.rentora-local/jdk17/`. Nếu dùng bản này, chọn thư mục chứa `bin/java.exe` làm `JAVA_HOME`. Lần đầu build cần kết nối Gradle Distributions, Google Maven, Maven Central và Gradle Plugin Portal. APK Debug nằm ở `app/build/outputs/apk/debug/app-debug.apk`. Application ID là `vn.rentora.app.debug`. Các luồng UI mẫu dùng nguồn dữ liệu của variant Debug. Phần kiểm chứng kết nối mặc định chạy với Supabase bị tắt và vẫn khởi động khi thiếu cấu hình Firebase.
+
+Để kiểm lại các luồng UI mẫu, dùng PowerShell 7 và AVD `Rentora_Validation_API_33`. Chạy các pha `launch`, `market`, `account`, `connection` và `operations` theo thứ tự. Các pha `widths`, `deepLinks`, `adaptivity` và `keyboard` chạy độc lập sau khi cài APK. Script xác nhận đúng AVD, ghi ảnh tại `.rentora-local/ui-evidence` và khôi phục cấu hình kích thước đã dùng để thử.
+
+```powershell
+pwsh -NoProfile -File .\validation\android\ui-smoke.ps1 -Phase launch -Device emulator-5556
+```
 
 ## Supabase local
 

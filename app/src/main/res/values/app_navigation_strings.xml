@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_explore">Khám phá</string>
+    <string name="nav_messages">Tin nhắn</string>
+    <string name="nav_renting">Đang thuê</string>
+    <string name="nav_account">Tài khoản</string>
+    <string name="nav_dashboard">Tổng quan</string>
+    <string name="nav_properties">Nhà và phòng</string>
+    <string name="nav_access_denied_title">Bạn chưa có quyền truy cập</string>
+    <string name="nav_access_denied_message">Quay lại để tiếp tục với các tác vụ của tài khoản này.</string>
+    <string name="nav_return">Quay lại</string>
+</resources>

@@ -1,0 +1,1191 @@
+package vn.rentora.app.feature.operations
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import java.text.NumberFormat
+import java.util.Locale
+import vn.rentora.app.R
+import vn.rentora.app.feature.account.rememberAccountAvatar
+import vn.rentora.core.designsystem.RentoraButton
+import vn.rentora.core.designsystem.RentoraButtonKind
+import vn.rentora.core.designsystem.RentoraFeedback
+import vn.rentora.core.designsystem.RentoraShapes
+import vn.rentora.core.designsystem.RentoraSizes
+import vn.rentora.core.designsystem.RentoraSpacing
+import vn.rentora.core.designsystem.RentoraStatusLabel
+import vn.rentora.core.designsystem.RentoraTextField
+import vn.rentora.core.designsystem.RentoraTheme
+import vn.rentora.core.designsystem.RentoraTone
+
+@Composable
+internal fun LeaseAndMaintenanceScreen(
+    page: OperationsPage,
+    state: OperationsUiState,
+    host: Boolean,
+    onNavigate: (OperationsPage) -> Unit,
+    onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
+) {
+    when (page) {
+        OperationsPage.Leases -> LeaseList(state.leases, host, onNavigate, onAction)
+        OperationsPage.LeaseDetail -> LeaseDetails(state.lease, host, onNavigate, onBack)
+        OperationsPage.AddLease -> AddLease(state.feedback, host, onAction, onBack)
+        OperationsPage.Invite -> LeaseInvite(state, host, onNavigate, onAction, onBack)
+        OperationsPage.Agreement -> LeaseAgreement(state, host, onNavigate, onAction, onBack)
+        OperationsPage.AgreementHistory -> AgreementHistory(state, onBack)
+        OperationsPage.CreateAgreement -> CreateAgreement(state, host, onAction, onBack)
+        OperationsPage.Handover -> LeaseHandover(state, host, onAction, onBack)
+        OperationsPage.Maintenance -> MaintenanceList(state.tickets, host, onNavigate, onAction, onBack)
+        OperationsPage.MaintenanceDetail -> MaintenanceDetails(state.ticket, host, onAction, onBack)
+        OperationsPage.NewMaintenance -> NewMaintenance(state, host, onAction, onBack)
+        else -> Unit
+    }
+}
+
+private enum class LeaseFilter { All, Handover, External, History }
+
+@Composable
+private fun LeaseList(
+    leases: List<OperationLease>,
+    host: Boolean,
+    onNavigate: (OperationsPage) -> Unit,
+    onAction: (OperationsAction) -> Unit,
+) {
+    var filter by rememberSaveable { mutableStateOf(LeaseFilter.All) }
+    val current = leases.filter { it.status != LeaseStatus.Ended }
+    val history = leases.filter { it.status == LeaseStatus.Ended }
+    val handover = current.filter { it.status == LeaseStatus.AwaitingHandover }
+    val external = current.filterNot(OperationLease::linked)
+    val filters = if (host) LeaseFilter.entries else listOf(LeaseFilter.All, LeaseFilter.History)
+    val labels = mapOf(
+        LeaseFilter.All to stringResource(R.string.ops_lease_filter_all, current.size),
+        LeaseFilter.Handover to stringResource(R.string.ops_lease_filter_handover, handover.size),
+        LeaseFilter.External to stringResource(R.string.ops_lease_filter_external, external.size),
+        LeaseFilter.History to stringResource(R.string.ops_lease_filter_history),
+    )
+    val visible = when (filter) {
+        LeaseFilter.All -> current
+        LeaseFilter.Handover -> handover
+        LeaseFilter.External -> external
+        LeaseFilter.History -> history
+    }
+
+    LeaseFrame(
+        title = if (host) R.string.ops_lease_title else R.string.ops_lease_renter_tab,
+        onBack = null,
+        actions = {
+            if (host) LeaseTopAction(R.string.ops_lease_create) { onNavigate(OperationsPage.AddLease) }
+        },
+        underHeader = {
+            LeaseChips(filters, filter, label = { labels.getValue(it) }, onSelect = { filter = it })
+        },
+    ) {
+        if (visible.isEmpty()) {
+            RentoraFeedback(
+                title = stringResource(if (host) R.string.ops_lease_empty_host else R.string.ops_lease_empty_renter),
+                message = stringResource(if (host) R.string.ops_lease_empty_host_hint else R.string.ops_lease_empty_renter_hint),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        visible.forEach { lease ->
+            fun open(destination: OperationsPage) {
+                onAction(OperationsAction.SelectLease(lease.id))
+                onNavigate(destination)
+            }
+            LeaseListCard(lease = lease, host = host, onOpen = ::open)
+        }
+        if (!host && filter == LeaseFilter.All) {
+            LeaseAction(R.string.ops_lease_invite_redeem, kind = RentoraButtonKind.Outlined) {
+                onNavigate(OperationsPage.Invite)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeaseListCard(lease: OperationLease, host: Boolean, onOpen: (OperationsPage) -> Unit) {
+    val waiting = lease.status == LeaseStatus.AwaitingHandover
+    val active = lease.status == LeaseStatus.Active
+    val summary = when {
+        waiting -> stringResource(R.string.ops_lease_reserved_date, lease.since)
+        !lease.linked -> stringResource(R.string.ops_lease_external_hint)
+        else -> stringResource(R.string.ops_lease_started_at, lease.property, lease.since)
+    }
+    LeaseCard {
+        Row(
+            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = RentoraSizes.touchTarget)
+                .clickable(role = Role.Button, onClick = { onOpen(OperationsPage.LeaseDetail) }),
+            horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.small),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.ops_lease_occupant_room, lease.occupant, lease.room),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                LeaseSecondary(summary)
+            }
+            LeaseStateLabel(lease.status)
+        }
+        LeaseDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.small),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                if (waiting) LeaseSecondary(stringResource(R.string.ops_lease_pending_handover))
+                else Text(stringResource(R.string.ops_lease_monthly_rent, leaseMoney(lease.rent)), style = MaterialTheme.typography.labelLarge)
+            }
+            val (label, destination) = when {
+                waiting -> R.string.ops_lease_handover to OperationsPage.Handover
+                !lease.linked && host -> R.string.ops_lease_invite_link to OperationsPage.Invite
+                active && host -> R.string.ops_lease_agreement to OperationsPage.Agreement
+                else -> R.string.ops_lease_details to OperationsPage.LeaseDetail
+            }
+            TextButton(onClick = { onOpen(destination) }) { Text(stringResource(label)) }
+        }
+    }
+}
+
+@Composable
+private fun LeaseDetails(
+    lease: OperationLease?,
+    host: Boolean,
+    onNavigate: (OperationsPage) -> Unit,
+    onBack: () -> Unit,
+) {
+    LeaseFrame(R.string.ops_lease_details_title, onBack) {
+        if (lease == null) {
+            LeaseUnavailable()
+            return@LeaseFrame
+        }
+        LeaseCard {
+            Row(horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.small)) {
+                Column(Modifier.weight(1f)) {
+                    LeaseHeading(stringResource(R.string.ops_lease_occupant_room, lease.occupant, lease.room))
+                    LeaseSecondary(lease.property)
+                }
+                LeaseStateLabel(lease.status)
+            }
+            LeaseDivider()
+            LeaseData(R.string.ops_lease_start_date, lease.since)
+            LeaseData(R.string.ops_lease_monthly_rent_label, leaseMoney(lease.rent))
+        }
+        LeaseAction(R.string.ops_lease_agreement, kind = RentoraButtonKind.Outlined) {
+            onNavigate(OperationsPage.Agreement)
+        }
+        if (host && !lease.linked) {
+            LeaseAction(R.string.ops_lease_invite_link, kind = RentoraButtonKind.Outlined) {
+                onNavigate(OperationsPage.Invite)
+            }
+        }
+        if (lease.status == LeaseStatus.AwaitingHandover) {
+            LeaseAction(R.string.ops_lease_handover, kind = RentoraButtonKind.Outlined) {
+                onNavigate(OperationsPage.Handover)
+            }
+        }
+        if (lease.status == LeaseStatus.Active) {
+            for ((title, route) in listOf(
+                R.string.ops_lease_invoices to OperationsPage.Invoices,
+                R.string.ops_lease_maintenance to OperationsPage.Maintenance,
+                R.string.ops_lease_renew to OperationsPage.Renewal,
+                R.string.ops_lease_checkout to OperationsPage.Checkout,
+            )) {
+                LeaseAction(title, kind = RentoraButtonKind.Outlined) { onNavigate(route) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddLease(
+    feedback: OperationFeedback?,
+    host: Boolean,
+    onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
+) {
+    var occupant by remember { mutableStateOf("") }
+    var room by rememberSaveable { mutableStateOf("") }
+    var property by rememberSaveable { mutableStateOf("") }
+    var date by rememberSaveable { mutableStateOf("") }
+    var rent by rememberSaveable { mutableStateOf("") }
+    var external by rememberSaveable { mutableStateOf(false) }
+    var submitted by remember { mutableStateOf(false) }
+    val amount = rent.toLongOrNull() ?: 0L
+    val canSubmit = occupant.isNotBlank() && room.isNotBlank() && property.isNotBlank() && date.isNotBlank() && amount > 0
+    LeaseReturnAfterSave(submitted, feedback, onBack)
+    LeaseFrame(
+        title = R.string.ops_lease_create,
+        onBack = onBack,
+        footer = {
+            if (host) LeaseAction(R.string.ops_lease_create, enabled = canSubmit) {
+                submitted = true
+                onAction(OperationsAction.AddLease(occupant.trim(), property.trim(), room.trim(), date.trim(), amount, !external))
+            }
+        },
+    ) {
+        if (!host) {
+            LeaseUnavailable()
+            return@LeaseFrame
+        }
+        LeaseInput(R.string.ops_lease_person, occupant) { occupant = it.take(100) }
+        LeaseInput(R.string.ops_lease_property, property) { property = it.take(100) }
+        LeaseInput(R.string.ops_lease_room, room) { room = it.take(32) }
+        LeaseInput(R.string.ops_lease_start_date, date) { date = it.take(10) }
+        LeaseInput(R.string.ops_lease_monthly_rent_label, rent, numeric = true) { rent = it.take(15).filter(Char::isDigit) }
+        LeaseCheck(stringResource(R.string.ops_lease_external_tenant), external, onToggle = { external = it })
+    }
+}
+
+@Composable
+private fun LeaseInvite(
+    state: OperationsUiState,
+    host: Boolean,
+    onNavigate: (OperationsPage) -> Unit,
+    onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
+) {
+    val lease = state.lease
+    var value by remember { mutableStateOf("") }
+    var sent by remember { mutableStateOf(false) }
+    var claimed by remember { mutableStateOf(false) }
+    LaunchedEffect(state.feedback) {
+        if (state.feedback == OperationFeedback.Saved) {
+            if (host) sent = true else if (value.isNotBlank()) claimed = true
+        }
+    }
+    LeaseFrame(
+        title = if (host) R.string.ops_lease_invite_link else R.string.ops_lease_invite_redeem,
+        onBack = onBack,
+        footer = {
+            if (host && lease != null && !lease.linked && !sent) {
+                LeaseAction(R.string.ops_lease_invite_send, enabled = value.contains('@')) {
+                    onAction(OperationsAction.SendInvite(value.trim()))
+                }
+            } else if (!host && !claimed) {
+                LeaseAction(R.string.ops_lease_invite_submit, enabled = value.isNotBlank()) {
+                    onAction(OperationsAction.ClaimInvite(value.trim()))
+                }
+            }
+        },
+    ) {
+        if (!host) {
+            if (claimed) {
+                RentoraFeedback(
+                    title = stringResource(R.string.ops_lease_invite_claimed),
+                    message = stringResource(R.string.ops_lease_invite_claimed_message),
+                    modifier = Modifier.fillMaxWidth(),
+                    tone = RentoraTone.Success,
+                )
+                LeaseAction(R.string.ops_lease_details, kind = RentoraButtonKind.Outlined) {
+                    onNavigate(OperationsPage.LeaseDetail)
+                }
+            } else {
+                LeaseSecondary(stringResource(R.string.ops_lease_invite_code_hint))
+                LeaseInput(R.string.ops_lease_invite_code, value) { value = it.take(80) }
+            }
+        } else if (lease != null && !lease.linked) {
+            LeaseHeading(lease.occupant)
+            LeaseSecondary(stringResource(R.string.ops_lease_invite_message, lease.room))
+            LeaseInput(R.string.ops_lease_invite_email, value, keyboardType = KeyboardType.Email) {
+                value = it.take(254)
+                sent = false
+            }
+            if (sent) {
+                RentoraFeedback(
+                    title = stringResource(R.string.ops_lease_invite_sent),
+                    message = state.invitationCode?.let { stringResource(R.string.ops_lease_invite_mock_code, it) }
+                        ?: stringResource(R.string.ops_lease_invite_sent_message),
+                    modifier = Modifier.fillMaxWidth(),
+                    tone = RentoraTone.Success,
+                )
+            }
+        } else {
+            LeaseUnavailable()
+        }
+    }
+}
+
+@Composable
+private fun LeaseAgreement(
+    state: OperationsUiState,
+    host: Boolean,
+    onNavigate: (OperationsPage) -> Unit,
+    onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
+) {
+    val lease = state.lease
+    val agreement = state.agreement
+    LeaseFrame(R.string.ops_lease_agreement_title, onBack) {
+        if (lease == null) {
+            LeaseUnavailable()
+            return@LeaseFrame
+        }
+        if (lease.status == LeaseStatus.AwaitingHandover) LeaseHoldBanner(lease, agreement)
+        if (agreement == null) {
+            RentoraFeedback(
+                title = stringResource(R.string.ops_lease_no_agreement),
+                message = stringResource(R.string.ops_lease_no_agreement_message),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
+            AgreementSummary(agreement)
+            RentoraStatusLabel(stringResource(agreement.status.label), agreement.status.tone)
+            if (!host && agreement.status == AgreementStatus.Proposed) {
+                LeaseAction(R.string.ops_lease_accept_agreement) {
+                    onAction(OperationsAction.DecideAgreement(agreement.version, true))
+                }
+                LeaseAction(R.string.ops_lease_decline_agreement, kind = RentoraButtonKind.Outlined) {
+                    onAction(OperationsAction.DecideAgreement(agreement.version, false))
+                }
+            }
+            LeaseAction(R.string.ops_lease_history, kind = RentoraButtonKind.Outlined) {
+                onNavigate(OperationsPage.AgreementHistory)
+            }
+        }
+        if (host && lease.status != LeaseStatus.Ended) {
+            LeaseAction(R.string.ops_lease_create_agreement) { onNavigate(OperationsPage.CreateAgreement) }
+        }
+        if (lease.status == LeaseStatus.AwaitingHandover) {
+            LeaseAction(R.string.ops_lease_handover, kind = RentoraButtonKind.Outlined) {
+                onNavigate(OperationsPage.Handover)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgreementHistory(state: OperationsUiState, onBack: () -> Unit) {
+    LeaseFrame(R.string.ops_lease_history, onBack) {
+        val versions = state.agreements.filter { it.leaseId == state.selectedLeaseId }.sortedByDescending { it.version }
+        if (versions.isEmpty()) LeaseUnavailable()
+        versions.forEach {
+            AgreementSummary(it)
+            RentoraStatusLabel(stringResource(it.status.label), it.status.tone)
+        }
+    }
+}
+
+@Composable
+private fun CreateAgreement(
+    state: OperationsUiState,
+    host: Boolean,
+    onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
+) {
+    val lease = state.lease
+    var rent by rememberSaveable(lease?.id) { mutableStateOf(lease?.rent?.toString().orEmpty()) }
+    var deposit by rememberSaveable(lease?.id) { mutableStateOf(state.agreement?.deposit?.toString().orEmpty()) }
+    var term by rememberSaveable(lease?.id) { mutableStateOf("") }
+    var submitted by remember { mutableStateOf(false) }
+    val rentAmount = rent.toLongOrNull()
+    val depositAmount = deposit.toLongOrNull()
+    LeaseReturnAfterSave(submitted, state.feedback, onBack)
+    LeaseFrame(
+        title = R.string.ops_lease_create_agreement,
+        onBack = onBack,
+        footer = {
+            if (host && lease != null && lease.status != LeaseStatus.Ended) {
+                LeaseAction(
+                    R.string.ops_lease_propose_agreement,
+                    enabled = rentAmount != null && rentAmount > 0 && depositAmount != null && term.isNotBlank(),
+                ) {
+                    if (rentAmount != null && depositAmount != null) {
+                        submitted = true
+                        onAction(OperationsAction.ProposeAgreement(rentAmount, depositAmount, term.trim()))
+                    }
+                }
+            }
+        },
+    ) {
+        if (!host || lease == null || lease.status == LeaseStatus.Ended) {
+            LeaseUnavailable()
+            return@LeaseFrame
+        }
+        LeaseInput(R.string.ops_lease_monthly_rent_label, rent, numeric = true) { rent = it.take(15).filter(Char::isDigit) }
+        LeaseInput(R.string.ops_lease_deposit, deposit, numeric = true) { deposit = it.take(15).filter(Char::isDigit) }
+        LeaseInput(R.string.ops_lease_term, term) { term = it.take(160) }
+    }
+}
+
+@Composable
+private fun LeaseHandover(
+    state: OperationsUiState,
+    host: Boolean,
+    onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
+) {
+    val lease = state.lease
+    val agreement = state.agreement
+    val accepted = agreement?.status == AgreementStatus.Accepted
+    val metersRecorded = lease != null && state.meters.filter { it.leaseId == lease.id }.map { it.kind }.distinct().size == 2
+    var keysAccepted by rememberSaveable(lease?.id, agreement?.version) { mutableStateOf(false) }
+    val ready = accepted && metersRecorded && keysAccepted
+    LeaseFrame(
+        title = R.string.ops_lease_agreement_title,
+        onBack = onBack,
+        footer = {
+            if (lease?.status == LeaseStatus.AwaitingHandover && host) {
+                LeaseAction(
+                    if (ready) R.string.ops_lease_confirm_handover else R.string.ops_lease_not_ready,
+                    enabled = ready,
+                ) { onAction(OperationsAction.ConfirmHandover(ready)) }
+            }
+        },
+    ) {
+        if (lease == null) {
+            LeaseUnavailable()
+            return@LeaseFrame
+        }
+        LeaseHoldBanner(lease, agreement)
+        if (agreement != null) AgreementSummary(agreement)
+        LeaseDivider(Modifier.padding(vertical = RentoraSpacing.content))
+        LeaseHeading(stringResource(R.string.ops_lease_handover_checklist))
+        LeaseCheck(
+            text = if (accepted) stringResource(R.string.ops_lease_terms_accepted, agreement.version)
+            else stringResource(R.string.ops_lease_terms_pending),
+            checked = accepted,
+        )
+        LeaseCheck(
+            text = stringResource(if (metersRecorded) R.string.ops_lease_meters_recorded else R.string.ops_lease_meters_pending),
+            checked = metersRecorded,
+        )
+        LeaseCheck(
+            text = stringResource(if (keysAccepted) R.string.ops_lease_keys_confirmed else R.string.ops_lease_keys_pending),
+            checked = keysAccepted,
+            onToggle = if (host && lease.status == LeaseStatus.AwaitingHandover) ({ keysAccepted = it }) else null,
+        )
+        if (lease.status == LeaseStatus.Active) {
+            RentoraStatusLabel(stringResource(R.string.ops_lease_handover_completed), RentoraTone.Success)
+        }
+    }
+}
+
+@Composable
+private fun LeaseHoldBanner(lease: OperationLease, agreement: OperationAgreement?) {
+    val colors = MaterialTheme.colorScheme
+    val ready = agreement?.status == AgreementStatus.Accepted
+    Surface(
+        color = colors.primaryContainer,
+        contentColor = colors.onPrimaryContainer,
+        shape = RentoraShapes.card,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(RentoraSpacing.content),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.medium),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.ops_lease_hold_status), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    text = stringResource(
+                        when {
+                            lease.status == LeaseStatus.Active -> R.string.ops_lease_hold_complete
+                            ready -> R.string.ops_lease_hold_confirmed
+                            else -> R.string.ops_lease_hold_pending
+                        },
+                        lease.room,
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (ready) colors.onSurface else colors.onPrimaryContainer,
+                )
+                if (lease.status == LeaseStatus.AwaitingHandover) {
+                    Text(stringResource(R.string.ops_lease_hold_planned, lease.since), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            LeaseGlyph(R.drawable.ops_lease_hold_lock, tint = colors.primary)
+        }
+    }
+}
+
+@Composable
+private fun AgreementSummary(agreement: OperationAgreement) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) { LeaseHeading(stringResource(R.string.ops_lease_terms_heading)) }
+        RentoraStatusLabel(stringResource(R.string.ops_lease_version, agreement.version), RentoraTone.Success)
+    }
+    LeaseCard(tinted = true) {
+        LeaseData(R.string.ops_lease_monthly_rent_label, leaseMoney(agreement.rent))
+        LeaseData(R.string.ops_lease_deposit, leaseMoney(agreement.deposit))
+        LeaseData(R.string.ops_lease_term, agreement.term)
+    }
+}
+
+private val AgreementStatus.label: Int
+    get() = when (this) {
+        AgreementStatus.Draft -> R.string.ops_lease_agreement_draft
+        AgreementStatus.Proposed -> R.string.ops_lease_agreement_proposed
+        AgreementStatus.Accepted -> R.string.ops_lease_agreement_accepted
+        AgreementStatus.Declined -> R.string.ops_lease_agreement_declined
+    }
+
+private val AgreementStatus.tone: RentoraTone
+    get() = when (this) {
+        AgreementStatus.Draft -> RentoraTone.Neutral
+        AgreementStatus.Proposed -> RentoraTone.Information
+        AgreementStatus.Accepted -> RentoraTone.Success
+        AgreementStatus.Declined -> RentoraTone.Error
+    }
+
+@Composable
+private fun MaintenanceList(
+    tickets: List<OperationTicket>,
+    host: Boolean,
+    onNavigate: (OperationsPage) -> Unit,
+    onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
+) {
+    var filter by rememberSaveable { mutableStateOf<TicketStatus?>(null) }
+    val labels = mapOf(
+        null to stringResource(R.string.ops_lease_filter_all, tickets.size),
+        TicketStatus.Submitted to stringResource(R.string.ops_lease_ticket_filter_new, tickets.count { it.status == TicketStatus.Submitted }),
+        TicketStatus.InProgress to stringResource(R.string.ops_lease_ticket_filter_in_progress, tickets.count { it.status == TicketStatus.InProgress }),
+        TicketStatus.Resolved to stringResource(R.string.ops_lease_ticket_filter_resolved, tickets.count { it.status == TicketStatus.Resolved }),
+    )
+    val visible = tickets.filter { filter == null || it.status == filter }
+    LeaseFrame(
+        title = R.string.ops_lease_maintenance,
+        onBack = onBack,
+        actions = {
+            IconButton(onClick = { onNavigate(OperationsPage.NewMaintenance) }) {
+                LeaseGlyph(
+                    icon = R.drawable.ops_lease_maintenance_add,
+                    tint = MaterialTheme.colorScheme.primary,
+                    description = stringResource(R.string.ops_lease_ticket_create),
+                )
+            }
+        },
+        underHeader = {
+            LeaseChips(labels.keys.toList(), filter, label = { labels.getValue(it) }, onSelect = { filter = it })
+        },
+    ) {
+        if (visible.isEmpty()) {
+            RentoraFeedback(
+                title = stringResource(R.string.ops_lease_ticket_empty),
+                message = stringResource(R.string.ops_lease_ticket_empty_hint),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        visible.forEach { ticket ->
+            fun details() {
+                onAction(OperationsAction.SelectTicket(ticket.id))
+                onNavigate(OperationsPage.MaintenanceDetail)
+            }
+            fun update(status: TicketStatus) {
+                onAction(OperationsAction.SelectTicket(ticket.id))
+                onAction(OperationsAction.UpdateTicket(status))
+            }
+            MaintenanceCard(ticket, host, ::details, ::update)
+        }
+    }
+}
+
+@Composable
+private fun MaintenanceCard(
+    ticket: OperationTicket,
+    host: Boolean,
+    onOpen: () -> Unit,
+    onUpdate: (TicketStatus) -> Unit,
+) {
+    LeaseCard {
+        TicketHeading(ticket, onOpen)
+        when (ticket.status) {
+            TicketStatus.Submitted -> {
+                TicketDescription(ticket = ticket, compact = true)
+                LeaseDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.small),
+                ) {
+                    RentoraButton(
+                        text = stringResource(R.string.ops_lease_ticket_reply),
+                        onClick = onOpen,
+                        modifier = Modifier.weight(1f),
+                        minHeight = RentoraSizes.touchTarget,
+                        kind = RentoraButtonKind.Outlined,
+                    )
+                    if (host) {
+                        RentoraButton(
+                            text = stringResource(R.string.ops_lease_ticket_start),
+                            onClick = { onUpdate(TicketStatus.InProgress) },
+                            modifier = Modifier.weight(1f),
+                            minHeight = RentoraSizes.touchTarget,
+                        )
+                    }
+                }
+            }
+            TicketStatus.InProgress -> {
+                val visit = ticket.visitLabel
+                if (visit != null) {
+                    val colors = MaterialTheme.colorScheme
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .background(colors.surfaceVariant, RentoraShapes.control)
+                            .padding(horizontal = RentoraSpacing.medium, vertical = RentoraSpacing.small),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.small),
+                    ) {
+                        LeaseGlyph(R.drawable.ops_lease_maintenance_tool, tint = colors.onSurfaceVariant)
+                        Text(visit, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                LeaseDivider()
+                TicketFooter(
+                    caption = ticketByline(ticket),
+                    label = if (host) R.string.ops_lease_ticket_complete else R.string.ops_lease_details,
+                    onClick = if (host) ({ onUpdate(TicketStatus.Resolved) }) else onOpen,
+                )
+            }
+            TicketStatus.Resolved -> {
+                LeaseDivider()
+                TicketFooter(
+                    caption = if (ticket.dateLabel.isNotBlank()) stringResource(R.string.ops_lease_ticket_review_date, ticket.dateLabel)
+                        else stringResource(R.string.ops_lease_ticket_resolved),
+                    label = R.string.ops_lease_ticket_history,
+                    onClick = onOpen,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TicketHeading(ticket: OperationTicket, onOpen: (() -> Unit)? = null) {
+    val location = listOf("#${ticket.id.removePrefix("#")}", ticket.room, ticket.property)
+        .filter(String::isNotBlank).joinToString(" · ")
+    Row(
+        modifier = Modifier.fillMaxWidth().then(if (onOpen == null) Modifier else Modifier
+            .defaultMinSize(minHeight = RentoraSizes.touchTarget).clickable(role = Role.Button, onClick = onOpen)),
+        horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.small),
+    ) {
+        Column(Modifier.weight(1f)) {
+            LeaseSecondary(location)
+            Text(ticket.title, style = MaterialTheme.typography.titleMedium)
+        }
+        RentoraStatusLabel(stringResource(ticket.status.label), ticket.status.tone)
+    }
+}
+
+@Composable
+private fun TicketDescription(ticket: OperationTicket, compact: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.medium),
+        verticalAlignment = Alignment.Top,
+    ) {
+        if (compact) TicketImage(ticket, Modifier.size(72.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(RentoraSpacing.tiny),
+        ) {
+            Text(
+                text = ticket.description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val byline = ticketByline(ticket)
+            if (byline.isNotEmpty()) LeaseSecondary(byline)
+        }
+    }
+}
+
+@Composable
+private fun TicketImage(ticket: OperationTicket, modifier: Modifier) {
+    val bitmap = rememberAccountAvatar(ticket.attachmentUri)
+    val description = stringResource(R.string.ops_lease_ticket_photo, ticket.room)
+    if (bitmap != null) {
+        Image(bitmap, description, modifier.clip(RentoraShapes.card), contentScale = ContentScale.Crop)
+    } else if (ticket.hasFixturePhoto) {
+        Image(
+            painterResource(R.drawable.ops_lease_maintenance_sample),
+            description,
+            modifier.clip(RentoraShapes.card),
+            contentScale = ContentScale.Crop,
+        )
+    }
+}
+
+private fun ticketByline(ticket: OperationTicket): String =
+    listOf(ticket.author, ticket.dateLabel).filter(String::isNotBlank).joinToString(" · ")
+
+@Composable
+private fun TicketFooter(caption: String, label: Int, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) { LeaseSecondary(caption) }
+        TextButton(onClick = onClick) { Text(stringResource(label)) }
+    }
+}
+
+@Composable
+private fun MaintenanceDetails(
+    ticket: OperationTicket?,
+    host: Boolean,
+    onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
+) {
+    var reply by remember(ticket?.id) { mutableStateOf("") }
+    LeaseFrame(R.string.ops_lease_ticket_details, onBack) {
+        if (ticket == null) {
+            LeaseUnavailable()
+            return@LeaseFrame
+        }
+        LeaseCard {
+            TicketHeading(ticket)
+            TicketDescription(ticket, compact = false)
+            TicketImage(ticket, Modifier.fillMaxWidth().height(180.dp))
+        }
+        if (ticket.visitLabel != null) {
+            RentoraFeedback(
+                title = stringResource(R.string.ops_lease_ticket_appointment),
+                message = ticket.visitLabel,
+                modifier = Modifier.fillMaxWidth(),
+                tone = RentoraTone.Information,
+            )
+        }
+        LeaseHeading(stringResource(R.string.ops_lease_ticket_history))
+        LeaseCard {
+            LeaseSecondary(stringResource(ticket.status.label))
+            ticket.replies.forEach { response ->
+                LeaseDivider()
+                Text(response, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (ticket.status != TicketStatus.Resolved) {
+            LeaseInput(R.string.ops_lease_ticket_reply, reply, multiline = true) { reply = it.take(500) }
+            LeaseAction(R.string.ops_lease_ticket_reply_send, enabled = reply.isNotBlank(), kind = RentoraButtonKind.Outlined) {
+                onAction(OperationsAction.ReplyToTicket(reply.trim()))
+                reply = ""
+            }
+        }
+        if (host && ticket.status == TicketStatus.Submitted) {
+            LeaseAction(R.string.ops_lease_ticket_start) { onAction(OperationsAction.UpdateTicket(TicketStatus.InProgress)) }
+        }
+        if (host && ticket.status == TicketStatus.InProgress) {
+            LeaseAction(R.string.ops_lease_ticket_complete) { onAction(OperationsAction.UpdateTicket(TicketStatus.Resolved)) }
+        }
+    }
+}
+
+@Composable
+private fun NewMaintenance(
+    state: OperationsUiState,
+    host: Boolean,
+    onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
+) {
+    val available = state.leases.filter { it.status != LeaseStatus.Ended }
+    var leaseId by rememberSaveable { mutableStateOf(state.lease?.id ?: available.firstOrNull()?.id) }
+    val lease = available.firstOrNull { it.id == leaseId } ?: available.firstOrNull()
+    var title by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
+    var attachment by remember { mutableStateOf<String?>(null) }
+    var submitted by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+        if (uri?.scheme == "content") attachment = uri.toString()
+    }
+    val canSubmit = lease != null && title.isNotBlank() && details.isNotBlank()
+    LeaseReturnAfterSave(submitted, state.feedback, onBack)
+    LeaseFrame(
+        title = R.string.ops_lease_ticket_create,
+        onBack = onBack,
+        footer = {
+            LeaseAction(R.string.ops_lease_ticket_send, enabled = canSubmit) {
+                if (lease != null) {
+                    submitted = true
+                    onAction(OperationsAction.CreateTicket(title.trim(), details.trim(), lease.id, attachment))
+                }
+            }
+        },
+    ) {
+        if (lease == null) {
+            LeaseUnavailable()
+            return@LeaseFrame
+        }
+        LeaseHeading(stringResource(R.string.ops_lease_room))
+        val leaseLabels = available.associateWith { choice ->
+            if (host) stringResource(R.string.ops_lease_occupant_room, choice.property, choice.room) else choice.room
+        }
+        LeaseChips(available, lease, label = { leaseLabels.getValue(it) }, onSelect = { leaseId = it.id })
+        LeaseInput(R.string.ops_lease_ticket_title, title) { title = it.take(120) }
+        LeaseInput(R.string.ops_lease_ticket_description, details, multiline = true) { details = it.take(1000) }
+        LeaseAction(R.string.ops_lease_ticket_attach, kind = RentoraButtonKind.Outlined) {
+            picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
+        }
+        val preview = rememberAccountAvatar(attachment)
+        if (attachment != null && preview != null) {
+            Image(
+                bitmap = preview,
+                contentDescription = stringResource(R.string.ops_lease_ticket_attached),
+                modifier = Modifier.fillMaxWidth().height(144.dp).clip(RentoraShapes.image),
+                contentScale = ContentScale.Crop,
+            )
+            LeaseAction(R.string.ops_lease_ticket_remove_attachment, kind = RentoraButtonKind.Text) { attachment = null }
+        }
+    }
+}
+
+private val TicketStatus.label: Int
+    get() = when (this) {
+        TicketStatus.Submitted -> R.string.ops_lease_ticket_submitted
+        TicketStatus.InProgress -> R.string.ops_lease_ticket_in_progress
+        TicketStatus.Resolved -> R.string.ops_lease_ticket_resolved
+    }
+
+private val TicketStatus.tone: RentoraTone
+    get() = when (this) {
+        TicketStatus.Submitted -> RentoraTone.Information
+        TicketStatus.InProgress -> RentoraTone.Warning
+        TicketStatus.Resolved -> RentoraTone.Success
+    }
+
+@Composable
+private fun LeaseFrame(
+    title: Int,
+    onBack: (() -> Unit)?,
+    actions: @Composable RowScope.() -> Unit = {},
+    underHeader: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize().imePadding(),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            Column {
+                Box(
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (onBack == null) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = RentoraSpacing.page),
+                            horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.small),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(title),
+                                modifier = Modifier.weight(1f).semantics { heading() },
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                            actions()
+                        }
+                    } else {
+                        Text(
+                            stringResource(title),
+                            modifier = Modifier.padding(horizontal = 64.dp, vertical = RentoraSpacing.small)
+                                .semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium,
+                            textAlign = TextAlign.Center,
+                        )
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.align(Alignment.CenterStart).padding(start = RentoraSpacing.small),
+                        ) {
+                            LeaseGlyph(R.drawable.account_back, description = stringResource(R.string.ops_lease_back))
+                        }
+                        Row(Modifier.align(Alignment.CenterEnd).padding(end = RentoraSpacing.small), content = actions)
+                    }
+                }
+                LeaseDivider()
+                if (underHeader != null) {
+                    underHeader()
+                    LeaseDivider()
+                }
+            }
+        },
+        bottomBar = {
+            if (footer != null) {
+                Column {
+                    LeaseDivider()
+                    Box(
+                        Modifier.fillMaxWidth().padding(horizontal = RentoraSpacing.content, vertical = RentoraSpacing.medium),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.widthIn(max = 520.dp).fillMaxWidth()) { footer() }
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier.widthIn(max = 552.dp).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(horizontal = RentoraSpacing.page, vertical = RentoraSpacing.section),
+                verticalArrangement = Arrangement.spacedBy(RentoraSpacing.medium),
+                content = content,
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> LeaseChips(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState())
+            .padding(horizontal = RentoraSpacing.page, vertical = RentoraSpacing.tiny),
+        horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.small),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEach { option ->
+            val active = option == selected
+            Box(
+                modifier = Modifier.defaultMinSize(minWidth = RentoraSizes.touchTarget, minHeight = RentoraSizes.touchTarget)
+                    .clip(RentoraShapes.control)
+                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(option) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    color = if (active) colors.primary else colors.surface,
+                    contentColor = if (active) colors.onPrimary else colors.onSurface,
+                    shape = RentoraShapes.control,
+                    border = if (active) null else BorderStroke(1.dp, colors.outline),
+                ) {
+                    Text(
+                        text = label(option),
+                        modifier = Modifier.padding(horizontal = RentoraSpacing.medium, vertical = RentoraSpacing.small),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LeaseTopAction(label: Int, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = RentoraShapes.control,
+        color = colors.primary,
+        contentColor = colors.onPrimary,
+        modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = RentoraSpacing.medium, vertical = RentoraSpacing.small),
+            horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.tiny),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LeaseGlyph(R.drawable.ops_lease_create)
+            Text(stringResource(label), style = MaterialTheme.typography.labelLarge)
+        }
+    }
+}
+
+@Composable
+private fun LeaseCheck(text: String, checked: Boolean, onToggle: ((Boolean) -> Unit)? = null) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(7.dp)
+    Row(
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = RentoraSizes.touchTarget)
+            .then(if (onToggle == null) Modifier else Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = onToggle)),
+        horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.medium),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val appearance = if (checked) Modifier.background(colors.primary, shape)
+        else Modifier.border(1.dp, RentoraTheme.colors.inputOutline, shape)
+        Box(Modifier.size(22.dp).then(appearance), contentAlignment = Alignment.Center) {
+            if (checked) LeaseGlyph(R.drawable.account_checked, tint = colors.onPrimary)
+        }
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun LeaseCard(tinted: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RentoraShapes.card,
+        color = if (tinted) colors.surfaceContainerLow else colors.surface,
+        border = BorderStroke(1.dp, colors.outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(RentoraSpacing.content),
+            verticalArrangement = Arrangement.spacedBy(if (tinted) RentoraSpacing.tiny else RentoraSpacing.small),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun LeaseData(label: Int, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.medium),
+    ) {
+        Text(
+            stringResource(label),
+            modifier = Modifier.weight(1f),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(value, modifier = Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.End)
+    }
+}
+
+@Composable
+private fun LeaseAction(
+    label: Int,
+    enabled: Boolean = true,
+    kind: RentoraButtonKind = RentoraButtonKind.Primary,
+    onClick: () -> Unit,
+) {
+    RentoraButton(
+        text = stringResource(label),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        enabled = enabled,
+        kind = kind,
+    )
+}
+
+@Composable
+private fun LeaseInput(
+    label: Int,
+    value: String,
+    numeric: Boolean = false,
+    multiline: Boolean = false,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    onChange: (String) -> Unit,
+) {
+    RentoraTextField(
+        value = value,
+        onValueChange = onChange,
+        label = stringResource(label),
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = !multiline,
+        keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else keyboardType),
+    )
+}
+
+@Composable
+private fun LeaseHeading(text: String) {
+    Text(text, modifier = Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
+}
+
+@Composable
+private fun LeaseSecondary(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun LeaseGlyph(
+    icon: Int,
+    description: String? = null,
+    tint: Color = LocalContentColor.current,
+) {
+    Icon(painterResource(icon), contentDescription = description, tint = tint)
+}
+
+@Composable
+private fun LeaseDivider(modifier: Modifier = Modifier) {
+    HorizontalDivider(modifier, color = MaterialTheme.colorScheme.outline)
+}
+
+@Composable
+private fun LeaseUnavailable() {
+    RentoraFeedback(
+        title = stringResource(R.string.ops_lease_unavailable),
+        message = stringResource(R.string.ops_lease_unavailable_hint),
+        modifier = Modifier.fillMaxWidth(),
+        tone = RentoraTone.Warning,
+    )
+}
+
+@Composable
+private fun LeaseStateLabel(status: LeaseStatus) {
+    val (label, tone) = when (status) {
+        LeaseStatus.AwaitingHandover -> R.string.ops_lease_waiting to RentoraTone.Information
+        LeaseStatus.Active -> R.string.ops_lease_active to RentoraTone.Success
+        LeaseStatus.Ended -> R.string.ops_lease_ended to RentoraTone.Neutral
+    }
+    RentoraStatusLabel(stringResource(label), tone)
+}
+
+@Composable
+private fun LeaseReturnAfterSave(submitted: Boolean, feedback: OperationFeedback?, onBack: () -> Unit) {
+    LaunchedEffect(submitted, feedback) {
+        if (submitted && feedback == OperationFeedback.Saved) onBack()
+    }
+}
+
+@Composable
+private fun leaseMoney(amount: Long): String {
+    val number = remember(amount) { NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount) }
+    return stringResource(R.string.ops_lease_money, number)
+}

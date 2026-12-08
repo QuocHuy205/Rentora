@@ -1,0 +1,397 @@
+package vn.rentora.app.navigation
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.navigation
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import androidx.navigation.navDeepLink
+import vn.rentora.app.BuildConfig
+import vn.rentora.app.R
+import vn.rentora.app.feature.account.AccountScreen
+import vn.rentora.app.feature.account.AccountThemePreference
+import vn.rentora.app.feature.account.AccountViewModel
+import vn.rentora.app.feature.account.RentoraAccountScreen
+import vn.rentora.app.feature.auth.AuthPage
+import vn.rentora.app.feature.auth.AuthScreen
+import vn.rentora.app.feature.connection.ConnectionMode
+import vn.rentora.app.feature.connection.ConnectionRoute
+import vn.rentora.app.feature.connection.ConnectionScreen
+import vn.rentora.app.feature.connection.ConnectionTab
+import vn.rentora.app.feature.connection.ConnectionViewModel
+import vn.rentora.app.feature.management.ManagementDestination
+import vn.rentora.app.feature.management.ManagementRoute
+import vn.rentora.app.feature.management.ManagementViewModel
+import vn.rentora.app.feature.management.managementRepository
+import vn.rentora.app.feature.marketplace.presentation.DiscoverScreen
+import vn.rentora.app.feature.marketplace.presentation.FavoritesScreen
+import vn.rentora.app.feature.marketplace.presentation.ListingDetailsScreen
+import vn.rentora.app.feature.marketplace.presentation.ListingFiltersScreen
+import vn.rentora.app.feature.marketplace.presentation.ListingGalleryScreen
+import vn.rentora.app.feature.marketplace.presentation.MarketMessage
+import vn.rentora.app.feature.marketplace.presentation.MarketplaceViewModel
+import vn.rentora.app.feature.operations.OperationsPage
+import vn.rentora.app.feature.operations.OperationsScreen
+import vn.rentora.app.feature.operations.OperationsViewModel
+import vn.rentora.app.foundation.FoundationNavHost
+import vn.rentora.core.designsystem.RentoraBottomNavigation
+import vn.rentora.core.designsystem.RentoraNavigationItem
+import vn.rentora.core.designsystem.RentoraNavigationRail
+import vn.rentora.core.designsystem.RentoraSymbol
+import vn.rentora.core.designsystem.RentoraTheme
+
+@Composable
+internal fun RentoraApp(onDarkTheme: (Boolean) -> Unit) {
+    val appModel: RentoraAppViewModel = viewModel()
+    val app by appModel.uiState.collectAsStateWithLifecycle()
+    val dark = when (app.theme) {
+        ThemePreference.System -> isSystemInDarkTheme()
+        ThemePreference.Light -> false
+        ThemePreference.Dark -> true
+    }
+    SideEffect { onDarkTheme(dark) }
+    RentoraTheme(darkTheme = dark) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            RentoraNavHost(app, appModel)
+        }
+    }
+}
+
+private enum class ProtectedAction { Favorites, Favorite, Notifications, Report, Reports, Chat, Viewing, Request }
+
+@Composable
+private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
+    val nav = rememberNavController()
+    val entry by nav.currentBackStackEntryAsState()
+    val market: MarketplaceViewModel = viewModel()
+    val marketState by market.uiState.collectAsStateWithLifecycle()
+    val management: ManagementViewModel = viewModel {
+        ManagementViewModel(managementRepository(enableConnections = true, enableOperations = true))
+    }
+    val account: AccountViewModel = viewModel()
+    val connections: ConnectionViewModel = viewModel()
+    val operations: OperationsViewModel = viewModel()
+    val mode = if (app.hostMode) ConnectionMode.Host else ConnectionMode.Renter
+    var pendingAction by rememberSaveable { mutableStateOf<ProtectedAction?>(null) }
+    var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var authCompleted by rememberSaveable { mutableStateOf(false) }
+    var connectionTab by rememberSaveable { mutableStateOf(ConnectionTab.Chats) }
+
+    fun openListing(id: String) {
+        if (marketState.allListings.any { it.id == id }) nav.open(listingRoute(id))
+    }
+
+    fun connect(route: ConnectionRoute) {
+        if (route is ConnectionRoute.Inbox) {
+            connectionTab = route.tab
+            if (nav.currentDestination?.route != MessagesRoute) nav.switchTab(MessagesRoute)
+        } else nav.open(connectionRoute(route))
+    }
+
+    fun perform(action: ProtectedAction, id: String?, resumeAfterSignIn: Boolean = false) {
+        val listing = id?.let { key -> marketState.allListings.firstOrNull { it.id == key } }
+        when (action) {
+            ProtectedAction.Favorites -> nav.open(FavoritesRoute)
+            ProtectedAction.Favorite -> listing?.let { market.setSaved(it.id, resumeAfterSignIn || it.id !in marketState.savedIds) }
+            ProtectedAction.Notifications -> connect(ConnectionRoute.Notifications)
+            ProtectedAction.Report -> listing?.let { nav.open(managementRoute(ManagementDestination.ReportEditor(it.id))) }
+            ProtectedAction.Reports -> nav.open(managementRoute(ManagementDestination.Reports))
+            ProtectedAction.Chat -> listing?.let { connect(ConnectionRoute.Chat(demoConversation(it.id))) }
+            ProtectedAction.Viewing -> listing?.let { connect(ConnectionRoute.ProposeViewing(demoConversation(it.id))) }
+            ProtectedAction.Request -> listing?.let { connect(ConnectionRoute.CreateRentalRequest(demoConversation(it.id))) }
+        }
+    }
+
+    fun requireAccount(action: ProtectedAction, id: String? = null) {
+        if (app.signedIn) perform(action, id) else {
+            pendingAction = action
+            pendingId = id
+            nav.open(authRoute(AuthPage.SignIn.name))
+        }
+    }
+
+    fun cancelAuth() {
+        pendingAction = null
+        pendingId = null
+        authCompleted = false
+        nav.popBackStack()
+    }
+
+    fun signOut() {
+        pendingAction = null
+        pendingId = null
+        authCompleted = false
+        connectionTab = ConnectionTab.Chats
+        account.clearMockSession()
+        connections.reset()
+        management.reset()
+        market.clearPrivateState()
+        operations.resetMockState()
+        appModel.signOut()
+        rootTabRoutes.filter { it != ExploreRoute }.forEach { nav.clearBackStack(it) }
+        nav.navigate(AccountRoute) { popUpTo(ExploreRoute); launchSingleTop = true }
+    }
+
+    LaunchedEffect(app.signedIn, authCompleted, entry?.destination?.route) {
+        if (app.signedIn && authCompleted && entry?.destination?.route == AuthPattern) {
+            val action = pendingAction
+            val id = pendingId
+            pendingAction = null
+            pendingId = null
+            authCompleted = false
+            nav.popBackStack()
+            if (action != null) perform(action, id, resumeAfterSignIn = true)
+        }
+    }
+
+    val tabRoute = entry?.destination?.route
+    val tabs = if (tabRoute in rootTabRoutes) tabsFor(app).map { tab ->
+        RentoraNavigationItem(stringResource(tab.label), tab.icon, tabRoute == tab.route) { nav.switchTab(tab.route) }
+    } else emptyList()
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val rail = maxWidth >= 600.dp
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.surface,
+            bottomBar = { if (tabs.isNotEmpty() && !rail) RentoraBottomNavigation(tabs) },
+            modifier = Modifier.imePadding(),
+        ) { padding ->
+            Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+                if (rail && tabs.isNotEmpty()) RentoraNavigationRail(tabs)
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
+                    NavHost(
+                        navController = nav,
+                        startDestination = TabsGraph,
+                        modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().fillMaxHeight(),
+                    ) {
+                        navigation(startDestination = ExploreRoute, route = TabsGraph) {
+                            composable(ExploreRoute) {
+                                DiscoverScreen(
+                                    marketState, app.signedIn, market::search, market::applyFilters, market::refresh,
+                                    onFilters = { nav.open(FiltersRoute) },
+                                    onFavorites = { requireAccount(ProtectedAction.Favorites) },
+                                    onNotifications = { requireAccount(ProtectedAction.Notifications) },
+                                    onListing = ::openListing,
+                                    onFavorite = { requireAccount(ProtectedAction.Favorite, it) },
+                                )
+                            }
+                            composable(AccountRoute) {
+                                AccountDestination(
+                                    AccountScreen.Account, app, appModel, account, nav, marketState.savedIds.size,
+                                    onNotifications = { requireAccount(ProtectedAction.Notifications) },
+                                    onFavorites = { requireAccount(ProtectedAction.Favorites) },
+                                    onReports = { requireAccount(ProtectedAction.Reports) },
+                                    onSignOut = ::signOut,
+                                )
+                            }
+                            composable(MessagesRoute) {
+                                if (app.signedIn) ConnectionScreen(ConnectionRoute.Inbox(connectionTab), mode, BuildConfig.DEBUG, ::connect, { nav.popBackStack() }, onOpenListing = ::openListing, model = connections)
+                                else AccessDenied { nav.switchTab(ExploreRoute) }
+                            }
+                            composable(RentingRoute) {
+                                OperationsDestinationScreen(OperationsPage.Leases, app, operations, nav)
+                            }
+                            composable(DashboardRoute) {
+                                if (app.hostMode) ManagementRoute(ManagementDestination.Dashboard, management, { nav.open(managementRoute(it)) }, { nav.popBackStack() }, onConfirmViewing = { connect(ConnectionRoute.Viewing(it)) })
+                                else AccessDenied { nav.switchTab(ExploreRoute) }
+                            }
+                            composable(PropertiesRoute) {
+                                if (app.hostMode) ManagementRoute(ManagementDestination.Houses, management, { nav.open(managementRoute(it)) }, { nav.popBackStack() })
+                                else AccessDenied { nav.switchTab(ExploreRoute) }
+                            }
+                        }
+                        composable(FiltersRoute) {
+                            ListingFiltersScreen(marketState.filters, marketState.query, marketState.allListings, { market.applyFilters(it); nav.popBackStack() }, { nav.popBackStack() })
+                        }
+                        composable(
+                            ListingPattern,
+                            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                            deepLinks = if (BuildConfig.DEBUG) listOf(navDeepLink { uriPattern = "rentora-ui://market/listing/{id}" }) else emptyList(),
+                        ) { backStack ->
+                            val id = backStack.argument("id")
+                            ListingDetailsScreen(
+                                marketState.allListings.firstOrNull { it.id == id },
+                                app.signedIn && id in marketState.savedIds,
+                                onBack = { if (!nav.popBackStack()) nav.open(ExploreRoute) },
+                                onFavorite = { requireAccount(ProtectedAction.Favorite, id) },
+                                onGallery = { nav.open(galleryRoute(id)) },
+                                onReport = { requireAccount(ProtectedAction.Report, id) },
+                                onChat = { requireAccount(ProtectedAction.Chat, id) },
+                                onViewing = { requireAccount(ProtectedAction.Viewing, id) },
+                                onRentalRequest = { requireAccount(ProtectedAction.Request, id) },
+                            )
+                        }
+                        composable(GalleryPattern, arguments = listOf(navArgument("id") { type = NavType.StringType })) { backStack ->
+                            val id = backStack.argument("id")
+                            ListingGalleryScreen(marketState.allListings.firstOrNull { it.id == id }, app.signedIn && id in marketState.savedIds, { nav.popBackStack() }, { requireAccount(ProtectedAction.Favorite, id) })
+                        }
+                        composable(FavoritesRoute) {
+                            if (app.signedIn) FavoritesScreen(marketState, { nav.popBackStack() }, ::openListing, { market.setSaved(it, false) }) else AccessDenied { nav.popBackStack() }
+                        }
+                        composable(AuthPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
+                            val page = AuthPage.entries.firstOrNull { it.name == backStack.argument("page") } ?: AuthPage.SignIn
+                            BackHandler(onBack = ::cancelAuth)
+                            AuthScreen(page, BuildConfig.DEBUG, ::cancelAuth, onSignedIn = {
+                                appModel.completeMockSignIn()
+                                authCompleted = true
+                            })
+                        }
+                        composable(AccountPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
+                            val page = AccountScreen.entries.firstOrNull { it.name == backStack.argument("page") }
+                            val guestPage = page == AccountScreen.Appearance || page == AccountScreen.Legal
+                            if (page != null && (app.signedIn || guestPage)) {
+                                AccountDestination(page, app, appModel, account, nav, marketState.savedIds.size,
+                                    onNotifications = { requireAccount(ProtectedAction.Notifications) },
+                                    onFavorites = { requireAccount(ProtectedAction.Favorites) },
+                                    onReports = { requireAccount(ProtectedAction.Reports) },
+                                    onSignOut = ::signOut,
+                                )
+                            } else AccessDenied { nav.popBackStack() }
+                        }
+                        val pageArguments = listOf(
+                            navArgument("page") { type = NavType.StringType },
+                            navArgument("id") { type = NavType.StringType; defaultValue = "" },
+                            navArgument("detail") { type = NavType.StringType; defaultValue = "" },
+                        )
+                        composable(ManagementPattern, arguments = pageArguments) { backStack ->
+                            val destination = backStack.managementDestination { id -> marketState.allListings.firstOrNull { it.id == id }?.title }
+                            val accountDestination = destination == ManagementDestination.Reports || destination is ManagementDestination.ReportDetail || destination is ManagementDestination.ReportEditor
+                            if (destination != null && app.signedIn && (app.hostMode || accountDestination)) {
+                                ManagementRoute(destination, management, { nav.open(managementRoute(it)) }, { nav.popBackStack() })
+                            } else AccessDenied { nav.popBackStack() }
+                        }
+                        composable(ConnectionsPattern, arguments = pageArguments) { backStack ->
+                            val route = backStack.connectionDestination()
+                            if (route != null && app.signedIn) {
+                                ConnectionScreen(route, mode, BuildConfig.DEBUG, ::connect, { nav.popBackStack() }, onOpenListing = ::openListing, model = connections)
+                            } else AccessDenied { nav.popBackStack() }
+                        }
+                        composable(OperationsPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
+                            val page = OperationsPage.entries.firstOrNull { it.name == backStack.argument("page") }
+                            if (page != null) OperationsDestinationScreen(page, app, operations, nav)
+                            else AccessDenied { nav.popBackStack() }
+                        }
+                        if (BuildConfig.DEBUG) composable(DiagnosticsRoute) { FoundationNavHost() }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountDestination(
+    page: AccountScreen,
+    app: AppUiState,
+    model: RentoraAppViewModel,
+    account: AccountViewModel,
+    nav: NavHostController,
+    savedCount: Int,
+    onNotifications: () -> Unit,
+    onFavorites: () -> Unit,
+    onReports: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    RentoraAccountScreen(
+        screen = page,
+        signedIn = app.signedIn,
+        hostMode = app.hostMode,
+        themePreference = AccountThemePreference.valueOf(app.theme.name),
+        onThemePreferenceChange = { model.setTheme(ThemePreference.valueOf(it.name)) },
+        onScreenChange = { nav.open(accountRoute(it.name)) },
+        onBack = { nav.popBackStack() },
+        onSignIn = { nav.open(authRoute(AuthPage.SignIn.name)) },
+        onSignUp = { nav.open(authRoute(AuthPage.SignUp.name)) },
+        onSwitchMode = {
+            model.switchMode()
+            nav.switchTab(if (app.hostMode) ExploreRoute else DashboardRoute)
+        },
+        onOpenNotifications = onNotifications,
+        onFavorites = onFavorites,
+        onReports = onReports,
+        onSignOut = onSignOut,
+        onChangePassword = { nav.open(authRoute(AuthPage.ForgotPassword.name)) },
+        onMockDelete = onSignOut,
+        savedCount = if (app.signedIn) savedCount else 0,
+        onDiagnostics = if (BuildConfig.DEBUG) ({ nav.open(DiagnosticsRoute) }) else null,
+        accountModel = account,
+    )
+}
+
+@Composable
+private fun OperationsDestinationScreen(page: OperationsPage, app: AppUiState, model: OperationsViewModel, nav: NavHostController) {
+    if (app.signedIn) {
+        OperationsScreen(page, app.hostMode, BuildConfig.DEBUG, model, { nav.open(operationsRoute(it.name)) }, { nav.popBackStack() })
+    } else AccessDenied { nav.switchTab(ExploreRoute) }
+}
+
+@Composable
+private fun AccessDenied(onBack: () -> Unit) {
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        MarketMessage(RentoraSymbol.Lock, stringResource(R.string.nav_access_denied_title), stringResource(R.string.nav_access_denied_message), stringResource(R.string.nav_return), onBack)
+    }
+}
+
+private data class Tab(val route: String, val label: Int, val icon: RentoraSymbol)
+
+private val exploreTab = Tab(ExploreRoute, R.string.nav_explore, RentoraSymbol.Compass)
+private val messagesTab = Tab(MessagesRoute, R.string.nav_messages, RentoraSymbol.Chat)
+private val accountTab = Tab(AccountRoute, R.string.nav_account, RentoraSymbol.Profile)
+private val rentingTab = Tab(RentingRoute, R.string.nav_renting, RentoraSymbol.Home)
+private val dashboardTab = Tab(DashboardRoute, R.string.nav_dashboard, RentoraSymbol.Grid)
+private val propertiesTab = Tab(PropertiesRoute, R.string.nav_properties, RentoraSymbol.Building)
+private val rootTabRoutes = setOf(ExploreRoute, AccountRoute, MessagesRoute, RentingRoute, DashboardRoute, PropertiesRoute)
+
+private fun tabsFor(app: AppUiState) = when {
+    app.hostMode -> listOf(dashboardTab, propertiesTab, messagesTab, accountTab)
+    app.signedIn -> listOf(exploreTab, messagesTab, rentingTab, accountTab)
+    else -> listOf(exploreTab, accountTab)
+}
+
+private fun NavHostController.switchTab(route: String) = navigate(route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+
+private fun NavHostController.open(route: String) = navigate(route) { launchSingleTop = true }
+
+private fun demoConversation(listingId: String) = when (listingId) {
+    "cau-giay" -> "hoa"
+    "hoang-cau" -> "tuan"
+    "minh-khai" -> "minh-khai"
+    else -> "minh"
+}
