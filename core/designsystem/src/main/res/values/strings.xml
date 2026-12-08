@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rentora_design_back">Quay lại</string>
+    <string name="rentora_design_loading">Đang tải</string>
+    <string name="rentora_design_hide_password">Ẩn mật khẩu</string>
+    <string name="rentora_design_show_password">Hiện mật khẩu</string>
+    <string name="rentora_design_clear_search">Xóa nội dung tìm kiếm</string>
+</resources>
