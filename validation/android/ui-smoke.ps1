@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('launch','market','offline','notices','account','management','previewCosts','verification','report','connection','viewingStates','handoff','moveIn','invite','renewal','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','keyboard','reducedMotion')]
+    [ValidateSet('launch','market','offline','notices','account','management','previewCosts','verification','report','connection','chat','viewingStates','requestReview','handoff','moveIn','invite','renewal','meterCycle','maintenance','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','opsAdaptivity','keyboard','reducedMotion')]
     [string] $Phase = 'launch',
 
     [string] $AndroidSdk = $env:ANDROID_HOME,
@@ -94,10 +94,11 @@ function Swipe-Up {
     Invoke-Adb @('shell','input','swipe','525','1695','525','650','470') | Out-Null
 }
 
-function Scroll-To([string] $Label, [switch] $Contains) {
+function Scroll-To([string] $Label, [switch] $Contains, [switch] $TowardStart) {
     for ($attempt = 0; $attempt -lt 4; $attempt++) {
         if ($null -ne (Get-Visible $Label -Contains:$Contains)) { return }
-        Swipe-Up
+        if ($TowardStart) { Invoke-Adb @('shell','input','swipe','525','650','525','1695','470') | Out-Null }
+        else { Swipe-Up }
     }
     $null = Ensure-Visible $Label -Contains:$Contains
 }
@@ -203,6 +204,30 @@ switch ($Phase) {
         $null = Ensure-Visible 'Trần Quốc Bảo' -Contains
         Capture 'S10-host-requests-dark-393dp'
         'PASS Connection hub changes tab while preserving main navigation'
+    }
+    'chat' {
+        if ($null -ne (Get-Visible 'Chi tiết phòng')) { Back }
+        Tap-Label 'Tin nhắn'
+        Tap-Label 'Hội thoại'
+        Tap-Label 'Chú Minh' -Contains
+        $null = Ensure-Visible 'Gửi thất bại'
+        Tap-Label 'Thử lại'
+        Ensure-Hidden 'Gửi thất bại'
+        $null = Ensure-Visible 'Dạ chiều nay 14:30' -Contains
+        Tap-Label 'Nhắn tin cho Chú Minh' -Contains
+        Invoke-Adb @('shell','input','text','Kiem%stra%shoi%sthoai%smau') | Out-Null
+        Back
+        Tap-Label 'Gửi tin nhắn'
+        $null = Ensure-Visible 'Kiem tra hoi thoai mau'
+        Capture 'S11-renter-chat-send-393dp'
+        Back
+        Scroll-To 'Anh Tuấn' -Contains
+        Tap-Label 'Anh Tuấn' -Contains
+        $null = Ensure-Visible 'Hội thoại đã đóng. Bạn vẫn có thể xem lịch sử.'
+        Ensure-Hidden 'Gửi tin nhắn'
+        Capture 'S11-closed-chat-393dp'
+        Back
+        'PASS message retry, sending and read-only closed conversation'
     }
     'management' {
         Tap-Label 'Nhà và phòng'
@@ -328,6 +353,46 @@ switch ($Phase) {
         $null = Ensure-Visible 'Đã tạo hồ sơ' -Contains
         Back
         'PASS approved request creates a scoped draft, with a 24-hour hold only after the host starts it'
+    }
+    'requestReview' {
+        if ($null -ne (Get-Visible 'Chi tiết phòng')) { Back }
+        Tap-Label 'Khám phá'
+        if ($null -ne (Get-Visible '1 phòng phù hợp' -Contains)) { Tap-Label 'Quay lại' }
+        Tap-Label 'Studio ban công thoáng, gần ĐH Bách Khoa' -Contains
+        Tap-Label 'Yêu cầu thuê'
+        $null = Ensure-Visible 'Yêu cầu thuê phòng'
+        Tap-Label 'Gửi yêu cầu thuê'
+        $null = Ensure-Visible 'Chi tiết yêu cầu thuê'
+        $null = Ensure-Visible 'Mới gửi'
+        Back
+        $null = Ensure-Visible 'Yêu cầu thuê phòng'
+        Back
+        Back
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        Tap-Label 'Tin nhắn'
+        Tap-Label 'Yêu cầu'
+        Tap-Label 'Nguyễn Minh Anh' -Contains
+        $null = Ensure-Visible 'Mới gửi'
+        Tap-Label 'Duyệt yêu cầu'
+        $null = Ensure-Visible 'Đã duyệt'
+        Tap-Label 'Tạo hồ sơ thuê'
+        Tap-Label 'Xác nhận tạo hồ sơ'
+        Scroll-To 'Chưa thể tạo hồ sơ thuê' -Contains
+        Capture 'S13-room-unavailable-393dp'
+        Back
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        Tap-Label 'Tin nhắn'
+        Tap-Label 'Yêu cầu'
+        Tap-Label 'Studio' -Contains
+        $null = Ensure-Visible 'Đã duyệt'
+        Tap-Label 'Rút yêu cầu' -Tappable
+        Tap-Label 'Rút yêu cầu' -Tappable
+        $null = Ensure-Visible 'Đã rút'
+        Capture 'S13-renter-request-withdrawn-393dp'
+        Back
+        'PASS renter submits, host approves but cannot create a dossier for allocated P.301, and renter withdraws the same request'
     }
     'viewingStates' {
         Tap-Label 'Tin nhắn'
@@ -484,6 +549,127 @@ switch ($Phase) {
         Capture 'S19-renewal-history-393dp'
         'PASS host proposes and renter accepts version two on the same lease while version one remains available'
     }
+    'meterCycle' {
+        if ($null -ne (Get-Visible 'Kỳ thuê đã kích hoạt')) {
+            Back
+            Back
+            Back
+            $null = Ensure-Visible 'Tổng quan'
+            Scroll-To 'Điện nước và kỳ thu'
+            Tap-Label 'Điện nước và kỳ thu'
+            $null = Ensure-Visible 'Điện nước & Kỳ thu'
+            Scroll-To 'P.301 · Nguyễn Minh Anh' -Contains
+            Tap-Label 'Công tơ điện'
+            $null = Ensure-Visible 'Nhập chỉ số'
+            foreach ($reading in @(@('1340','1350','1.350 kWh'), @('1350','1360','1.360 kWh'))) {
+                Tap-Label $reading[0] -Contains
+                Invoke-Adb @('shell','input','keyevent','123','67','67','67','67') | Out-Null
+                Invoke-Adb @('shell','input','text',$reading[1]) | Out-Null
+                Back
+                Tap-Label 'Lưu chỉ số'
+                $null = Ensure-Visible $reading[2]
+            }
+            Back
+            Tap-Label 'Công tơ nước'
+            $null = Ensure-Visible '47 m³'
+            Tap-Label 'Lưu chỉ số'
+            Back
+        }
+        $null = Ensure-Visible 'Điện nước & Kỳ thu'
+        $null = Ensure-Visible '1.340 → 1.360 (+20 kWh)'
+        $null = Ensure-Visible '47 → 47 (+0 m³)'
+        Tap-Label 'Tạo kỳ thu mới'
+        $null = Ensure-Visible '01/2027' -Contains
+        Scroll-To '1.340 → 1.360 (+20 kWh)'
+        $null = Ensure-Visible '76.000 đ'
+        $null = Ensure-Visible '47 → 47 (+0 m³)'
+        Capture 'S16-cycle-preview-393dp'
+        Tap-Label 'Tạo hóa đơn nháp'
+        Scroll-To 'Xem hóa đơn nháp'
+        Tap-Label 'Xem hóa đơn nháp'
+        $null = Ensure-Visible 'Chi tiết hóa đơn'
+        Scroll-To 'Chỉ số theo điều khoản v1.1'
+        Scroll-To '1.340 → 1.360 (+20 kWh)'
+        Capture 'S17-metered-invoice-draft-393dp'
+        Scroll-To 'Phát hành hóa đơn'
+        Tap-Label 'Phát hành hóa đơn'
+        Tap-Label 'Xác nhận' -Tappable
+        Scroll-To 'Ghi nhận thu ngoài app'
+        Ensure-Hidden 'Phát hành hóa đơn'
+        Tap-Label 'Ghi nhận thu ngoài app'
+        $null = Ensure-Visible 'Khoản thu thực tế'
+        Tap-Label '4.276.000'
+        Invoke-Adb @('shell','input','keyevent','123','67','67','67','67','67','67','67','67','67') | Out-Null
+        Invoke-Adb @('shell','input','text','1000000') | Out-Null
+        Back
+        Tap-Label 'Xác nhận thực nhận'
+        $null = Ensure-Visible '3.276.000 đ'
+        Back
+        Invoke-Adb @('shell','input','swipe','525','650','525','1695','410') | Out-Null
+        $null = Ensure-Visible 'Đã thanh toán một phần'
+        Scroll-To '1.000.000 đ'
+        Capture 'S17-partial-payment-393dp'
+        Scroll-To 'Đảo bút toán'
+        Tap-Label 'Đảo bút toán'
+        $null = Ensure-Visible 'Đảo khoản thu này?'
+        Tap-Label 'Xác nhận' -Tappable
+        Scroll-To 'Đã đảo bút toán'
+        Capture 'S17-payment-reversed-393dp'
+        Scroll-To 'Chưa thanh toán' -TowardStart
+        $null = Ensure-Visible '4.276.000 đ'
+        Back
+        Back
+        Scroll-To 'Kỳ trước: 1.360 kWh'
+        Capture 'S16-baseline-after-issue-393dp'
+        'PASS metered invoice keeps readings, shows partial payment and reversal, and advances the billing baseline on issue'
+    }
+    'maintenance' {
+        if ($null -ne (Get-Visible 'Điện nước & Kỳ thu')) { Back }
+        $null = Ensure-Visible 'Tổng quan'
+        Scroll-To 'Bảo trì'
+        Tap-Label 'Bảo trì'
+        $null = Ensure-Visible 'Yêu cầu bảo trì'
+        Scroll-To 'Vòi nước nhà tắm bị rò' -Contains
+        Tap-Label 'Vòi nước nhà tắm bị rò' -Contains
+        $null = Ensure-Visible 'Chi tiết bảo trì'
+        $null = Ensure-Visible 'Mới tiếp nhận'
+        Scroll-To 'Tiếp nhận xử lý'
+        Tap-Label 'Tiếp nhận xử lý'
+        Scroll-To 'Đã tiếp nhận'
+        Scroll-To 'Bắt đầu xử lý'
+        Tap-Label 'Bắt đầu xử lý'
+        Scroll-To 'Đang xử lý'
+        Scroll-To 'Phản hồi'
+        Tap-Label 'Phản hồi'
+        Invoke-Adb @('shell','input','text','QA%sgui%sphan%shoi') | Out-Null
+        Back
+        Tap-Label 'Gửi phản hồi'
+        $null = Ensure-Visible 'QA gui phan hoi'
+        Scroll-To 'Đánh dấu hoàn thành'
+        Tap-Label 'Đánh dấu hoàn thành'
+        Scroll-To 'Mở lại yêu cầu'
+        Tap-Label 'Mở lại yêu cầu'
+        Tap-Label 'Lý do' -Contains
+        Invoke-Adb @('shell','input','text','QA%stiep%stuc%skiem%stra') | Out-Null
+        Back
+        Tap-Label 'Xác nhận' -Tappable
+        Scroll-To 'Đã mở lại'
+        $null = Ensure-Visible 'QA tiep tuc kiem tra'
+        Capture 'S18-maintenance-reopened-393dp'
+        Scroll-To 'Đánh dấu hoàn thành'
+        Tap-Label 'Đánh dấu hoàn thành'
+        Scroll-To 'Đóng yêu cầu'
+        Tap-Label 'Đóng yêu cầu'
+        Tap-Label 'Xác nhận' -Tappable
+        Scroll-To 'Đã đóng'
+        Ensure-Hidden 'Đánh dấu hoàn thành'
+        Ensure-Hidden 'Mở lại yêu cầu'
+        Capture 'S18-maintenance-closed-393dp'
+        Back
+        $null = Ensure-Visible 'Yêu cầu bảo trì'
+        Back
+        'PASS host acknowledges, starts, resolves, reopens and closes the same maintenance ticket with reason and history'
+    }
     'notices' {
         if ($null -ne (Get-Visible 'Chi tiết phòng')) { Back }
         Tap-Label 'Tài khoản'
@@ -604,6 +790,39 @@ switch ($Phase) {
             else { Invoke-Adb @('shell','settings','put','system','font_scale',$originalFont) | Out-Null }
         }
         'PASS navigation rail at 664dp and main controls at font scale 1.30'
+    }
+    'opsAdaptivity' {
+        $null = Ensure-Visible 'Tổng quan'
+        $oldFont = (Invoke-Adb @('shell','settings','get','system','font_scale') | Select-Object -First 1).Trim()
+        $oldSize = Get-WindowOverride 'size'
+        $oldDensity = Get-WindowOverride 'density'
+        try {
+            Invoke-Adb @('shell','wm','size','990x2240') | Out-Null
+            Invoke-Adb @('shell','settings','put','system','font_scale','1.3') | Out-Null
+            Scroll-To 'Bảo trì'
+            Tap-Label 'Bảo trì'
+            $null = Ensure-Visible 'Yêu cầu bảo trì'
+            Scroll-To 'Vòi nước nhà tắm bị rò' -Contains
+            Tap-Label 'Vòi nước nhà tắm bị rò' -Contains
+            $null = Ensure-Visible 'Chi tiết bảo trì'
+            Scroll-To 'Lịch sử xử lý'
+            Capture 'S18-maintenance-360dp-font130'
+            Invoke-Adb @('shell','wm','size',$oldSize) | Out-Null
+            Invoke-Adb @('shell','wm','density','260') | Out-Null
+            $null = Ensure-Visible 'Chi tiết bảo trì'
+            Capture 'S18-maintenance-664dp-font130'
+            Back
+            Back
+            $railItem = Ensure-Visible 'Nhà và phòng'
+            $bounds = [regex]::Matches($railItem.GetAttribute('bounds'), '\d+') | ForEach-Object { [int]$_.Value }
+            if ($bounds[2] -gt 260) { throw 'Dashboard tab did not appear in the start rail' }
+        } finally {
+            Invoke-Adb @('shell','wm','size',$oldSize) | Out-Null
+            Invoke-Adb @('shell','wm','density',$oldDensity) | Out-Null
+            if ($oldFont -eq 'null') { Invoke-Adb @('shell','settings','delete','system','font_scale') | Out-Null }
+            else { Invoke-Adb @('shell','settings','put','system','font_scale',$oldFont) | Out-Null }
+        }
+        'PASS maintenance history and host navigation at 360dp, tablet width and font scale 1.30'
     }
     'keyboard' {
         Invoke-Adb @('shell','am','force-stop',$package) | Out-Null

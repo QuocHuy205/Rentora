@@ -17,7 +17,24 @@ enum class AgreementStatus { Draft, Proposed, Accepted, Declined, Superseded, Ex
 
 enum class LeaseHoldStatus { Held, Confirmed, Released, Expired }
 
-enum class TicketStatus { Submitted, InProgress, Resolved }
+enum class TicketStatus { Submitted, Acknowledged, InProgress, Resolved, Closed, Canceled }
+
+enum class TicketActor { Host, Renter }
+
+sealed interface TicketEvent {
+    val at: Instant
+    val actor: TicketActor
+
+    data class Transition(
+        override val at: Instant,
+        override val actor: TicketActor,
+        val status: TicketStatus,
+        val previous: TicketStatus? = null,
+        val reason: String? = null,
+    ) : TicketEvent
+
+    data class Reply(override val at: Instant, override val actor: TicketActor, val text: String) : TicketEvent
+}
 
 enum class InvoiceStatus { Draft, Issued, TransferReported, Paid }
 
@@ -27,6 +44,7 @@ enum class OperationPaymentMethod { Cash, BankTransfer }
 
 enum class OperationFeedback {
     Saved, AccessDenied, Invalid, Conflict, Unavailable, HoldExpired, RoomUnavailable, RoomStillOccupied, RenewalScheduleConflict,
+    IncompleteMeterReadings, StaleMeteredInvoice, BillingPeriodConflict, BillingAgreementConflict,
 }
 
 data class OperationLease(
@@ -114,7 +132,18 @@ data class OperationMeter(
     val current: Int,
     val history: List<Int> = emptyList(),
     val opening: Int = start,
+    val recordedInCycle: Boolean = false,
+    val closedCycleCharges: List<MeterChargeLine> = emptyList(),
 )
+
+data class MeterChargeLine(val meterId: String, val kind: MeterKind, val start: Int, val end: Int, val unitPrice: Long) {
+    val quantity: Long get() = end.toLong() - start
+    val amount: Long get() = quantity * unitPrice
+}
+
+data class MeteredInvoiceSnapshot(val agreementVersion: Int, val charges: List<MeterChargeLine>) {
+    val total: Long get() = charges.sumOf(MeterChargeLine::amount)
+}
 
 data class OperationInvoice(
     val id: String,
@@ -126,6 +155,7 @@ data class OperationInvoice(
     val utilities: Long,
     val status: InvoiceStatus,
     val received: Long = 0,
+    val meteredSnapshot: MeteredInvoiceSnapshot? = null,
 ) {
     val total: Long get() = rent + service + utilities
     val outstanding: Long get() = total - received
@@ -148,7 +178,9 @@ data class OperationTicket(
     val visitLabel: String? = null,
     val hasFixturePhoto: Boolean = false,
     val attachmentUri: String? = null,
-    val replies: List<String> = emptyList(),
+    val openedByAccountId: String? = null,
+    val version: Int = 1,
+    val timeline: List<TicketEvent> = emptyList(),
 )
 
 enum class CheckoutStatus { Proposed, Scheduled, OccupancyEnded }
@@ -206,10 +238,18 @@ sealed interface OperationsAction {
     data class AcknowledgeHandover(val leaseId: String, val holdId: String, val checklistComplete: Boolean) : OperationsAction
     data class ConfirmHandover(val leaseId: String, val holdId: String, val checklistComplete: Boolean, val externalNote: String? = null) : OperationsAction
     data class SelectMeter(val id: String) : OperationsAction
-    data class StoreReading(val value: Int, val replacedMeter: Boolean = false) : OperationsAction
-    data class DraftInvoice(val period: String, val rent: Long, val service: Long, val utilities: Long) : OperationsAction
-    data class SelectInvoice(val id: String) : OperationsAction
-    data object IssueInvoice : OperationsAction
+    data class StoreReading(val meter: OperationMeter, val value: Int, val replacedMeter: Boolean = false) : OperationsAction
+    data class DraftInvoice(
+        val period: String,
+        val rent: Long,
+        val service: Long,
+        val utilities: Long,
+        val leaseId: String? = null,
+        val draftId: String? = null,
+        val meteredSnapshot: MeteredInvoiceSnapshot? = null,
+    ) : OperationsAction
+    data class SelectInvoice(val id: String?) : OperationsAction
+    data class IssueInvoice(val invoice: OperationInvoice) : OperationsAction
     data object ReportTransfer : OperationsAction
     data object RejectTransferReport : OperationsAction
     data class RecordPayment(val invoiceId: String, val submissionId: String, val expectedReceived: Long, val amount: Long, val method: OperationPaymentMethod) : OperationsAction
@@ -217,8 +257,8 @@ sealed interface OperationsAction {
     data class RecordDeposit(val leaseId: String, val submissionId: String, val expectedBalance: Long, val amount: Long) : OperationsAction
     data class SelectTicket(val id: String) : OperationsAction
     data class CreateTicket(val title: String, val description: String, val leaseId: String, val attachmentUri: String? = null) : OperationsAction
-    data class UpdateTicket(val status: TicketStatus) : OperationsAction
-    data class ReplyToTicket(val text: String) : OperationsAction
+    data class UpdateTicket(val ticketId: String, val expectedVersion: Int, val status: TicketStatus, val reason: String? = null) : OperationsAction
+    data class ReplyToTicket(val ticketId: String, val expectedVersion: Int, val text: String) : OperationsAction
     data class ProposeRenewal(val leaseId: String, val currentVersion: Int, val lastDay: LocalDate, val rent: Long) : OperationsAction
     data class DecideRenewal(val leaseId: String, val version: Int, val accept: Boolean) : OperationsAction
     data class RecordExternalRenewalAcceptance(val leaseId: String, val version: Int, val note: String) : OperationsAction

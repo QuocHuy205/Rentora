@@ -34,10 +34,10 @@ internal fun createOperationsState(now: Instant) = OperationsUiState(
         OperationLeaseHold("hold-201", "lease-201", now, LeaseHoldStatus.Confirmed, agreementVersion = 1, period = LanTerm),
     ),
     meters = listOf(
-        OperationMeter("meter-301-electricity", ParticipantLeaseId, "P.301", MeterKind.Electricity, 1_260, 1_340, listOf(1_180, 1_260)),
-        OperationMeter("meter-301-water", ParticipantLeaseId, "P.301", MeterKind.Water, 43, 47, listOf(39, 43)),
-        OperationMeter("meter-302-electricity", "lease-302", "P.302", MeterKind.Electricity, 2_275, 2_345, listOf(2_190, 2_275)),
-        OperationMeter("meter-302-water", "lease-302", "P.302", MeterKind.Water, 66, 69, listOf(63, 66)),
+        OperationMeter("meter-301-electricity", ParticipantLeaseId, "P.301", MeterKind.Electricity, 1_340, 1_340, listOf(1_180, 1_260), opening = 1_260),
+        OperationMeter("meter-301-water", ParticipantLeaseId, "P.301", MeterKind.Water, 47, 47, listOf(39, 43), opening = 43),
+        OperationMeter("meter-302-electricity", "lease-302", "P.302", MeterKind.Electricity, 2_345, 2_345, listOf(2_190, 2_275), opening = 2_275),
+        OperationMeter("meter-302-water", "lease-302", "P.302", MeterKind.Water, 69, 69, listOf(63, 66), opening = 66),
     ),
     invoices = listOf(
         OperationInvoice("inv-302-12", "lease-302", "P.302", "12/2026", 3_800_000, 150_000, 259_000, InvoiceStatus.TransferReported),
@@ -46,11 +46,38 @@ internal fun createOperationsState(now: Instant) = OperationsUiState(
     ),
     deposits = listOf(DepositEntry("deposit-302", "lease-302", "P.302", 3_800_000), DepositEntry("deposit-301", ParticipantLeaseId, "P.301", 4_200_000)),
     tickets = listOf(
-        OperationTicket("ticket-301", ParticipantLeaseId, "Máy lạnh phòng ngủ không mát", "Máy lạnh chạy nhưng phòng vẫn nóng sau 30 phút.", "P.301", TicketStatus.InProgress, "Nhà trọ Kim Hoa", "Nguyễn Minh Anh", "Hôm nay, 08:30", "Ngày mai, 09:00"),
-        OperationTicket("ticket-302", "lease-302", "Vòi nước nhà tắm bị rò", "Vòi nước nhỏ giọt khi đã khóa.", "P.302", TicketStatus.Submitted, "Nhà trọ Kim Hoa", "Lê Văn Hùng", "Hôm qua, 17:45"),
-        OperationTicket("ticket-201", "lease-201", "Đèn hành lang không sáng", "Đã thay bóng và kiểm tra công tắc.", "P.201", TicketStatus.Resolved, "Nhà trọ Kim Hoa", "Phạm Thị Lan", "05/12/2026"),
+        OperationTicket(
+            "ticket-301", ParticipantLeaseId, "Máy lạnh phòng ngủ không mát",
+            "Máy lạnh chạy nhưng phòng vẫn nóng sau 30 phút.", "P.301", TicketStatus.InProgress,
+            property = "Nhà trọ Kim Hoa", author = "Nguyễn Minh Anh", visitLabel = "Ngày mai, 09:00",
+            openedByAccountId = DemoRenter.accountId, version = 3,
+            timeline = ticketTimeline(now, TicketActor.Renter, 6, TicketStatus.Acknowledged, TicketStatus.InProgress),
+        ),
+        OperationTicket(
+            "ticket-302", "lease-302", "Vòi nước nhà tắm bị rò", "Vòi nước nhỏ giọt khi đã khóa.",
+            "P.302", TicketStatus.Submitted, property = "Nhà trọ Kim Hoa", author = "Lê Văn Hùng", hasFixturePhoto = true,
+            timeline = ticketTimeline(now, TicketActor.Renter, 24),
+        ),
+        OperationTicket(
+            "ticket-201", "lease-201", "Đèn hành lang không sáng", "Đã thay bóng và kiểm tra công tắc.",
+            "P.201", TicketStatus.Resolved, property = "Nhà trọ Kim Hoa", author = "Phạm Thị Lan", version = 4,
+            timeline = ticketTimeline(now, TicketActor.Host, 72, TicketStatus.Acknowledged, TicketStatus.InProgress, TicketStatus.Resolved),
+        ),
     ),
     selectedLeaseId = "lease-302",
     selectedMeterId = "meter-301-electricity",
     selectedInvoiceId = "inv-302-12",
 )
+
+private fun ticketTimeline(now: Instant, openedBy: TicketActor, hoursAgo: Long, vararg updates: TicketStatus): List<TicketEvent> {
+    val openedAt = now.minus(Duration.ofHours(hoursAgo))
+    val statuses = listOf(TicketStatus.Submitted) + updates
+    return statuses.mapIndexed { index, status ->
+        TicketEvent.Transition(
+            openedAt.plus(Duration.ofHours(index.toLong())),
+            if (index == 0) openedBy else TicketActor.Host,
+            status,
+            statuses.getOrNull(index - 1),
+        )
+    }
+}

@@ -16,7 +16,7 @@
     <string name="finance_meter_history_count">Chỉ số %1$d</string>
     <string name="finance_meter_history">Lịch sử chỉ số</string>
     <string name="finance_meter_reset">Đổi / đặt lại đồng hồ</string>
-    <string name="finance_meter_reset_help">Nhập chỉ số đầu của đồng hồ thay thế. Lịch sử đồng hồ cũ được giữ lại.</string>
+    <string name="finance_meter_reset_help">Nhập chỉ số đầu của đồng hồ mới. Lượng sử dụng của đồng hồ cũ vẫn được tính trong kỳ này.</string>
     <string name="finance_meter_invalid">Chỉ số mới phải lớn hơn hoặc bằng chỉ số hiện tại.</string>
     <string name="finance_meter_invalid_reset">Nhập chỉ số từ 0 trở lên.</string>
     <string name="finance_meter_save">Lưu chỉ số</string>
@@ -48,6 +48,10 @@
     <string name="finance_lease_empty">Cần hồ sơ thuê đang hoạt động để tạo hóa đơn.</string>
     <string name="finance_period">Kỳ thu (MM/YYYY)</string>
     <string name="finance_period_format_error">Nhập kỳ thu theo mẫu 12/2026.</string>
+    <string name="finance_period_conflict">Kỳ thu này đã có hóa đơn hoặc không còn khả dụng. Mở bản nháp đang có hoặc chọn kỳ sau hóa đơn gần nhất.</string>
+    <string name="finance_period_agreement_conflict">Kỳ thu cần một phiên bản điều khoản có hiệu lực. Chưa hỗ trợ chia phí giữa hai phiên bản trong cùng tháng.</string>
+    <string name="finance_cycle_incomplete_readings">Lưu đủ chỉ số điện và nước cho kỳ này. Nếu không sử dụng, hãy lưu lại chỉ số hiện tại.</string>
+    <string name="finance_invoice_refresh_readings">Chỉ số hoặc điều khoản đã thay đổi. Kiểm tra và lưu lại hóa đơn nháp trước khi phát hành.</string>
     <string name="finance_base_rent">Tiền phòng (đ)</string>
     <string name="finance_service_fee">Phí dịch vụ chung (đ)</string>
     <string name="finance_utility_fee">Phí điện nước (đ)</string>
@@ -57,6 +61,8 @@
     <string name="finance_amount_invalid">Nhập số tiền hợp lệ.</string>
     <string name="finance_invoice_draft">Tạo hóa đơn nháp</string>
     <string name="finance_invoice_edit">Sửa hóa đơn nháp</string>
+    <string name="finance_invoice_view_draft">Xem hóa đơn nháp</string>
+    <string name="finance_invoice_meter_agreement">Chỉ số theo điều khoản v1.%1$d</string>
     <string name="finance_invoice_total">Tổng hóa đơn</string>
     <string name="finance_invoice_preview">Xem trước phí</string>
     <string name="finance_invoice_period_short">Kỳ %1$s</string>
@@ -67,6 +73,7 @@
     <string name="finance_invoice_monthly">Hóa đơn hàng tháng</string>
     <string name="finance_invoice_draft_status">Bản nháp</string>
     <string name="finance_invoice_open_status">Chưa thanh toán</string>
+    <string name="finance_invoice_partial_status">Đã thanh toán một phần</string>
     <string name="finance_invoice_reported_status">Chờ xác nhận</string>
     <string name="finance_invoice_paid_status">Đã thu đủ</string>
     <string name="finance_invoice_empty">Chưa có hóa đơn.</string>

@@ -2,11 +2,18 @@ package vn.rentora.app.feature.operations
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import vn.rentora.app.R
@@ -35,8 +45,10 @@ import vn.rentora.app.feature.marketplace.presentation.NumberInput
 import vn.rentora.app.feature.marketplace.presentation.formatNumber
 import vn.rentora.core.designsystem.RentoraButton
 import vn.rentora.core.designsystem.RentoraButtonKind
+import vn.rentora.core.designsystem.RentoraIconButton
 import vn.rentora.core.designsystem.RentoraShapes
 import vn.rentora.core.designsystem.RentoraSpacing
+import vn.rentora.core.designsystem.RentoraSymbol
 import vn.rentora.core.designsystem.RentoraTopAppBar
 
 @Composable
@@ -66,7 +78,10 @@ internal fun LifecycleScreen(
     val readyToEnd = inspected && readings && keysReturned
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        topBar = { RentoraTopAppBar(title = title, onBack = onBack) },
+        topBar = {
+            if (page == OperationsPage.Renewal) RenewalHeader(title, onBack)
+            else RentoraTopAppBar(title = title, onBack = onBack)
+        },
         bottomBar = {
             if (lease != null) {
                 Surface {
@@ -204,6 +219,27 @@ internal fun LifecycleScreen(
             onDismiss = { wantsCheckout = false },
             onSend = { date, note -> onAction(OperationsAction.ProposeCheckout(date, note)); wantsCheckout = false },
         )
+    }
+}
+
+@Composable
+private fun RenewalHeader(title: String, onBack: () -> Unit) {
+    Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+        Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp), contentAlignment = Alignment.Center) {
+            Text(
+                title,
+                Modifier.padding(horizontal = 64.dp, vertical = RentoraSpacing.small).semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+            RentoraIconButton(
+                RentoraSymbol.Back,
+                stringResource(R.string.ops_lease_back),
+                onBack,
+                Modifier.align(Alignment.CenterStart).padding(start = RentoraSpacing.small),
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     }
 }
 

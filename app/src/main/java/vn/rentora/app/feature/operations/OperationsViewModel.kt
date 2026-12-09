@@ -122,21 +122,16 @@ internal fun reduceOperations(
         is OperationsAction.ConfirmHandover -> state.confirmHandover(action)
         is OperationsAction.StoreReading -> state.storeReading(action)
         is OperationsAction.DraftInvoice -> state.draftInvoice(action)
-        OperationsAction.IssueInvoice -> state.updateInvoice(scope.invoice, InvoiceStatus.Draft, InvoiceStatus.Issued)
+        is OperationsAction.IssueInvoice -> state.issueInvoice(action.invoice)
         OperationsAction.ReportTransfer -> if (host) state.failure(OperationFeedback.AccessDenied)
         else state.updateInvoice(scope.invoice, InvoiceStatus.Issued, InvoiceStatus.TransferReported)
         OperationsAction.RejectTransferReport -> state.updateInvoice(scope.invoice, InvoiceStatus.TransferReported, InvoiceStatus.Issued)
         is OperationsAction.RecordPayment -> state.recordPayment(action)
         is OperationsAction.ReversePayment -> state.reversePayment(action.paymentId)
         is OperationsAction.RecordDeposit -> state.recordDeposit(action)
-        is OperationsAction.CreateTicket -> state.createTicket(scope, action, host)
-        is OperationsAction.UpdateTicket -> state.updateTicket(scope.ticket, action.status)
-        is OperationsAction.ReplyToTicket -> {
-            val ticket = scope.ticket ?: return state.failure(OperationFeedback.Unavailable)
-            val reply = action.text.trim()
-            if (reply.isEmpty() || reply.length > 500) state.failure(OperationFeedback.Invalid)
-            else state.copy(tickets = state.tickets.map { if (it == ticket) it.copy(replies = it.replies + reply) else it }).saved()
-        }
+        is OperationsAction.CreateTicket -> state.createTicket(scope, action, host, renter, now)
+        is OperationsAction.UpdateTicket -> state.updateTicket(scope, action, host, renter, now)
+        is OperationsAction.ReplyToTicket -> state.replyToTicket(scope, action, host, renter, now)
         is OperationsAction.ProposeRenewal -> state.proposeRenewal(action)
         is OperationsAction.DecideRenewal -> if (host || scope.lease?.id != action.leaseId) state.failure(OperationFeedback.AccessDenied)
         else state.decideRenewal(action.leaseId, action.version, action.accept)
@@ -149,7 +144,6 @@ internal fun reduceOperations(
     }
 }
 
-private val InvoicePeriod = Regex("(?:0[1-9]|1[0-2])/[0-9]{4}")
 internal const val MaxMoney = 100_000_000_000_000L
 
 private fun OperationsAction.hostOnly() = when (this) {
@@ -157,8 +151,8 @@ private fun OperationsAction.hostOnly() = when (this) {
     is OperationsAction.StartLeaseHold, is OperationsAction.ReleaseLeaseHold, is OperationsAction.RecordExternalAcceptance,
     is OperationsAction.RecordInitialMeters,
     is OperationsAction.ConfirmHandover, is OperationsAction.StoreReading, is OperationsAction.DraftInvoice,
-    OperationsAction.IssueInvoice, OperationsAction.RejectTransferReport, is OperationsAction.RecordPayment, is OperationsAction.ReversePayment,
-    is OperationsAction.RecordDeposit, is OperationsAction.UpdateTicket, is OperationsAction.ProposeRenewal,
+    is OperationsAction.IssueInvoice, OperationsAction.RejectTransferReport, is OperationsAction.RecordPayment, is OperationsAction.ReversePayment,
+    is OperationsAction.RecordDeposit, is OperationsAction.ProposeRenewal,
     is OperationsAction.RecordExternalRenewalAcceptance,
     OperationsAction.ScheduleCheckout, is OperationsAction.FinishOccupancy, OperationsAction.PrepareSettlement -> true
     else -> false
@@ -212,35 +206,9 @@ private fun OperationsUiState.addLease(action: OperationsAction.AddLease): Opera
     return copy(leases = leases + lease, selectedLeaseId = lease.id).saved()
 }
 
-private fun OperationsUiState.storeReading(action: OperationsAction.StoreReading): OperationsUiState {
-    val meter = meter ?: return failure(OperationFeedback.Unavailable)
-    if (action.value < 0 || (!action.replacedMeter && action.value < meter.current)) return failure(OperationFeedback.Conflict)
-    val start = if (action.replacedMeter) action.value else meter.current
-    return copy(meters = meters.map {
-        if (it == meter) it.copy(start = start, current = action.value, history = (it.history + it.current).takeLast(24)) else it
-    }).saved()
-}
-
-private fun OperationsUiState.draftInvoice(action: OperationsAction.DraftInvoice): OperationsUiState {
-    val target = lease?.takeIf { it.status == LeaseStatus.Active } ?: return failure(OperationFeedback.Unavailable)
-    val period = action.period.trim()
-    if (!InvoicePeriod.matches(period) || action.rent !in 1..MaxMoney || action.service !in 0..MaxMoney || action.utilities !in 0..MaxMoney) {
-        return failure(OperationFeedback.Invalid)
-    }
-    val existing = invoices.firstOrNull { it.leaseId == target.id && it.period == period }
-    if (existing != null) {
-        if (existing.id != selectedInvoiceId || existing.status != InvoiceStatus.Draft) return failure(OperationFeedback.Conflict)
-        val updated = existing.copy(rent = action.rent, service = action.service, utilities = action.utilities)
-        return copy(invoices = invoices.map { if (it == existing) updated else it }).saved()
-    }
-    val invoice = OperationInvoice(operationId(), target.id, target.room, period, action.rent, action.service, action.utilities, InvoiceStatus.Draft)
-    return copy(invoices = invoices + invoice, selectedInvoiceId = invoice.id).saved()
-}
-
 private fun OperationsUiState.updateInvoice(current: OperationInvoice?, from: InvoiceStatus, to: InvoiceStatus): OperationsUiState {
     if (current?.status != from) return failure(OperationFeedback.Conflict)
-    val updated = copy(invoices = invoices.map { if (it.id == current.id) it.copy(status = to) else it })
-    return if (from == InvoiceStatus.Draft) updated.recordLedgerChange(current.leaseId) else updated.saved()
+    return copy(invoices = invoices.map { if (it.id == current.id) it.copy(status = to) else it }).saved()
 }
 
 private fun OperationsUiState.recordPayment(action: OperationsAction.RecordPayment): OperationsUiState {
@@ -283,23 +251,6 @@ private fun OperationsUiState.recordDeposit(action: OperationsAction.RecordDepos
         return failure(OperationFeedback.Conflict)
     }
     return copy(deposits = deposits + DepositEntry(action.submissionId, target.id, target.room, action.amount)).recordLedgerChange(target.id)
-}
-
-private fun OperationsUiState.createTicket(scope: OperationsUiState, action: OperationsAction.CreateTicket, host: Boolean): OperationsUiState {
-    val lease = scope.leases.firstOrNull { it.id == action.leaseId && it.status != LeaseStatus.Ended }
-        ?: return failure(OperationFeedback.AccessDenied)
-    if (action.title.isBlank() || action.description.isBlank()) return failure(OperationFeedback.Invalid)
-    val ticket = OperationTicket(
-        operationId(), lease.id, action.title.trim(), action.description.trim(), lease.room, TicketStatus.Submitted,
-        property = lease.property, author = if (host) "" else lease.occupant,
-        attachmentUri = action.attachmentUri?.takeIf { it.startsWith("content://") },
-    )
-    return copy(tickets = listOf(ticket) + tickets, selectedTicketId = ticket.id).saved()
-}
-
-private fun OperationsUiState.updateTicket(ticket: OperationTicket?, status: TicketStatus): OperationsUiState {
-    if (ticket == null || status.ordinal != ticket.status.ordinal + 1) return failure(OperationFeedback.Conflict)
-    return copy(tickets = tickets.map { if (it == ticket) it.copy(status = status) else it }).saved()
 }
 
 private fun OperationsUiState.proposeCheckout(lease: OperationLease?, action: OperationsAction.ProposeCheckout): OperationsUiState {
@@ -355,6 +306,6 @@ private fun OperationsUiState.snapshot(leaseId: String): SettlementSnapshot = Se
     ledgerRevision = ledgerRevisions[leaseId] ?: 0,
 )
 
-private fun OperationsUiState.recordLedgerChange(leaseId: String): OperationsUiState = copy(
+internal fun OperationsUiState.recordLedgerChange(leaseId: String): OperationsUiState = copy(
     ledgerRevisions = ledgerRevisions + (leaseId to ((ledgerRevisions[leaseId] ?: 0) + 1)),
 ).saved()

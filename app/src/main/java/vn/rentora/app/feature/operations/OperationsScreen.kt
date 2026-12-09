@@ -73,4 +73,8 @@ private fun OperationFeedback.label(): Int = when (this) {
     OperationFeedback.RoomUnavailable -> R.string.ops_lease_error_room_unavailable
     OperationFeedback.RoomStillOccupied -> R.string.ops_lease_error_room_still_occupied
     OperationFeedback.RenewalScheduleConflict -> R.string.operations_renewal_schedule_conflict
+    OperationFeedback.IncompleteMeterReadings -> R.string.finance_cycle_incomplete_readings
+    OperationFeedback.StaleMeteredInvoice -> R.string.finance_invoice_refresh_readings
+    OperationFeedback.BillingPeriodConflict -> R.string.finance_period_conflict
+    OperationFeedback.BillingAgreementConflict -> R.string.finance_period_agreement_conflict
 }

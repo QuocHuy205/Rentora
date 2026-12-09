@@ -1,6 +1,7 @@
 package vn.rentora.app.feature.operations
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -42,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -51,12 +54,12 @@ import java.util.UUID
 import java.text.NumberFormat
 import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import vn.rentora.app.R
 import vn.rentora.core.designsystem.RentoraButton
 import vn.rentora.core.designsystem.RentoraButtonKind
 import vn.rentora.core.designsystem.RentoraShapes
+import vn.rentora.core.designsystem.RentoraSizes
 import vn.rentora.core.designsystem.RentoraTextField
 import vn.rentora.core.designsystem.RentoraTheme
 
@@ -77,7 +80,7 @@ internal fun FinanceScreen(
                 OperationsPage.Utilities -> UtilitiesPage(state, onNavigate, onAction, onBack)
                 OperationsPage.Meter -> MeterPage(state.meter, onNavigate, onBack)
                 OperationsPage.Reading -> ReadingPage(state.meter, onAction, onBack)
-                OperationsPage.UtilityCycle -> UtilityCyclePage(state, onAction, onBack)
+                OperationsPage.UtilityCycle -> UtilityCyclePage(state, onNavigate, onAction, onBack)
                 OperationsPage.Invoices -> InvoicesPage(state, host, onNavigate, onAction, onBack)
                 OperationsPage.InvoiceDetail -> InvoicePage(state, host, onNavigate, onAction, onBack)
                 OperationsPage.PaymentRecord -> PaymentPage(state, onAction, onBack)
@@ -95,14 +98,16 @@ private enum class MeterFilter(val label: Int) {
 @Composable
 private fun UtilitiesPage(state: OperationsUiState, onNavigate: (OperationsPage) -> Unit, onAction: (OperationsAction) -> Unit, onBack: () -> Unit) {
     var filter by rememberSaveable { mutableStateOf(MeterFilter.All) }
-    val rooms = state.meters.groupBy(OperationMeter::leaseId)
-    val savedRooms = rooms.count { (_, meters) -> meters.all(OperationMeter::hasNewReading) }
-    val period = state.invoices.firstOrNull()?.period ?: currentFinancePeriod()
+    val activeLeases = state.leases.filter { it.status == LeaseStatus.Active }
+    val rooms = state.meters.filter { meter -> activeLeases.any { it.id == meter.leaseId } }.groupBy(OperationMeter::leaseId)
+    val savedRooms = rooms.count { (_, meters) -> meters.all(OperationMeter::recordedInCycle) }
     val scope = state.leases.map(OperationLease::property).distinct().singleOrNull() ?: stringResource(R.string.finance_property_rooms)
     val scheme = MaterialTheme.colorScheme
-    val activeLease = state.lease?.takeIf { it.status == LeaseStatus.Active } ?: state.leases.firstOrNull { it.status == LeaseStatus.Active }
+    val activeLease = state.lease?.takeIf { it.status == LeaseStatus.Active } ?: activeLeases.firstOrNull()
+    val period = state.suggestedBillingPeriod(activeLease?.id)
     val startCycle = {
         activeLease?.let { onAction(OperationsAction.SelectLease(it.id)) }
+        onAction(OperationsAction.SelectInvoice(null))
         onNavigate(OperationsPage.UtilityCycle)
     }
     FinanceHeader(R.string.finance_utilities, onBack, R.drawable.finance_add_cycle, R.string.finance_add_cycle, startCycle.takeIf { activeLease != null })
@@ -137,8 +142,8 @@ private fun UtilitiesPage(state: OperationsUiState, onNavigate: (OperationsPage)
             }
             val visible = rooms.entries.filter { (_, meters) ->
                 when (filter) {
-                    MeterFilter.Pending -> meters.any { !it.hasNewReading() }
-                    MeterFilter.Saved -> meters.all(OperationMeter::hasNewReading)
+                    MeterFilter.Pending -> meters.any { !it.recordedInCycle }
+                    MeterFilter.Saved -> meters.all(OperationMeter::recordedInCycle)
                     MeterFilter.All -> true
                 }
             }
@@ -159,7 +164,7 @@ private fun UtilitiesPage(state: OperationsUiState, onNavigate: (OperationsPage)
 
 @Composable
 private fun UtilityRoomCard(room: String, occupant: String?, meters: List<OperationMeter>, open: (OperationMeter, Boolean) -> Unit) {
-    val complete = meters.all(OperationMeter::hasNewReading)
+    val complete = meters.all(OperationMeter::recordedInCycle)
     val scheme = MaterialTheme.colorScheme
     val total = meters.sumOf(OperationMeter::estimatedFee)
     FinanceCard {
@@ -168,9 +173,12 @@ private fun UtilityRoomCard(room: String, occupant: String?, meters: List<Operat
             FinanceBadge(if (complete) R.string.finance_meter_saved else R.string.finance_meter_pending, success = complete)
         }
         meters.forEach { meter ->
-            if (complete) {
-                val usage = stringResource(R.string.finance_meter_diff_label, meter.start.formatted(), meter.current.formatted(), (meter.current - meter.start).coerceAtLeast(0).formatted(), stringResource(meter.kind.unit))
-                FinanceLine(stringResource(meter.kind.kindLabel), usage, price(meter.estimatedFee()))
+            if (meter.recordedInCycle) {
+                Surface(onClick = { open(meter, true) }, color = scheme.surfaceVariant, shape = RentoraShapes.control) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        meter.cycleCharges().forEach { MeterChargeRow(it) }
+                    }
+                }
             } else {
                 Surface(onClick = { open(meter, false) }, color = scheme.surfaceVariant, shape = RentoraShapes.control) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -218,12 +226,12 @@ private fun MeterPage(meter: OperationMeter?, onNavigate: (OperationsPage) -> Un
         FinanceCard {
             FinanceLine(stringResource(R.string.finance_utility_latest), meter.formattedReading(meter.current))
             FinanceLine(stringResource(R.string.finance_meter_previous, meter.formattedReading(meter.start)), price(meter.estimatedFee()))
-            FinanceMuted(stringResource(R.string.finance_meter_rate_label, meter.kind.rate.formatted(), stringResource(meter.kind.unit)))
+            FinanceMuted(stringResource(R.string.finance_meter_rate_label, meter.kind.billingRate.formatted(), stringResource(meter.kind.unit)))
             FinanceAction(R.string.finance_reading, { onNavigate(OperationsPage.Reading) }, Modifier.fillMaxWidth())
         }
         FinanceSection(R.string.finance_meter_history)
         FinanceCard {
-            val history = meter.history.ifEmpty { listOf(meter.start).plus(meter.current.takeIf { it != meter.start }).filterNotNull() }
+            val history = meter.history + meter.current
             history.asReversed().forEachIndexed { index, reading ->
                 if (index > 0) FinanceDivider()
                 FinanceLine(stringResource(R.string.finance_meter_history_count, history.size - index), meter.formattedReading(reading))
@@ -243,7 +251,7 @@ private fun ReadingPage(meter: OperationMeter?, onAction: (OperationsAction) -> 
     FinanceForm(R.string.finance_reading, onBack, footer = {
         FinanceAction(R.string.finance_meter_save, {
             validate = true
-            if (valid) onAction(OperationsAction.StoreReading(reading, replacement))
+            if (valid) onAction(OperationsAction.StoreReading(meter, reading, replacement))
         }, Modifier.fillMaxWidth())
     }) {
         FinanceCard {
@@ -261,39 +269,71 @@ private fun ReadingPage(meter: OperationMeter?, onAction: (OperationsAction) -> 
 }
 
 @Composable
-private fun UtilityCyclePage(state: OperationsUiState, onAction: (OperationsAction) -> Unit, onBack: () -> Unit) {
+private fun UtilityCyclePage(
+    state: OperationsUiState,
+    onNavigate: (OperationsPage) -> Unit,
+    onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
+) {
     val leases = state.leases.filter { it.status == LeaseStatus.Active }
-    val draft = state.invoice?.takeIf { it.status == InvoiceStatus.Draft && state.lease?.id == it.leaseId }
     val selected = leases.firstOrNull { it.id == state.selectedLeaseId }
-    var period by rememberSaveable(draft?.id) { mutableStateOf(draft?.period ?: currentFinancePeriod()) }
-    val metered = state.meters.filter { it.leaseId == selected?.id }.sumOf(OperationMeter::estimatedFee)
+    val metered = state.meters.any { it.leaseId == selected?.id }
+    val draft = state.invoice?.takeIf { it.status == InvoiceStatus.Draft && selected?.id == it.leaseId }
+        ?: state.invoices.singleOrNull { metered && it.status == InvoiceStatus.Draft && selected?.id == it.leaseId }
+    var period by rememberSaveable(selected?.id, draft?.id) { mutableStateOf(draft?.period ?: state.suggestedBillingPeriod(selected?.id)) }
+    val parsedPeriod = period.billingPeriodOrNull()
+    val agreement = if (selected != null && parsedPeriod != null) state.billingAgreement(selected, parsedPeriod) else null
+    val snapshot = if (metered && agreement != null) state.meteredInvoiceSnapshot(agreement) else null
     var rent by rememberSaveable(selected?.id, draft?.id) { mutableStateOf((draft?.rent ?: selected?.rent)?.formatted().orEmpty()) }
     var service by rememberSaveable(selected?.id, draft?.id) { mutableStateOf((draft?.service ?: 0L).formatted()) }
-    var utilities by rememberSaveable(selected?.id, draft?.id) { mutableStateOf((draft?.utilities ?: metered).formatted()) }
+    var utilities by rememberSaveable(selected?.id, draft?.id) { mutableStateOf((draft?.utilities ?: 0L).formatted()) }
     var validate by rememberSaveable { mutableStateOf(false) }
-    val rentValue = rent.moneyOrNull()
+    val rentValue = if (metered) agreement?.rent else rent.moneyOrNull()
     val serviceValue = service.moneyOrNull()
-    val utilitiesValue = utilities.moneyOrNull()
-    val validPeriod = period.trim().matches(PeriodPattern)
+    val utilitiesValue = if (metered) snapshot?.total else utilities.moneyOrNull()
+    val conflict = when {
+        parsedPeriod == null -> R.string.finance_period_format_error
+        state.invoices.any { it.leaseId == selected?.id && it.id != draft?.id && it.period.billingPeriodOrNull() == parsedPeriod } -> R.string.finance_period_conflict
+        metered && state.lastIssuedPeriod(selected?.id)?.let { parsedPeriod <= it } == true -> R.string.finance_period_conflict
+        metered && agreement == null -> R.string.finance_period_agreement_conflict
+        else -> null
+    }
     val total = if (rentValue != null && serviceValue != null && utilitiesValue != null) rentValue + serviceValue + utilitiesValue else null
     FinanceForm(if (draft == null) R.string.finance_utility_cycle else R.string.finance_invoice_edit, onBack, footer = {
         FinanceAction(if (draft == null) R.string.finance_invoice_draft else R.string.finance_invoice_edit, {
             validate = true
-            if (selected != null && validPeriod && rentValue != null && rentValue > 0 && serviceValue != null && utilitiesValue != null) {
-                onAction(OperationsAction.DraftInvoice(period.trim(), rentValue, serviceValue, utilitiesValue))
+            if (selected != null && conflict == null && rentValue != null && rentValue > 0 && serviceValue != null && utilitiesValue != null) {
+                onAction(OperationsAction.DraftInvoice(period, rentValue, serviceValue, utilitiesValue, selected.id, draft?.id, snapshot))
             }
         }, Modifier.fillMaxWidth(), enabled = selected != null)
     }) {
         if (leases.isEmpty()) {
             FinanceEmpty(R.string.finance_lease_empty)
         } else {
-            FinanceLeasePicker(selected, leases) { onAction(OperationsAction.SelectLease(it)) }
-            FinanceField(period, { period = it.take(7) }, R.string.finance_period, numeric = false, error = validate && !validPeriod, errorText = R.string.finance_period_format_error)
-            FinanceField(rent, { rent = it }, R.string.finance_base_rent, error = validate && (rentValue == null || rentValue <= 0))
+            if (draft == null) {
+                FinanceLeasePicker(selected, leases) { onAction(OperationsAction.SelectLease(it)) }
+                FinanceField(period, { period = it.take(7) }, R.string.finance_period, numeric = false, error = validate && conflict != null, errorText = conflict ?: R.string.finance_period_format_error)
+            } else if (selected != null) {
+                FinanceLine(stringResource(R.string.finance_scope), selected.room)
+                FinanceLine(stringResource(R.string.finance_period), draft.period)
+                if (conflict != null) FinanceMuted(stringResource(conflict))
+                FinanceAction(R.string.finance_invoice_view_draft, {
+                    onAction(OperationsAction.SelectInvoice(draft.id))
+                    onNavigate(OperationsPage.InvoiceDetail)
+                }, Modifier.fillMaxWidth(), kind = RentoraButtonKind.Outlined)
+            }
+            if (metered) {
+                FinanceLine(stringResource(R.string.finance_component_rent), rentValue?.let { price(it) } ?: stringResource(R.string.finance_none))
+            } else {
+                FinanceField(rent, { rent = it }, R.string.finance_base_rent, error = validate && (rentValue == null || rentValue <= 0))
+            }
             FinanceField(service, { service = it }, R.string.finance_service_fee, error = validate && serviceValue == null)
-            FinanceField(utilities, { utilities = it }, R.string.finance_utility_fee, error = validate && utilitiesValue == null)
+            if (!metered) FinanceField(utilities, { utilities = it }, R.string.finance_utility_fee, error = validate && utilitiesValue == null)
             FinanceSection(R.string.finance_invoice_preview)
             FinanceCard(color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                snapshot?.let { MeterChargeRows(it) }
+                if (metered && snapshot == null && agreement != null) FinanceMuted(stringResource(R.string.finance_cycle_incomplete_readings))
+                if (draft?.meteredSnapshot != null && draft.meteredSnapshot != snapshot) FinanceMuted(stringResource(R.string.finance_invoice_refresh_readings))
                 FinanceLine(stringResource(R.string.finance_invoice_total), total?.let { price(it) } ?: stringResource(R.string.finance_none))
             }
         }
@@ -302,7 +342,7 @@ private fun UtilityCyclePage(state: OperationsUiState, onAction: (OperationsActi
 
 @Composable
 private fun InvoicesPage(state: OperationsUiState, host: Boolean, onNavigate: (OperationsPage) -> Unit, onAction: (OperationsAction) -> Unit, onBack: () -> Unit) {
-    val period = state.invoices.firstOrNull()?.period ?: currentFinancePeriod()
+    val period = state.lastIssuedPeriod()?.format(BillingPeriodFormat) ?: currentFinancePeriod()
     val issued = state.invoices.filter { it.status != InvoiceStatus.Draft && it.period == period }
     val due = issued.sumOf(OperationInvoice::total)
     val received = issued.sumOf(OperationInvoice::received)
@@ -351,13 +391,20 @@ private fun InvoiceMetric(modifier: Modifier, label: String, amount: String, sum
 @Composable
 private fun InvoiceCard(invoice: OperationInvoice, occupant: String?, host: Boolean, open: (OperationsPage) -> Unit, reject: () -> Unit) {
     var rejecting by rememberSaveable(invoice.id) { mutableStateOf(false) }
+    val hasCollectionAction = host && (invoice.status == InvoiceStatus.Issued || invoice.status == InvoiceStatus.TransferReported)
+    val detailLabel = stringResource(R.string.finance_invoice_detail)
     FinanceCard {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
+            val summary = Modifier.weight(1f)
+            val summaryAction = if (hasCollectionAction) {
+                summary.heightIn(min = RentoraSizes.touchTarget)
+                    .clickable(onClickLabel = detailLabel, role = Role.Button) { open(OperationsPage.InvoiceDetail) }
+            } else summary
+            Column(summaryAction) {
                 Text(occupant?.let { stringResource(R.string.finance_room_occupant, invoice.room, it) } ?: invoice.room, style = MaterialTheme.typography.titleMedium)
                 FinanceMuted(stringResource(R.string.finance_invoice_id, invoice.id))
             }
-            FinanceBadge(invoice.status.label, success = invoice.status == InvoiceStatus.Paid)
+            FinanceBadge(invoice.statusLabel, success = invoice.status == InvoiceStatus.Paid)
         }
         if (invoice.status == InvoiceStatus.TransferReported) {
             InvoiceBreakdown(invoice)
@@ -393,12 +440,12 @@ private fun InvoicePage(state: OperationsUiState, host: Boolean, onNavigate: (Op
     val invoice = state.invoice ?: return FinanceUnavailable(onBack)
     if (!host && invoice.status == InvoiceStatus.Draft) return FinanceUnavailable(onBack)
     val lease = state.leases.firstOrNull { it.id == invoice.leaseId }
-    var confirm by rememberSaveable(invoice.id) { mutableStateOf(false) }
+    var confirmation by remember(invoice.id) { mutableStateOf<OperationInvoice?>(null) }
     FinanceHeader(R.string.finance_invoice_detail, onBack)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(stringResource(R.string.finance_invoice_id, invoice.id), style = MaterialTheme.typography.headlineMedium)
         FinanceMuted(stringResource(R.string.finance_room_occupant, invoice.room, stringResource(R.string.finance_invoice_period_short, invoice.period)))
-        FinanceBadge(invoice.status.label, success = invoice.status == InvoiceStatus.Paid)
+        FinanceBadge(invoice.statusLabel, success = invoice.status == InvoiceStatus.Paid)
         InvoiceBreakdown(invoice)
         FinanceCard {
             FinanceLine(stringResource(R.string.finance_invoice_received), price(invoice.received))
@@ -407,12 +454,12 @@ private fun InvoicePage(state: OperationsUiState, host: Boolean, onNavigate: (Op
         when (invoice.status) {
             InvoiceStatus.Draft -> if (host) {
                 if (lease != null) FinanceAction(R.string.finance_invoice_edit, { onAction(OperationsAction.SelectLease(lease.id)); onNavigate(OperationsPage.UtilityCycle) }, Modifier.fillMaxWidth(), RentoraButtonKind.Outlined)
-                FinanceAction(R.string.finance_invoice_issue, { confirm = true }, Modifier.fillMaxWidth())
+                FinanceAction(R.string.finance_invoice_issue, { confirmation = invoice }, Modifier.fillMaxWidth())
             }
             InvoiceStatus.Issued, InvoiceStatus.TransferReported -> if (host) {
                 FinanceAction(R.string.finance_invoice_record, { onNavigate(OperationsPage.PaymentRecord) }, Modifier.fillMaxWidth())
             } else if (invoice.status == InvoiceStatus.Issued) {
-                FinanceAction(R.string.finance_invoice_report_transfer, { confirm = true }, Modifier.fillMaxWidth())
+                FinanceAction(R.string.finance_invoice_report_transfer, { confirmation = invoice }, Modifier.fillMaxWidth())
             } else {
                 FinanceMuted(stringResource(R.string.finance_invoice_report_pending))
             }
@@ -420,13 +467,13 @@ private fun InvoicePage(state: OperationsUiState, host: Boolean, onNavigate: (Op
         }
         PaymentHistory(state.payments.filter { it.invoiceId == invoice.id }, host, onAction)
     }
-    if (confirm) {
-        val issue = host && invoice.status == InvoiceStatus.Draft
+    confirmation?.let { pending ->
+        val issue = host && pending.status == InvoiceStatus.Draft
         FinanceConfirm(
             if (issue) R.string.finance_invoice_issue_title else R.string.finance_invoice_report_title,
             if (issue) R.string.finance_invoice_issue_body else R.string.finance_invoice_report_body,
-            { confirm = false },
-        ) { onAction(if (issue) OperationsAction.IssueInvoice else OperationsAction.ReportTransfer) }
+            { confirmation = null },
+        ) { onAction(if (issue) OperationsAction.IssueInvoice(pending) else OperationsAction.ReportTransfer) }
     }
 }
 
@@ -436,6 +483,7 @@ private fun InvoiceBreakdown(invoice: OperationInvoice) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FinanceLine(stringResource(R.string.finance_component_rent), price(invoice.rent))
             FinanceLine(stringResource(R.string.finance_component_utility), price(invoice.utilities))
+            invoice.meteredSnapshot?.let { MeterChargeRows(it) }
             FinanceLine(stringResource(R.string.finance_component_service), price(invoice.service))
             FinanceDivider()
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -444,6 +492,20 @@ private fun InvoiceBreakdown(invoice: OperationInvoice) {
             }
         }
     }
+}
+
+@Composable
+private fun MeterChargeRows(snapshot: MeteredInvoiceSnapshot) {
+    FinanceMuted(stringResource(R.string.finance_invoice_meter_agreement, snapshot.agreementVersion))
+    snapshot.charges.forEach { MeterChargeRow(it) }
+}
+
+@Composable
+private fun MeterChargeRow(line: MeterChargeLine) {
+    val unit = stringResource(line.kind.unit)
+    val range = stringResource(R.string.finance_meter_diff_label, line.start.formatted(), line.end.formatted(), line.quantity.formatted(), unit)
+    FinanceLine(stringResource(line.kind.kindLabel), range, price(line.amount))
+    FinanceMuted(stringResource(R.string.finance_meter_rate_label, line.unitPrice.formatted(), unit))
 }
 
 @Composable
@@ -716,22 +778,21 @@ private fun OperationMeter.formattedReading(reading: Int) = stringResource(R.str
 private fun price(amount: Long): String = stringResource(if (amount < 0) R.string.finance_amount_negative else R.string.finance_amount, kotlin.math.abs(amount).formatted())
 
 private fun Number.formatted() = NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(this)
-private val PeriodPattern = Regex("(0[1-9]|1[0-2])/20[0-9]{2}")
-private fun currentFinancePeriod() = YearMonth.now(ZoneId.of("Asia/Ho_Chi_Minh")).format(DateTimeFormatter.ofPattern("MM/uuuu"))
+private fun currentFinancePeriod() = YearMonth.now(ZoneId.of("Asia/Ho_Chi_Minh")).format(BillingPeriodFormat)
+private fun OperationsUiState.suggestedBillingPeriod(leaseId: String?) =
+    lastIssuedPeriod(leaseId)?.plusMonths(1)?.format(BillingPeriodFormat) ?: currentFinancePeriod()
 private fun String.moneyOrNull() = trim().replace(".", "").toLongOrNull()?.takeIf { it in 0..100_000_000_000_000L }
-private fun OperationMeter.hasNewReading() = current != start || history.size > 1
-private fun OperationMeter.estimatedFee() = (current.toLong() - start).coerceAtLeast(0) * kind.rate
+private fun OperationMeter.estimatedFee() = cycleCharges().sumOf(MeterChargeLine::amount)
 private fun Modifier.weightForFinance() = this
 
 private val MeterKind.title get() = if (this == MeterKind.Electricity) R.string.finance_electricity else R.string.finance_water
 private val MeterKind.kindLabel get() = if (this == MeterKind.Electricity) R.string.finance_electricity_short else R.string.finance_water_short
 private val MeterKind.icon get() = if (this == MeterKind.Electricity) R.drawable.finance_electricity else R.drawable.finance_water
 private val MeterKind.unit get() = if (this == MeterKind.Electricity) R.string.finance_electricity_unit else R.string.finance_water_unit
-private val MeterKind.rate get() = if (this == MeterKind.Electricity) 3_800L else 25_000L
 private val OperationPaymentMethod.label get() = if (this == OperationPaymentMethod.Cash) R.string.finance_payment_cash else R.string.finance_payment_bank
-private val InvoiceStatus.label get() = when (this) {
+private val OperationInvoice.statusLabel get() = when (status) {
     InvoiceStatus.Draft -> R.string.finance_invoice_draft_status
-    InvoiceStatus.Issued -> R.string.finance_invoice_open_status
+    InvoiceStatus.Issued -> if (received > 0) R.string.finance_invoice_partial_status else R.string.finance_invoice_open_status
     InvoiceStatus.TransferReported -> R.string.finance_invoice_reported_status
     InvoiceStatus.Paid -> R.string.finance_invoice_paid_status
 }

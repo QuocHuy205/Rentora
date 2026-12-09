@@ -97,8 +97,8 @@ internal fun LeaseAndMaintenanceScreen(
         OperationsPage.AgreementHistory -> AgreementHistory(state, onBack)
         OperationsPage.CreateAgreement -> CreateAgreement(state, host, onAction, onBack)
         OperationsPage.Handover -> LeaseHandover(state, host, onAction, onBack)
-        OperationsPage.Maintenance -> MaintenanceList(state.tickets, host, onNavigate, onAction, onBack)
-        OperationsPage.MaintenanceDetail -> MaintenanceDetails(state.ticket, host, onAction, onBack)
+        OperationsPage.Maintenance -> MaintenanceList(state, host, onNavigate, onAction, onBack)
+        OperationsPage.MaintenanceDetail -> MaintenanceDetails(state, host, onAction, onBack)
         OperationsPage.NewMaintenance -> NewMaintenance(state, host, onAction, onBack)
         else -> Unit
     }
@@ -254,14 +254,22 @@ private fun LeaseDetails(
                 onNavigate(OperationsPage.Handover)
             }
         }
+        if (lease.status == LeaseStatus.Active || lease.status == LeaseStatus.Ended) {
+            LeaseAction(R.string.ops_lease_invoices, kind = RentoraButtonKind.Outlined) {
+                onNavigate(OperationsPage.Invoices)
+            }
+        }
         if (lease.status == LeaseStatus.Active) {
             for ((title, route) in listOf(
-                R.string.ops_lease_invoices to OperationsPage.Invoices,
                 R.string.ops_lease_maintenance to OperationsPage.Maintenance,
                 R.string.ops_lease_renew to OperationsPage.Renewal,
                 R.string.ops_lease_checkout to OperationsPage.Checkout,
             )) {
                 LeaseAction(title, kind = RentoraButtonKind.Outlined) { onNavigate(route) }
+            }
+        } else if (lease.status == LeaseStatus.Ended) {
+            LeaseAction(R.string.operations_settlement, kind = RentoraButtonKind.Outlined) {
+                onNavigate(OperationsPage.Settlement)
             }
         }
     }
@@ -733,19 +741,15 @@ private val AgreementStatus.tone: RentoraTone
 
 @Composable
 private fun MaintenanceList(
-    tickets: List<OperationTicket>,
+    state: OperationsUiState,
     host: Boolean,
     onNavigate: (OperationsPage) -> Unit,
     onAction: (OperationsAction) -> Unit,
     onBack: () -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf<TicketStatus?>(null) }
-    val labels = mapOf(
-        null to stringResource(R.string.ops_lease_filter_all, tickets.size),
-        TicketStatus.Submitted to stringResource(R.string.ops_lease_ticket_filter_new, tickets.count { it.status == TicketStatus.Submitted }),
-        TicketStatus.InProgress to stringResource(R.string.ops_lease_ticket_filter_in_progress, tickets.count { it.status == TicketStatus.InProgress }),
-        TicketStatus.Resolved to stringResource(R.string.ops_lease_ticket_filter_resolved, tickets.count { it.status == TicketStatus.Resolved }),
-    )
+    val tickets = state.tickets
+    val filters = listOf(null) + TicketStatus.entries
     val visible = tickets.filter { filter == null || it.status == filter }
     LeaseFrame(
         title = R.string.ops_lease_maintenance,
@@ -760,7 +764,10 @@ private fun MaintenanceList(
             }
         },
         underHeader = {
-            LeaseChips(labels.keys.toList(), filter, label = { labels.getValue(it) }, onSelect = { filter = it })
+            LeaseChips(filters, filter, label = { status ->
+                if (status == null) stringResource(R.string.ops_lease_filter_all, tickets.size)
+                else stringResource(R.string.ops_lease_ticket_filter_count, stringResource(status.filterLabel), tickets.count { it.status == status })
+            }, onSelect = { filter = it })
         },
     ) {
         if (visible.isEmpty()) {
@@ -777,9 +784,9 @@ private fun MaintenanceList(
             }
             fun update(status: TicketStatus) {
                 onAction(OperationsAction.SelectTicket(ticket.id))
-                onAction(OperationsAction.UpdateTicket(status))
+                onAction(OperationsAction.UpdateTicket(ticket.id, ticket.version, status))
             }
-            MaintenanceCard(ticket, host, ::details, ::update)
+            MaintenanceCard(ticket, state.ticketTransitions(ticket, host), ::details, ::update)
         }
     }
 }
@@ -787,7 +794,7 @@ private fun MaintenanceList(
 @Composable
 private fun MaintenanceCard(
     ticket: OperationTicket,
-    host: Boolean,
+    allowed: List<TicketStatus>,
     onOpen: () -> Unit,
     onUpdate: (TicketStatus) -> Unit,
 ) {
@@ -808,17 +815,17 @@ private fun MaintenanceCard(
                         minHeight = RentoraSizes.touchTarget,
                         kind = RentoraButtonKind.Outlined,
                     )
-                    if (host) {
+                    if (TicketStatus.Acknowledged in allowed) {
                         RentoraButton(
                             text = stringResource(R.string.ops_lease_ticket_start),
-                            onClick = { onUpdate(TicketStatus.InProgress) },
+                            onClick = { onUpdate(TicketStatus.Acknowledged) },
                             modifier = Modifier.weight(1f),
                             minHeight = RentoraSizes.touchTarget,
                         )
                     }
                 }
             }
-            TicketStatus.InProgress -> {
+            TicketStatus.Acknowledged, TicketStatus.InProgress -> {
                 val visit = ticket.visitLabel
                 if (visit != null) {
                     val colors = MaterialTheme.colorScheme
@@ -834,17 +841,19 @@ private fun MaintenanceCard(
                     }
                 }
                 LeaseDivider()
+                val next = allowed.firstOrNull { it == TicketStatus.InProgress || it == TicketStatus.Resolved }
                 TicketFooter(
                     caption = ticketByline(ticket),
-                    label = if (host) R.string.ops_lease_ticket_complete else R.string.ops_lease_details,
-                    onClick = if (host) ({ onUpdate(TicketStatus.Resolved) }) else onOpen,
+                    label = next?.let { ticket.transitionLabel(it) } ?: R.string.ops_lease_details,
+                    onClick = if (next == null) onOpen else ({ onUpdate(next) }),
                 )
             }
-            TicketStatus.Resolved -> {
+            TicketStatus.Resolved, TicketStatus.Closed, TicketStatus.Canceled -> {
                 LeaseDivider()
+                val status = stringResource(ticket.status.label)
+                val latest = ticket.timeline.filterIsInstance<TicketEvent.Transition>().lastOrNull()
                 TicketFooter(
-                    caption = if (ticket.dateLabel.isNotBlank()) stringResource(R.string.ops_lease_ticket_review_date, ticket.dateLabel)
-                        else stringResource(R.string.ops_lease_ticket_resolved),
+                    caption = if (latest == null) status else stringResource(R.string.ops_lease_ticket_status_time, status, HoldDeadlineDisplay.format(latest.at)),
                     label = R.string.ops_lease_ticket_history,
                     onClick = onOpen,
                 )
@@ -909,8 +918,10 @@ private fun TicketImage(ticket: OperationTicket, modifier: Modifier) {
     }
 }
 
-private fun ticketByline(ticket: OperationTicket): String =
-    listOf(ticket.author, ticket.dateLabel).filter(String::isNotBlank).joinToString(" · ")
+private fun ticketByline(ticket: OperationTicket): String {
+    val opened = ticket.timeline.firstOrNull()?.at?.let(HoldDeadlineDisplay::format) ?: ticket.dateLabel
+    return listOf(ticket.author, opened).filter(String::isNotBlank).joinToString(" · ")
+}
 
 @Composable
 private fun TicketFooter(caption: String, label: Int, onClick: () -> Unit) {
@@ -926,12 +937,14 @@ private fun TicketFooter(caption: String, label: Int, onClick: () -> Unit) {
 
 @Composable
 private fun MaintenanceDetails(
-    ticket: OperationTicket?,
+    state: OperationsUiState,
     host: Boolean,
     onAction: (OperationsAction) -> Unit,
     onBack: () -> Unit,
 ) {
+    val ticket = state.ticket
     var reply by remember(ticket?.id) { mutableStateOf("") }
+    var decision by remember(ticket?.id) { mutableStateOf<OperationsAction.UpdateTicket?>(null) }
     LeaseFrame(R.string.ops_lease_ticket_details, onBack) {
         if (ticket == null) {
             LeaseUnavailable()
@@ -950,28 +963,65 @@ private fun MaintenanceDetails(
                 tone = RentoraTone.Information,
             )
         }
-        LeaseHeading(stringResource(R.string.ops_lease_ticket_history))
+        LeaseHeading(stringResource(R.string.ops_lease_ticket_timeline))
         LeaseCard {
-            LeaseSecondary(stringResource(ticket.status.label))
-            ticket.replies.forEach { response ->
-                LeaseDivider()
-                Text(response, style = MaterialTheme.typography.bodyMedium)
+            if (ticket.timeline.isEmpty()) LeaseSecondary(stringResource(ticket.status.label))
+            ticket.timeline.forEachIndexed { index, entry ->
+                if (index > 0) LeaseDivider()
+                val actor = stringResource(if (entry.actor == TicketActor.Host) R.string.ops_lease_ticket_actor_host else R.string.ops_lease_ticket_actor_renter)
+                LeaseSecondary(stringResource(R.string.ops_lease_ticket_status_time, actor, HoldDeadlineDisplay.format(entry.at)))
+                when (entry) {
+                    is TicketEvent.Transition -> {
+                        val label = if (entry.previous == TicketStatus.Resolved && entry.status == TicketStatus.InProgress) {
+                            R.string.ops_lease_ticket_reopened
+                        } else entry.status.label
+                        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+                        entry.reason?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                    is TicketEvent.Reply -> Text(entry.text, style = MaterialTheme.typography.bodyMedium)
+                }
             }
         }
-        if (ticket.status != TicketStatus.Resolved) {
+        if (state.canReplyToTicket(ticket, host)) {
             LeaseInput(R.string.ops_lease_ticket_reply, reply, multiline = true) { reply = it.take(500) }
             LeaseAction(R.string.ops_lease_ticket_reply_send, enabled = reply.isNotBlank(), kind = RentoraButtonKind.Outlined) {
-                onAction(OperationsAction.ReplyToTicket(reply.trim()))
+                onAction(OperationsAction.ReplyToTicket(ticket.id, ticket.version, reply))
                 reply = ""
             }
         }
-        if (host && ticket.status == TicketStatus.Submitted) {
-            LeaseAction(R.string.ops_lease_ticket_start) { onAction(OperationsAction.UpdateTicket(TicketStatus.InProgress)) }
-        }
-        if (host && ticket.status == TicketStatus.InProgress) {
-            LeaseAction(R.string.ops_lease_ticket_complete) { onAction(OperationsAction.UpdateTicket(TicketStatus.Resolved)) }
+        for (next in state.ticketTransitions(ticket, host)) {
+            val outlined = next == TicketStatus.Canceled || (ticket.status == TicketStatus.Resolved && next == TicketStatus.InProgress)
+            LeaseAction(ticket.transitionLabel(next), kind = if (outlined) RentoraButtonKind.Outlined else RentoraButtonKind.Primary) {
+                val action = OperationsAction.UpdateTicket(ticket.id, ticket.version, next)
+                if (outlined || next == TicketStatus.Closed) decision = action else onAction(action)
+            }
         }
     }
+    val pending = decision ?: return
+    if (pending.status == TicketStatus.Closed) {
+        AlertDialog(
+            onDismissRequest = { decision = null },
+            title = { Text(stringResource(R.string.ops_lease_ticket_close)) },
+            text = { Text(stringResource(R.string.ops_lease_ticket_close_help)) },
+            confirmButton = { TextButton(onClick = { decision = null; onAction(pending) }) { Text(stringResource(R.string.operations_confirm)) } },
+            dismissButton = { TextButton(onClick = { decision = null }) { Text(stringResource(R.string.market_close)) } },
+        )
+    } else {
+        val title = if (pending.status == TicketStatus.Canceled) R.string.ops_lease_ticket_cancel else R.string.ops_lease_ticket_reopen
+        LeaseNoteDialog(title, R.string.ops_lease_ticket_reason, { decision = null }) { reason ->
+            decision = null
+            onAction(pending.copy(reason = reason))
+        }
+    }
+}
+
+private fun OperationTicket.transitionLabel(next: TicketStatus): Int = when (next) {
+    TicketStatus.Acknowledged -> R.string.ops_lease_ticket_start
+    TicketStatus.InProgress -> if (status == TicketStatus.Resolved) R.string.ops_lease_ticket_reopen else R.string.ops_lease_ticket_begin
+    TicketStatus.Resolved -> R.string.ops_lease_ticket_complete
+    TicketStatus.Closed -> R.string.ops_lease_ticket_close
+    TicketStatus.Canceled -> R.string.ops_lease_ticket_cancel
+    TicketStatus.Submitted -> R.string.ops_lease_ticket_submitted
 }
 
 @Composable
@@ -1035,15 +1085,21 @@ private fun NewMaintenance(
 private val TicketStatus.label: Int
     get() = when (this) {
         TicketStatus.Submitted -> R.string.ops_lease_ticket_submitted
+        TicketStatus.Acknowledged -> R.string.ops_lease_ticket_acknowledged
         TicketStatus.InProgress -> R.string.ops_lease_ticket_in_progress
         TicketStatus.Resolved -> R.string.ops_lease_ticket_resolved
+        TicketStatus.Closed -> R.string.ops_lease_ticket_closed
+        TicketStatus.Canceled -> R.string.ops_lease_ticket_canceled
     }
+
+private val TicketStatus.filterLabel: Int get() = if (this == TicketStatus.Submitted) R.string.ops_lease_ticket_filter_new else label
 
 private val TicketStatus.tone: RentoraTone
     get() = when (this) {
-        TicketStatus.Submitted -> RentoraTone.Information
+        TicketStatus.Submitted, TicketStatus.Acknowledged -> RentoraTone.Information
         TicketStatus.InProgress -> RentoraTone.Warning
         TicketStatus.Resolved -> RentoraTone.Success
+        TicketStatus.Closed, TicketStatus.Canceled -> RentoraTone.Neutral
     }
 
 @Composable
@@ -1131,7 +1187,7 @@ private fun LeaseFrame(
 private fun <T> LeaseChips(
     options: List<T>,
     selected: T,
-    label: (T) -> String,
+    label: @Composable (T) -> String,
     onSelect: (T) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
