@@ -8,6 +8,40 @@ import org.junit.Test
 
 class ConnectionLifecycleTest {
     @Test
+    fun openingTheHostInboxConversationDoesNotReadTheRentersMessages() {
+        val model = ConnectionViewModel()
+        val renter = ConnectionMode.Renter
+        val host = ConnectionMode.Host
+
+        model.openChat("minh", host)
+        assertEquals(2, model.state.value.conversation("minh", renter)?.unreadFor(renter))
+
+        model.openChat("minh", renter)
+        assertEquals(0, model.state.value.conversation("minh", renter)?.unreadFor(renter))
+        assertEquals(0, model.state.value.conversation("minh", host)?.unreadFor(host))
+    }
+
+    @Test
+    fun revokingAnOpenConversationDropsItsPrivateContentAndRejectsLaterActions() {
+        val model = ConnectionViewModel()
+        val renter = ConnectionMode.Renter
+        val id = "minh"
+        model.selectDebugScenario("connection-revoke")
+        assertTrue(model.state.value.conversationsFor(renter).any { it.id == id && it.messages.isNotEmpty() })
+
+        model.revokeDebugConversation(id, renter)
+
+        val result = model.state.value
+        assertTrue(result.accessRevokedFor(id, renter))
+        assertFalse(result.conversations.any { it.id == id })
+        assertFalse(result.viewings.any { it.conversationId == id })
+        assertFalse(result.requests.any { it.conversationId == id })
+        assertFalse(model.send(id, renter, "Bản nháp cũ"))
+        assertNull(model.readNotice("viewing-confirmed", renter)?.target)
+        assertTrue(result.conversationsFor(renter).any { it.id == "hoa" })
+    }
+
+    @Test
     fun conflictingRescheduleKeepsOriginalReservation() {
         val model = ConnectionViewModel()
         assertEquals(ViewingDecision.Applied, model.updateViewing("LX-2048", ConnectionMode.Host, ViewingAction.Confirm))
@@ -64,9 +98,22 @@ class ConnectionLifecycleTest {
         assertFalse(model.send("access-revoked", ConnectionMode.Renter, "Tin nhắn mới"))
         assertNull(model.state.value.conversation("access-revoked", ConnectionMode.Renter))
 
-        model.decideRequest("RQ-2047", ConnectionMode.Host, RequestStatus.Approved)
-        model.decideRequest("RQ-2047", ConnectionMode.Renter, RequestStatus.Withdrawn)
+        assertFalse(model.decideRequest("RQ-2047", ConnectionMode.Host, RequestStatus.Expired, RequestStatus.Approved))
+        assertFalse(model.decideRequest("RQ-2047", ConnectionMode.Renter, RequestStatus.Expired, RequestStatus.Withdrawn))
         assertEquals(RequestStatus.Expired, model.state.value.requests.first { it.id == "RQ-2047" }.status)
+    }
+
+    @Test
+    fun aStaleRequestConfirmationCannotOverrideTheCurrentDecision() {
+        val model = ConnectionViewModel()
+        val host = ConnectionMode.Host
+        val renter = ConnectionMode.Renter
+        val id = checkNotNull(model.createRequest("minh", renter, model.state.value.today.plusDays(1), 1, LeaseTerm.Flexible, ""))
+
+        assertTrue(model.decideRequest(id, host, RequestStatus.Submitted, RequestStatus.Approved))
+        assertFalse(model.decideRequest(id, renter, RequestStatus.Submitted, RequestStatus.Withdrawn))
+        assertEquals(RequestStatus.Approved, model.state.value.requests.first { it.id == id }.status)
+        assertTrue(model.decideRequest(id, renter, RequestStatus.Approved, RequestStatus.Withdrawn))
     }
 
     @Test

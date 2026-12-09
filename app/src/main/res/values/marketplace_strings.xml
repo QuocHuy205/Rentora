@@ -50,6 +50,15 @@
     <string name="market_district_dong_da">Đống Đa</string>
     <string name="market_district_thanh_xuan">Thanh Xuân</string>
     <string name="market_rent">Giá thuê hàng tháng</string>
+    <string name="market_applied_price_range">%1$s – %2$s đ</string>
+    <string name="market_applied_min_price">Từ %1$s đ</string>
+    <string name="market_applied_max_price">Đến %1$s đ</string>
+    <string name="market_applied_min_area">Từ %1$d m²</string>
+    <string name="market_applied_move_in_date">Vào ở ngày %1$s</string>
+    <string name="market_move_in_date">Ngày dự kiến vào ở</string>
+    <string name="market_choose_move_in_date">Chọn ngày dự kiến</string>
+    <string name="market_confirm_move_in_date">Chọn ngày</string>
+    <string name="market_clear_move_in_date">Bỏ ngày</string>
     <string name="market_minimum">Tối thiểu (đ)</string>
     <string name="market_maximum">Tối đa (đ)</string>
     <string name="market_preset_low">Dưới 3 triệu</string>
@@ -73,8 +82,12 @@
     <string name="market_apply">Xem %1$d phòng phù hợp</string>
     <string name="market_details">Chi tiết phòng</string>
     <string name="market_approx_address">%1$s (vị trí xấp xỉ)</string>
+    <string name="market_gallery_title">Thư viện ảnh</string>
     <string name="market_gallery">Thư viện ảnh (%1$d)</string>
+    <string name="market_all_photos">Tất cả (%1$d)</string>
     <string name="market_photo_count">%1$d / %2$d ảnh</string>
+    <string name="market_photo_index">%1$d / %2$d</string>
+    <string name="market_gallery_photo_description">Ảnh %1$d trên %2$d. %3$s</string>
     <string name="market_photo_description">Ảnh phòng %1$s</string>
     <string name="market_photo_living_space">Không gian chính</string>
     <string name="market_photo_kitchen_balcony">Bếp &amp; Ban công</string>
@@ -104,6 +117,8 @@
     <string name="market_calculate">Cập nhật ước tính</string>
     <string name="market_electricity_units">Điện dự kiến (kWh)</string>
     <string name="market_occupant_count">Số người ở</string>
+    <string name="market_listing_loading">Đang tải tin đăng</string>
+    <string name="market_listing_load_error">Chưa tải được tin đăng</string>
     <string name="market_listing_unavailable">Tin không còn khả dụng</string>
     <string name="market_listing_unavailable_help">Chủ trọ đã tạm ẩn hoặc tin đã hết hạn.</string>
     <string name="market_favorites_loading">Đang tải phòng đã lưu</string>

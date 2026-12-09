@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.text.Normalizer
+import java.time.LocalDate
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,6 +21,8 @@ import vn.rentora.app.feature.marketplace.domain.ListingFilters
 import vn.rentora.app.feature.marketplace.domain.ListingSort
 import vn.rentora.app.feature.marketplace.domain.MarketplaceRepository
 import vn.rentora.app.feature.marketplace.domain.RoomType
+
+private const val MoveInDatePrefix = "move-in:"
 
 data class MarketplaceUiState(
     val feed: ListingFeed = ListingFeed.Loading,
@@ -47,7 +50,15 @@ class MarketplaceViewModel @Inject constructor(
 
     val uiState: StateFlow<MarketplaceUiState> = combine(repository.feed, query, filterValues) { feed, query, values ->
         MarketplaceUiState(feed, query, restoreFilters(values))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MarketplaceUiState(repository.feed.value))
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        MarketplaceUiState(repository.feed.value, query.value, restoreFilters(filterValues.value)),
+    )
+
+    init {
+        if (repository.feed.value == ListingFeed.Loading) refresh()
+    }
 
     fun search(query: String) {
         savedState["query"] = query.trim()
@@ -61,7 +72,10 @@ class MarketplaceViewModel @Inject constructor(
             filters.maxRent?.toString().orEmpty(),
             filters.minArea?.toString().orEmpty(),
             filters.sort.name,
-        ).apply { addAll(filters.amenities.map(Amenity::name)) }
+        ).apply {
+            addAll(filters.amenities.map(Amenity::name))
+            filters.moveInOn?.let { add(MoveInDatePrefix + it) }
+        }
     }
 
     fun refresh() {
@@ -83,6 +97,7 @@ internal fun filterListings(listings: List<Listing>, query: String, filters: Lis
             (filters.minRent == null || listing.rent >= filters.minRent) &&
             (filters.maxRent == null || listing.rent <= filters.maxRent) &&
             (filters.minArea == null || listing.areaSquareMeters >= filters.minArea) &&
+            (filters.moveInOn == null || listing.availableFrom == null || listing.availableFrom <= filters.moveInOn) &&
             listing.amenities.containsAll(filters.amenities)
     }
     return when (filters.sort) {
@@ -108,4 +123,7 @@ private fun restoreFilters(values: List<String>) = ListingFilters(
     minArea = values.getOrNull(4)?.toIntOrNull(),
     sort = values.enumAt<ListingSort>(5) ?: ListingSort.Newest,
     amenities = Amenity.entries.filter { it.name in values.drop(6) }.toSet(),
+    moveInOn = values.firstOrNull { it.startsWith(MoveInDatePrefix) }?.removePrefix(MoveInDatePrefix)?.let { date ->
+        runCatching { LocalDate.parse(date) }.getOrNull()
+    },
 )

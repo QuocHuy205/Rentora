@@ -152,6 +152,8 @@
     <string name="ops_lease_ticket_description">Mô tả tình trạng</string>
     <string name="ops_lease_ticket_attach">Thêm ảnh hiện trạng</string>
     <string name="ops_lease_ticket_attached">Ảnh hiện trạng đã chọn</string>
+    <string name="ops_lease_ticket_attachment_error">Không đọc được ảnh hiện trạng</string>
+    <string name="ops_lease_ticket_attachment_retry">Hãy chọn ảnh khác hoặc bỏ ảnh.</string>
     <string name="ops_lease_ticket_remove_attachment">Gỡ ảnh</string>
     <string name="ops_lease_ticket_send">Gửi yêu cầu</string>
 </resources>

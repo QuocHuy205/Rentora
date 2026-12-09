@@ -41,9 +41,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import vn.rentora.app.R
+import vn.rentora.core.designsystem.RentoraFeedback
 import vn.rentora.core.designsystem.RentoraIcon
+import vn.rentora.core.designsystem.RentoraLoading
 import vn.rentora.core.designsystem.RentoraShapes
 import vn.rentora.core.designsystem.RentoraSymbol
+import vn.rentora.core.designsystem.RentoraTone
 
 @Composable
 internal fun ConnectionInboxPage(
@@ -51,11 +54,10 @@ internal fun ConnectionInboxPage(
     mode: ConnectionMode,
     data: ConnectionData,
     onNavigate: (ConnectionRoute) -> Unit,
+    onRetry: () -> Unit,
 ) {
-    val conversations = data.conversations.filter {
-        mode in it.roles && it.access != ConversationAccess.Revoked && (it.preview.isNotBlank() || it.messages.isNotEmpty())
-    }
-    val unread = conversations.sumOf { it.unread }
+    val conversations = data.conversationsFor(mode)
+    val unread = conversations.sumOf { it.unreadFor(mode) }
     val schemes = MaterialTheme.colorScheme
     ConnectionTopBar(stringResource(R.string.connection_inbox)) {
         IconButton(onClick = { onNavigate(ConnectionRoute.Notifications) }) {
@@ -88,11 +90,30 @@ internal fun ConnectionInboxPage(
         }
     }
     HorizontalDivider(color = schemes.outline)
+    when (data.inboxLoadState) {
+        InboxLoadState.Loading -> {
+            RentoraLoading(Modifier.fillMaxSize(), stringResource(R.string.connection_inbox_loading))
+            return
+        }
+        InboxLoadState.Failed -> {
+            Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                RentoraFeedback(
+                    title = stringResource(R.string.connection_inbox_failed),
+                    message = stringResource(R.string.connection_inbox_failed_hint),
+                    tone = RentoraTone.Error,
+                    actionLabel = stringResource(R.string.connection_retry),
+                    onAction = onRetry,
+                )
+            }
+            return
+        }
+        InboxLoadState.Ready -> Unit
+    }
     when (tab) {
         ConnectionTab.Chats -> {
             var unreadOnly by rememberSaveable { mutableStateOf(false) }
             ConnectionUnreadFilter(unreadOnly, unread) { unreadOnly = it }
-            val visible = if (unreadOnly) conversations.filter { it.unread > 0 } else conversations
+            val visible = if (unreadOnly) conversations.filter { it.unreadFor(mode) > 0 } else conversations
             if (visible.isEmpty()) {
                 ConnectionEmpty(if (unreadOnly) R.string.connection_empty_unread_chats else R.string.connection_empty_chats)
             } else {
@@ -176,6 +197,7 @@ private fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun ConversationRow(conversation: Conversation, mode: ConnectionMode, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val unread = conversation.unreadFor(mode)
     Surface(onClick = onClick, modifier = Modifier.fillMaxWidth(), color = colors.surface) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -207,7 +229,7 @@ private fun ConversationRow(conversation: Conversation, mode: ConnectionMode, on
                     Text(
                         conversation.timeLabel,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (conversation.unread > 0) colors.primary else colors.onSurfaceVariant,
+                        color = if (unread > 0) colors.primary else colors.onSurfaceVariant,
                     )
                 }
                 Text(conversation.subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
@@ -215,14 +237,14 @@ private fun ConversationRow(conversation: Conversation, mode: ConnectionMode, on
                     Text(
                         conversation.preview,
                         modifier = Modifier.weight(1f),
-                        color = if (conversation.unread > 0) colors.onSurface else colors.onSurfaceVariant,
+                        color = if (unread > 0) colors.onSurface else colors.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
-                        maxLines = if (conversation.unread > 0) 1 else 2,
+                        maxLines = if (unread > 0) 1 else 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (conversation.unread > 0) {
+                    if (unread > 0) {
                         Surface(shape = CircleShape, color = colors.primary, contentColor = colors.onPrimary) {
-                            Text(conversation.unread.toString(), Modifier.padding(horizontal = 6.dp, vertical = 1.dp), style = MaterialTheme.typography.bodySmall)
+                            Text(unread.toString(), Modifier.padding(horizontal = 6.dp, vertical = 1.dp), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }

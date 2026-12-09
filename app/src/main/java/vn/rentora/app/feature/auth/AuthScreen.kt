@@ -60,9 +60,10 @@ import vn.rentora.core.designsystem.RentoraSizes
 import vn.rentora.core.designsystem.RentoraSpacing
 
 @Composable
-fun AuthScreen(
+internal fun AuthScreen(
     initialPage: AuthPage,
     mockEnabled: Boolean,
+    verification: MockEmailVerification,
     onClose: () -> Unit,
     onSignedIn: () -> Unit,
     modifier: Modifier = Modifier,
@@ -70,7 +71,7 @@ fun AuthScreen(
     val model: AuthViewModel = viewModel(
         key = "auth_${initialPage.name}_$mockEnabled",
         factory = viewModelFactory {
-            initializer { AuthViewModel(initialPage, mockEnabled, createSavedStateHandle()) }
+            initializer { AuthViewModel(initialPage, mockEnabled, createSavedStateHandle(), verification) }
         },
     )
     val state by model.state.collectAsStateWithLifecycle()

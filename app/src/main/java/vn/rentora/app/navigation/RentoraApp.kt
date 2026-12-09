@@ -87,7 +87,7 @@ import vn.rentora.core.designsystem.RentoraSymbol
 import vn.rentora.core.designsystem.RentoraTheme
 
 @Composable
-internal fun RentoraApp(onDarkTheme: (Boolean) -> Unit) {
+internal fun RentoraApp(uiScenario: String? = null, onDarkTheme: (Boolean) -> Unit) {
     val appModel: RentoraAppViewModel = viewModel()
     val app by appModel.uiState.collectAsStateWithLifecycle()
     val dark = when (app.theme) {
@@ -98,7 +98,7 @@ internal fun RentoraApp(onDarkTheme: (Boolean) -> Unit) {
     SideEffect { onDarkTheme(dark) }
     RentoraTheme(darkTheme = dark) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            RentoraNavHost(app, appModel)
+            RentoraNavHost(app, appModel, uiScenario)
         }
     }
 }
@@ -106,14 +106,16 @@ internal fun RentoraApp(onDarkTheme: (Boolean) -> Unit) {
 private enum class ProtectedAction { Favorites, Favorite, Notifications, Report, Reports, Chat, Viewing, Request }
 
 @Composable
-private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
+private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiScenario: String?) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val market: MarketplaceViewModel = viewModel()
     val marketFeed by market.uiState.collectAsStateWithLifecycle()
-    val operations: OperationsViewModel = viewModel()
+    val operations: OperationsViewModel = viewModel { OperationsViewModel(uiScenario) }
     val management: ManagementViewModel = viewModel {
-        ManagementViewModel(managementRepository(enableConnections = true, enableOperations = true, leaseState = operations.uiState))
+        ManagementViewModel(
+            managementRepository(enableConnections = true, enableOperations = true, leaseState = operations.uiState, scenario = uiScenario),
+        )
     }
     val currentUnpublishedListingIds = if (BuildConfig.DEBUG) {
         val currentManagement by management.state.collectAsStateWithLifecycle()
@@ -123,6 +125,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
     val marketState by rememberUpdatedState(marketFeed.withoutPublicListings(currentUnpublishedListingIds))
     val account: AccountViewModel = viewModel()
     val connections: ConnectionViewModel = viewModel()
+    LaunchedEffect(uiScenario) { connections.selectDebugScenario(uiScenario) }
     val mode = if (app.hostMode) ConnectionMode.Host else ConnectionMode.Renter
     var pendingAction by rememberSaveable { mutableStateOf<ProtectedAction?>(null) }
     var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -321,11 +324,20 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
                                 onChat = { requireAccount(ProtectedAction.Chat, id) },
                                 onViewing = { requireAccount(ProtectedAction.Viewing, id) },
                                 onRentalRequest = { requireAccount(ProtectedAction.Request, id) },
+                                feed = marketState.feed,
+                                onRetry = market::refresh,
                             )
                         }
                         composable(GalleryPattern, arguments = listOf(navArgument("id") { type = NavType.StringType })) { backStack ->
                             val id = backStack.argument("id")
-                            ListingGalleryScreen(marketState.allListings.firstOrNull { it.id == id }, app.signedIn && id in marketState.savedIds, { nav.popBackStack() }, { requireAccount(ProtectedAction.Favorite, id) })
+                            ListingGalleryScreen(
+                                marketState.allListings.firstOrNull { it.id == id },
+                                app.signedIn && id in marketState.savedIds,
+                                onBack = { nav.popBackStack() },
+                                onFavorite = { requireAccount(ProtectedAction.Favorite, id) },
+                                feed = marketState.feed,
+                                onRetry = market::refresh,
+                            )
                         }
                         composable(FavoritesRoute) {
                             if (app.signedIn) {
@@ -346,7 +358,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
                         composable(AuthPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
                             val page = AuthPage.entries.firstOrNull { it.name == backStack.argument("page") } ?: AuthPage.SignIn
                             BackHandler(onBack = ::cancelAuth)
-                            AuthScreen(page, BuildConfig.DEBUG, ::cancelAuth, onSignedIn = {
+                            AuthScreen(page, BuildConfig.DEBUG, appModel.mockEmailVerification, ::cancelAuth, onSignedIn = {
                                 appModel.completeMockSignIn()
                                 authCompleted = true
                             })

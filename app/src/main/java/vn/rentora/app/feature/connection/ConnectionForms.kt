@@ -163,7 +163,7 @@ internal fun ViewingDetailPage(
     mode: ConnectionMode,
     now: LocalDateTime,
     onBack: () -> Unit,
-    onOpenListing: (String) -> Unit,
+    onOpenListing: (() -> Unit)?,
     onReschedule: () -> Unit,
     onAction: (ViewingAction, LocalDateTime) -> ViewingDecision,
 ) {
@@ -245,7 +245,16 @@ internal fun ViewingDetailPage(
                 )
             }
         }
-        ConnectionListingCard(listing, detail = true, onClick = { onOpenListing(listing.id) })
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ConnectionListingCard(listing, detail = true, onClick = onOpenListing)
+            if (onOpenListing == null) {
+                Text(
+                    stringResource(R.string.market_listing_unavailable),
+                    color = colors.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             HorizontalDivider(color = colors.outline)
             ConnectionKeyValue(R.string.connection_proposed_by, conversation.nameOf(appointment.proposedBy))
@@ -361,14 +370,15 @@ internal fun RentalRequestDetailPage(
     conversation: Conversation,
     mode: ConnectionMode,
     onBack: () -> Unit,
-    onDecision: (RequestStatus) -> Unit,
+    onDecision: (RequestStatus, RequestStatus) -> Boolean,
     onCreateLease: (() -> Boolean)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val listing = conversation.listing
     val host = mode == ConnectionMode.Host
     val canDecide = request.status == RequestStatus.Submitted || (!host && request.status == RequestStatus.Approved)
-    var prompt by rememberSaveable { mutableStateOf(false) }
+    var pendingStatus by rememberSaveable(request.id) { mutableStateOf<RequestStatus?>(null) }
+    var decisionRejected by rememberSaveable(request.id) { mutableStateOf(false) }
     var confirmHandoff by rememberSaveable(request.id) { mutableStateOf(false) }
     var handoffFailed by rememberSaveable(request.id) { mutableStateOf(false) }
     ConnectionFormLayout(
@@ -385,14 +395,14 @@ internal fun RentalRequestDetailPage(
             canDecide -> ({
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (host) {
-                        ConnectionOutlinedButton(R.string.connection_decline, { prompt = true }, destructive = true)
+                        ConnectionOutlinedButton(R.string.connection_decline, { pendingStatus = request.status }, destructive = true)
                         RentoraButton(
                             text = stringResource(R.string.connection_approve),
-                            onClick = { onDecision(RequestStatus.Approved) },
+                            onClick = { decisionRejected = !onDecision(request.status, RequestStatus.Approved) },
                             modifier = Modifier.weight(1f),
                         )
                     } else {
-                        ConnectionOutlinedButton(R.string.connection_withdraw, { prompt = true }, Modifier.fillMaxWidth(), destructive = true)
+                        ConnectionOutlinedButton(R.string.connection_withdraw, { pendingStatus = request.status }, Modifier.fillMaxWidth(), destructive = true)
                     }
                 }
             })
@@ -401,6 +411,14 @@ internal fun RentalRequestDetailPage(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ConnectionBadge(request.status.label)
+            if (decisionRejected) {
+                Text(
+                    stringResource(R.string.connection_request_decision_changed),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = colors.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             Text(request.applicant, style = MaterialTheme.typography.titleLarge)
             Text(
                 stringResource(R.string.connection_request_context, request.room ?: listing.room, listing.property),
@@ -444,14 +462,14 @@ internal fun RentalRequestDetailPage(
             handoffFailed = !onCreateLease()
         }
     }
-    if (prompt) {
+    pendingStatus?.let { expected ->
         ConnectionConfirmDialog(
             if (host) R.string.connection_decline else R.string.connection_withdraw,
             if (host) R.string.connection_decline_confirm else R.string.connection_withdraw_confirm,
-            onDismiss = { prompt = false },
+            onDismiss = { pendingStatus = null },
         ) {
-            prompt = false
-            onDecision(if (host) RequestStatus.Declined else RequestStatus.Withdrawn)
+            pendingStatus = null
+            decisionRejected = !onDecision(expected, if (host) RequestStatus.Declined else RequestStatus.Withdrawn)
         }
     }
 }

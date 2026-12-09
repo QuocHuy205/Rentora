@@ -41,9 +41,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -145,7 +147,12 @@ private fun MessageStrip(message: String, action: String? = null, onAction: () -
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(message, Modifier.weight(1f), color = scheme.onPrimaryContainer, style = MaterialTheme.typography.bodySmall)
+        Text(
+            message,
+            Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            color = scheme.onPrimaryContainer,
+            style = MaterialTheme.typography.bodySmall,
+        )
         if (action != null) TextButton(onClick = onAction) { Text(action) }
     }
 }
@@ -483,6 +490,7 @@ private val ManagementMessage.text: Int
         ManagementMessage.Duplicate -> R.string.management_error_duplicate
         ManagementMessage.Invalid -> R.string.management_error_invalid
         ManagementMessage.Occupied -> R.string.management_error_occupied
+        ManagementMessage.VerificationSubmitFailed -> R.string.management_verification_submit_failed
         ManagementMessage.Saved -> R.string.management_saved
         ManagementMessage.Submitted -> R.string.management_submitted
     }

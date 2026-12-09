@@ -31,7 +31,7 @@ internal fun initialConnectionData(): ConnectionData {
         timeLabel = "10:42",
         subtitle = "Studio ban công thoáng · P.301",
         roles = participants,
-        unread = 2,
+        unreadByMode = mapOf(ConnectionMode.Renter to 2),
         avatar = R.drawable.connection_portrait_minh,
         renterAccountId = "demo-account-minh",
         messages = listOf(
@@ -118,10 +118,10 @@ internal fun initialConnectionData(): ConnectionData {
     val reservedAt = LocalDateTime.of(today, LocalTime.of(18, 30))
     val earlier = today.minusDays(1).atTime(14, 30)
     val earlierSent = earlier.minusHours(3)
-    val revoked = minh.copy(id = "access-revoked", preview = "", unread = 0, messages = emptyList(), access = ConversationAccess.Revoked)
     return ConnectionData(
         today = today,
-        conversations = listOf(minh, hoa, tuan, bao, minhKhai, revoked, linh),
+        conversations = listOf(minh, hoa, tuan, bao, minhKhai, linh),
+        revokedConversationRoles = mapOf("access-revoked" to participants),
         viewings = listOf(
             ViewingAppointment(
                 "LX-2048", minh.id, ConnectionMode.Renter, proposedAt,
@@ -215,7 +215,7 @@ internal fun initialConnectionData(): ConnectionData {
             ),
             ConnectionNotice(
                 "connection-access-revoked", NoticeType.Unavailable, "Quyền truy cập hội thoại đã thay đổi",
-                "Bạn không còn quyền mở hội thoại này.", "Hôm qua", ConnectionRoute.Chat(revoked.id), participants,
+                "Bạn không còn quyền mở hội thoại này.", "Hôm qua", ConnectionRoute.Chat("access-revoked"), participants,
                 unread = false, today = false,
             ),
         ),

@@ -56,6 +56,7 @@ internal fun ConnectionChatPage(
     onBack: () -> Unit,
     onOpenListing: (String) -> Unit,
     listingIsPublic: Boolean,
+    onDebugRevoke: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     var draft by rememberSaveable(conversation.id, mode) { mutableStateOf("") }
@@ -72,7 +73,7 @@ internal fun ConnectionChatPage(
         if (messages.size > 3) listState.animateScrollToItem(messages.size + if (featured == null) 0 else 1)
     }
     Column(Modifier.fillMaxSize().imePadding()) {
-        ChatHeader(conversation, mode, onBack, onNavigate, listingIsPublic)
+        ChatHeader(conversation, mode, onBack, onNavigate, listingIsPublic, onDebugRevoke)
         Surface(color = colors.background) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
@@ -161,7 +162,14 @@ internal fun ConnectionChatPage(
 }
 
 @Composable
-private fun ChatHeader(conversation: Conversation, mode: ConnectionMode, onBack: () -> Unit, onNavigate: (ConnectionRoute) -> Unit, listingIsPublic: Boolean) {
+private fun ChatHeader(
+    conversation: Conversation,
+    mode: ConnectionMode,
+    onBack: () -> Unit,
+    onNavigate: (ConnectionRoute) -> Unit,
+    listingIsPublic: Boolean,
+    onDebugRevoke: (() -> Unit)?,
+) {
     var showMore by rememberSaveable { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Row(
@@ -201,6 +209,15 @@ private fun ChatHeader(conversation: Conversation, mode: ConnectionMode, onBack:
                             onClick = {
                                 showMore = false
                                 onNavigate(ConnectionRoute.CreateRentalRequest(conversation.id))
+                            },
+                        )
+                    }
+                    if (onDebugRevoke != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.connection_debug_revoke)) },
+                            onClick = {
+                                showMore = false
+                                onDebugRevoke()
                             },
                         )
                     }

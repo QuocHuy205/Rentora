@@ -13,8 +13,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val uiScenario = if (BuildConfig.DEBUG) intent.getStringExtra("rentora_ui_scenario") else null
         setContent {
-            RentoraApp { darkTheme ->
+            RentoraApp(uiScenario) { darkTheme ->
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !darkTheme
                     isAppearanceLightNavigationBars = !darkTheme

@@ -1,6 +1,5 @@
 package vn.rentora.app.feature.connection
 
-import android.app.DatePickerDialog
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
@@ -29,17 +28,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -54,10 +52,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import vn.rentora.app.BuildConfig
 import vn.rentora.app.R
+import vn.rentora.core.designsystem.RentoraDateDialog
 import vn.rentora.core.designsystem.RentoraShapes
 import vn.rentora.core.designsystem.RentoraSizes
 
@@ -79,6 +77,7 @@ fun ConnectionScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val latestUnpublishedListingIds by rememberUpdatedState(unpublishedListingIds)
     val data = if (enabled) state else ConnectionData(today = state.today)
+    val inboxStateHolder = rememberSaveableStateHolder()
     Box(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
         contentAlignment = Alignment.TopCenter,
@@ -86,7 +85,9 @@ fun ConnectionScreen(
         Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
             key(route) {
                 when (route) {
-                    is ConnectionRoute.Inbox -> ConnectionInboxPage(route.tab, mode, data, onNavigate)
+                    is ConnectionRoute.Inbox -> inboxStateHolder.SaveableStateProvider("${mode.name}:${route.tab.name}") {
+                        ConnectionInboxPage(route.tab, mode, data, onNavigate, onRetry = model::retryInbox)
+                    }
                     is ConnectionRoute.Chat -> {
                         val conversation = data.conversation(route.id, mode)
                         if (conversation == null) {
@@ -95,6 +96,9 @@ fun ConnectionScreen(
                             ConnectionChatPage(
                                 conversation, mode, data, model, onNavigate, onBack, onOpenListing,
                                 listingIsPublic = conversation.listing.id !in unpublishedListingIds,
+                                onDebugRevoke = if (enabled && model.canRevokeDebugConversation(route.id)) {
+                                    { model.revokeDebugConversation(route.id, mode) }
+                                } else null,
                             )
                         }
                     }
@@ -125,7 +129,10 @@ fun ConnectionScreen(
                             ConnectionUnavailable(onBack)
                         } else {
                             ViewingDetailPage(
-                                appointment, conversation, mode, data.referenceTime, onBack, onOpenListing,
+                                appointment, conversation, mode, data.referenceTime, onBack,
+                                onOpenListing = if (conversation.listing.id !in unpublishedListingIds) {
+                                    { onOpenListing(conversation.listing.id) }
+                                } else null,
                                 onReschedule = { onNavigate(ConnectionRoute.ProposeViewing(conversation.id, appointment.id)) },
                                 onAction = { action, slot -> model.updateViewing(appointment.id, mode, action, expectedProposal = slot) },
                             )
@@ -155,7 +162,7 @@ fun ConnectionScreen(
                             val handoff = data.rentalHandoff(request.id, mode)
                             RentalRequestDetailPage(
                                 request, conversation, mode, onBack,
-                                onDecision = { model.decideRequest(request.id, mode, it) },
+                                onDecision = { expected, target -> model.decideRequest(request.id, mode, expected, target) },
                                 onCreateLease = if (handoff != null && onOpenRentalHandoff != null) {
                                     { onOpenRentalHandoff(handoff) }
                                 } else null,
@@ -303,25 +310,7 @@ internal fun ConnectionConfirmDialog(
 
 @Composable
 internal fun ConnectionDateDialog(initial: LocalDate, minDate: LocalDate, onSelect: (LocalDate) -> Unit, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val confirm = stringResource(R.string.connection_confirm_date)
-    val dismiss = stringResource(R.string.connection_dismiss)
-    DisposableEffect(context, initial, minDate, confirm, dismiss) {
-        val dialog = DatePickerDialog(
-            context,
-            { _, year, month, day -> onSelect(LocalDate.of(year, month + 1, day)) },
-            initial.year, initial.monthValue - 1, initial.dayOfMonth,
-        )
-        dialog.datePicker.minDate = minDate.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        dialog.setOnDismissListener { onDismiss() }
-        dialog.show()
-        dialog.getButton(DatePickerDialog.BUTTON_POSITIVE).text = confirm
-        dialog.getButton(DatePickerDialog.BUTTON_NEGATIVE).text = dismiss
-        onDispose {
-            dialog.setOnDismissListener(null)
-            dialog.dismiss()
-        }
-    }
+    RentoraDateDialog(initial, minDate, stringResource(R.string.connection_confirm_date), stringResource(R.string.connection_dismiss), onSelect, onDismiss)
 }
 
 private val DisplayDate = DateTimeFormatter.ofPattern("dd/MM/yyyy")

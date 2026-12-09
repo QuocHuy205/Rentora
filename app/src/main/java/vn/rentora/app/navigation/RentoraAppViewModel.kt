@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import vn.rentora.app.BuildConfig
+import vn.rentora.app.feature.auth.MockEmailVerification
 
 internal enum class ThemePreference { System, Light, Dark }
 
@@ -21,6 +22,7 @@ internal data class AppUiState(
 
 @HiltViewModel
 internal class RentoraAppViewModel @Inject constructor(private val savedState: SavedStateHandle) : ViewModel() {
+    val mockEmailVerification = MockEmailVerification(savedState)
     private val signedIn = savedState.getStateFlow("rentora.mock.signedIn", false)
     private val hostMode = savedState.getStateFlow("rentora.mock.hostMode", false)
     private val theme = savedState.getStateFlow("rentora.theme", ThemePreference.System.name)

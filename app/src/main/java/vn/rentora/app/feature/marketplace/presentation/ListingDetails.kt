@@ -42,6 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.domain.Listing
@@ -65,6 +68,8 @@ internal fun ListingDetailsScreen(
     onChat: (() -> Unit)?,
     onViewing: (() -> Unit)?,
     onRentalRequest: (() -> Unit)?,
+    feed: ListingFeed,
+    onRetry: () -> Unit,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -110,14 +115,8 @@ internal fun ListingDetailsScreen(
         },
     ) { padding ->
         if (listing == null) {
-            Box(Modifier.padding(padding)) {
-                MarketMessage(
-                    icon = RentoraSymbol.Search,
-                    title = stringResource(R.string.market_listing_unavailable),
-                    message = stringResource(R.string.market_listing_unavailable_help),
-                    action = stringResource(R.string.market_back),
-                    onAction = onBack,
-                )
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                ListingLoadState(feed, onRetry, onBack)
             }
         } else {
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
@@ -126,7 +125,7 @@ internal fun ListingDetailsScreen(
                         listing.photos.firstOrNull()?.key,
                         listing.title,
                         Modifier.fillMaxWidth().aspectRatio(1.58f)
-                            .clickable(enabled = listing.photos.isNotEmpty(), onClick = onGallery),
+                            .clickable(enabled = listing.photos.isNotEmpty(), role = Role.Button, onClick = onGallery),
                     )
                     if (listing.photos.isNotEmpty()) {
                         Surface(
@@ -271,7 +270,14 @@ private fun CostLine(label: String, amount: Number?, estimated: Boolean = false)
 }
 
 @Composable
-internal fun ListingGalleryScreen(listing: Listing?, saved: Boolean, onBack: () -> Unit, onFavorite: () -> Unit) {
+internal fun ListingGalleryScreen(
+    listing: Listing?,
+    saved: Boolean,
+    onBack: () -> Unit,
+    onFavorite: () -> Unit,
+    feed: ListingFeed,
+    onRetry: () -> Unit,
+) {
     var category by rememberSaveable(listing?.id) { mutableStateOf<PhotoCategory?>(null) }
     var viewingPhoto by rememberSaveable(listing?.id) { mutableIntStateOf(-1) }
     val photos = listing?.photos.orEmpty()
@@ -279,32 +285,18 @@ internal fun ListingGalleryScreen(listing: Listing?, saved: Boolean, onBack: () 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
-            RentoraTopAppBar(title = stringResource(R.string.market_gallery, photos.size), onBack = onBack) {
+            val title = if (listing == null) stringResource(R.string.market_gallery_title)
+            else stringResource(R.string.market_gallery, photos.size)
+            RentoraTopAppBar(title = title, onBack = onBack) {
                 if (listing != null) FavoriteButton(saved, onFavorite)
             }
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                MarketChip(stringResource(R.string.market_all), category == null) { category = null }
-                PhotoCategory.entries.forEach { choice -> MarketChip(photoCategory(choice), choice == category) { category = choice } }
-            }
-            val displayed = photos.withIndex().filter { category == null || it.value.category == category }
-            if (displayed.isEmpty()) {
-                Text(stringResource(R.string.market_photo_category_empty), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (listing == null) {
+                ListingLoadState(feed, onRetry, onBack)
             } else {
-                LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                    items(displayed, key = { it.index }) { (index, photo) ->
-                        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MarketPhoto(photo.key, listing?.title.orEmpty(), Modifier.fillMaxWidth().aspectRatio(1.36f)
-                                .clip(RoundedCornerShape(16.dp)).clickable { viewingPhoto = index })
-                            Text(photoCategory(photo.category), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
+                GalleryPhotos(listing, category, { category = it }, { viewingPhoto = it })
             }
         }
     }
@@ -326,6 +318,73 @@ internal fun ListingGalleryScreen(listing: Listing?, saved: Boolean, onBack: () 
                 Text(stringResource(R.string.market_photo_count, viewingPhoto + 1, photos.size), Modifier.align(Alignment.CenterHorizontally).padding(24.dp), color = MaterialTheme.colorScheme.inverseOnSurface)
             }
         }
+    }
+}
+
+@Composable
+private fun GalleryPhotos(
+    listing: Listing,
+    category: PhotoCategory?,
+    onCategory: (PhotoCategory?) -> Unit,
+    onOpen: (Int) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MarketChip(stringResource(R.string.market_all_photos, listing.photos.size), category == null) { onCategory(null) }
+        PhotoCategory.entries.forEach { choice -> MarketChip(photoCategory(choice), choice == category) { onCategory(choice) } }
+    }
+    val displayed = listing.photos.withIndex().filter { category == null || it.value.category == category }
+    if (displayed.isEmpty()) {
+        Text(stringResource(R.string.market_photo_category_empty), Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else {
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            items(displayed, key = { it.index }) { (index, photo) ->
+                val label = photoCategory(photo.category)
+                val description = stringResource(R.string.market_gallery_photo_description, index + 1, listing.photos.size, label)
+                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(1.36f).clip(RoundedCornerShape(16.dp))
+                        .semantics { contentDescription = description }
+                        .clickable(role = Role.Button) { onOpen(index) }) {
+                        MarketPhoto(photo.key, null, Modifier.matchParentSize())
+                        Surface(
+                            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp).clearAndSetSemantics {},
+                            color = MaterialTheme.colorScheme.inverseSurface,
+                            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(stringResource(R.string.market_photo_index, index + 1, listing.photos.size),
+                                Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ListingLoadState(feed: ListingFeed, onRetry: () -> Unit, onBack: () -> Unit) {
+    val status = (feed as? ListingFeed.Available)?.status
+    when {
+        feed == ListingFeed.Loading || status == ListingFeed.Status.Refreshing ->
+            RentoraLoading(Modifier.fillMaxSize(), stringResource(R.string.market_listing_loading))
+        feed == ListingFeed.Unavailable || status == ListingFeed.Status.Offline || status == ListingFeed.Status.RefreshFailed -> MarketMessage(
+            icon = RentoraSymbol.Search,
+            title = stringResource(R.string.market_listing_load_error),
+            message = stringResource(R.string.market_load_error_help),
+            action = stringResource(R.string.market_retry),
+            onAction = onRetry,
+        )
+        else -> MarketMessage(
+            icon = RentoraSymbol.Search,
+            title = stringResource(R.string.market_listing_unavailable),
+            message = stringResource(R.string.market_listing_unavailable_help),
+            action = stringResource(R.string.market_back),
+            onAction = onBack,
+        )
     }
 }
 

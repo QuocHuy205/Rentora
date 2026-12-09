@@ -46,13 +46,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -65,7 +68,9 @@ import java.text.NumberFormat
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.launch
 import vn.rentora.app.R
+import vn.rentora.app.feature.account.readLocalPhoto
 import vn.rentora.app.feature.account.rememberAccountAvatar
 import vn.rentora.core.designsystem.RentoraButton
 import vn.rentora.core.designsystem.RentoraButtonKind
@@ -943,8 +948,20 @@ private fun MaintenanceDetails(
     onBack: () -> Unit,
 ) {
     val ticket = state.ticket
-    var reply by remember(ticket?.id) { mutableStateOf("") }
+    var reply by rememberSaveable(ticket?.id) { mutableStateOf("") }
+    var replyingToVersion by remember(ticket?.id) { mutableStateOf<Int?>(null) }
     var decision by remember(ticket?.id) { mutableStateOf<OperationsAction.UpdateTicket?>(null) }
+    LaunchedEffect(ticket?.version, state.feedback, replyingToVersion) {
+        val submittedVersion = replyingToVersion ?: return@LaunchedEffect
+        if (ticket != null && ticket.version > submittedVersion) {
+            val addedReply = ticket.timeline.lastOrNull() as? TicketEvent.Reply
+            val expectedActor = if (host) TicketActor.Host else TicketActor.Renter
+            if (addedReply?.actor == expectedActor && addedReply.text == reply.trim()) reply = ""
+            replyingToVersion = null
+        } else if (state.feedback != null && state.feedback != OperationFeedback.Saved) {
+            replyingToVersion = null
+        }
+    }
     LeaseFrame(R.string.ops_lease_ticket_details, onBack) {
         if (ticket == null) {
             LeaseUnavailable()
@@ -984,9 +1001,9 @@ private fun MaintenanceDetails(
         }
         if (state.canReplyToTicket(ticket, host)) {
             LeaseInput(R.string.ops_lease_ticket_reply, reply, multiline = true) { reply = it.take(500) }
-            LeaseAction(R.string.ops_lease_ticket_reply_send, enabled = reply.isNotBlank(), kind = RentoraButtonKind.Outlined) {
+            LeaseAction(R.string.ops_lease_ticket_reply_send, enabled = reply.isNotBlank() && replyingToVersion == null, kind = RentoraButtonKind.Outlined) {
+                replyingToVersion = ticket.version
                 onAction(OperationsAction.ReplyToTicket(ticket.id, ticket.version, reply))
-                reply = ""
             }
         }
         for (next in state.ticketTransitions(ticket, host)) {
@@ -1034,15 +1051,40 @@ private fun NewMaintenance(
     val available = state.leases.filter { it.status != LeaseStatus.Ended }
     var leaseId by rememberSaveable { mutableStateOf(state.lease?.id ?: available.firstOrNull()?.id) }
     val lease = available.firstOrNull { it.id == leaseId } ?: available.firstOrNull()
-    var title by remember { mutableStateOf("") }
-    var details by remember { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf("") }
+    var details by rememberSaveable { mutableStateOf("") }
     var attachment by remember { mutableStateOf<String?>(null) }
+    var preview by remember { mutableStateOf<ImageBitmap?>(null) }
+    var checkingPhoto by remember { mutableStateOf(false) }
+    var invalidPhoto by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
+    val originalSelectedTicket = remember { state.selectedTicketId }
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
-        if (uri?.scheme == "content") attachment = uri.toString()
+        if (uri != null) {
+            checkingPhoto = true
+            invalidPhoto = false
+            scope.launch {
+                val photo = readLocalPhoto(resolver, uri)
+                if (photo == null) {
+                    invalidPhoto = true
+                } else {
+                    preview = photo
+                    attachment = uri.toString()
+                }
+                checkingPhoto = false
+            }
+        }
     }
-    val canSubmit = lease != null && title.isNotBlank() && details.isNotBlank()
-    LeaseReturnAfterSave(submitted, state.feedback, onBack)
+    val canSubmit = lease != null && title.isNotBlank() && details.isNotBlank() && !checkingPhoto && !invalidPhoto && !submitted
+    LaunchedEffect(submitted, state.selectedTicketId, state.feedback) {
+        if (submitted && state.feedback == OperationFeedback.Saved && state.selectedTicketId != originalSelectedTicket) {
+            onBack()
+        } else if (submitted && state.feedback != null && state.feedback != OperationFeedback.Saved) {
+            submitted = false
+        }
+    }
     LeaseFrame(
         title = R.string.ops_lease_ticket_create,
         onBack = onBack,
@@ -1066,18 +1108,30 @@ private fun NewMaintenance(
         LeaseChips(available, lease, label = { leaseLabels.getValue(it) }, onSelect = { leaseId = it.id })
         LeaseInput(R.string.ops_lease_ticket_title, title) { title = it.take(120) }
         LeaseInput(R.string.ops_lease_ticket_description, details, multiline = true) { details = it.take(1000) }
-        LeaseAction(R.string.ops_lease_ticket_attach, kind = RentoraButtonKind.Outlined) {
+        LeaseAction(R.string.ops_lease_ticket_attach, enabled = !checkingPhoto, kind = RentoraButtonKind.Outlined) {
             picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
         }
-        val preview = rememberAccountAvatar(attachment)
-        if (attachment != null && preview != null) {
+        if (invalidPhoto) {
+            RentoraFeedback(
+                title = stringResource(R.string.ops_lease_ticket_attachment_error),
+                message = stringResource(R.string.ops_lease_ticket_attachment_retry),
+                tone = RentoraTone.Error,
+            )
+        }
+        preview?.let { photo ->
             Image(
-                bitmap = preview,
+                bitmap = photo,
                 contentDescription = stringResource(R.string.ops_lease_ticket_attached),
                 modifier = Modifier.fillMaxWidth().height(144.dp).clip(RentoraShapes.image),
                 contentScale = ContentScale.Crop,
             )
-            LeaseAction(R.string.ops_lease_ticket_remove_attachment, kind = RentoraButtonKind.Text) { attachment = null }
+        }
+        if (attachment != null || invalidPhoto) {
+            LeaseAction(R.string.ops_lease_ticket_remove_attachment, enabled = !checkingPhoto, kind = RentoraButtonKind.Text) {
+                attachment = null
+                preview = null
+                invalidPhoto = false
+            }
         }
     }
 }

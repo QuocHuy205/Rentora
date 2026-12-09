@@ -31,6 +31,18 @@ internal enum class AuthWork { SigningIn, SendingEmail, CheckingLink, ChangingPa
 
 internal enum class AuthFieldError { EmailRequired, InvalidEmail, PasswordRequired, WeakPassword }
 
+internal class MockEmailVerification(private val savedState: SavedStateHandle) {
+    private var pending: List<String>
+        get() = savedState.get<ArrayList<String>>("rentora.mock.unverified_email").orEmpty()
+        set(value) { savedState["rentora.mock.unverified_email"] = ArrayList(value) }
+
+    fun start(email: String) { pending = (pending + email.lowercase()).distinct() }
+
+    fun requiresVerification(email: String): Boolean = email.lowercase() in pending
+
+    fun complete(email: String) { pending = pending - email.lowercase() }
+}
+
 internal data class AuthUiState(
     val page: AuthPage,
     val email: String,
@@ -49,6 +61,7 @@ internal class AuthViewModel(
     initialPage: AuthPage,
     mockEnabled: Boolean,
     private val savedState: SavedStateHandle,
+    private val verification: MockEmailVerification,
 ) : ViewModel() {
     val canSimulate = BuildConfig.DEBUG && mockEnabled
     private val restoredEmail = savedState.get<String>("auth_email").orEmpty()
@@ -123,7 +136,7 @@ internal class AuthViewModel(
         editEmail(email)
         when (current.page) {
             AuthPage.SignIn -> {
-                if (verificationPending(email)) {
+                if (verification.requiresVerification(email)) {
                     setEmailPurpose(AuthEmailPurpose.Verification)
                     showPage(AuthPage.CheckEmail, emailNotice = AuthEmailNotice.VerificationRequired)
                 } else signIn()
@@ -156,7 +169,7 @@ internal class AuthViewModel(
         simulate(AuthWork.CheckingLink) {
             when (current.emailPurpose) {
                 AuthEmailPurpose.Verification -> {
-                    if (verificationPending(current.email)) savedState.remove<String>("auth_verification_pending")
+                    verification.complete(current.email)
                     showPage(AuthPage.EmailVerified)
                 }
                 AuthEmailPurpose.Recovery -> showPage(AuthPage.NewPassword)
@@ -191,7 +204,7 @@ internal class AuthViewModel(
         simulate(AuthWork.SendingEmail) {
             setEmailPurpose(purpose)
             if (purpose == AuthEmailPurpose.Verification) {
-                savedState["auth_verification_pending"] = state.value.email
+                verification.start(state.value.email)
             }
             showPage(AuthPage.CheckEmail)
         }
@@ -201,9 +214,6 @@ internal class AuthViewModel(
         savedState["auth_email_purpose"] = purpose.name
         mutableState.update { it.copy(emailPurpose = purpose) }
     }
-
-    private fun verificationPending(email: String): Boolean =
-        email.equals(savedState.get<String>("auth_verification_pending"), ignoreCase = true)
 
     private fun signIn() = simulate(AuthWork.SigningIn) { showPage(state.value.page, signedIn = true) }
 

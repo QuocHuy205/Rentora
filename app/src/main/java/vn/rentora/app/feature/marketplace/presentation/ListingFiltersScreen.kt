@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -33,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.domain.Amenity
 import vn.rentora.app.feature.marketplace.domain.District
@@ -40,6 +42,7 @@ import vn.rentora.app.feature.marketplace.domain.Listing
 import vn.rentora.app.feature.marketplace.domain.ListingFilters
 import vn.rentora.app.feature.marketplace.domain.ListingSort
 import vn.rentora.app.feature.marketplace.domain.RoomType
+import vn.rentora.core.designsystem.RentoraDateDialog
 import vn.rentora.core.designsystem.RentoraTopAppBar
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -58,6 +61,9 @@ internal fun ListingFiltersScreen(
     var maximum by rememberSaveable { mutableStateOf(initial.maxRent?.toString().orEmpty()) }
     var minimumArea by rememberSaveable { mutableStateOf(initial.minArea?.toString().orEmpty()) }
     var sort by rememberSaveable { mutableStateOf(initial.sort) }
+    var moveInDay by rememberSaveable { mutableStateOf(initial.moveInOn?.toEpochDay()) }
+    var choosingDate by rememberSaveable { mutableStateOf(false) }
+    val moveInDate = moveInDay?.let { LocalDate.ofEpochDay(it) }
     var amenities by rememberSaveable { mutableStateOf<List<String>>(ArrayList(initial.amenities.map(Amenity::name))) }
     val filters = ListingFilters(
         district = district,
@@ -67,6 +73,7 @@ internal fun ListingFiltersScreen(
         minArea = minimumArea.toIntOrNull(),
         amenities = Amenity.entries.filter { it.name in amenities }.toSet(),
         sort = sort,
+        moveInOn = moveInDate,
     )
     val minRent = filters.minRent
     val maxRent = filters.maxRent
@@ -85,6 +92,7 @@ internal fun ListingFiltersScreen(
                     minimumArea = ""
                     amenities = arrayListOf()
                     sort = ListingSort.Newest
+                    moveInDay = null
                 }) { Text(stringResource(R.string.market_reset)) }
             }
         },
@@ -160,6 +168,21 @@ internal fun ListingFiltersScreen(
                     }
                 }
             }
+            FilterSection(stringResource(R.string.market_move_in_date)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = { choosingDate = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    ) {
+                        Text(moveInDate?.marketDate() ?: stringResource(R.string.market_choose_move_in_date))
+                    }
+                    if (moveInDate != null) {
+                        TextButton(onClick = { moveInDay = null }, modifier = Modifier.heightIn(min = 48.dp)) {
+                            Text(stringResource(R.string.market_clear_move_in_date))
+                        }
+                    }
+                }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.market_sort), style = MaterialTheme.typography.titleLarge)
                 ListingSort.entries.forEach { option ->
@@ -175,6 +198,17 @@ internal fun ListingFiltersScreen(
                 }
             }
         }
+    }
+    if (choosingDate) {
+        val today = LocalDate.now()
+        RentoraDateDialog(
+            initial = moveInDate ?: today,
+            minimum = today,
+            confirmLabel = stringResource(R.string.market_confirm_move_in_date),
+            cancelLabel = stringResource(R.string.market_close),
+            onSelect = { moveInDay = it.toEpochDay(); choosingDate = false },
+            onDismiss = { choosingDate = false },
+        )
     }
 }
 

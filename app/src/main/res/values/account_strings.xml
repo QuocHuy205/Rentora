@@ -42,6 +42,7 @@
 
     <string name="account_profile_title">Chỉnh sửa hồ sơ</string>
     <string name="account_profile_change_photo">Thay ảnh đại diện</string>
+    <string name="account_profile_photo_error">Không đọc được ảnh đại diện. Hãy chọn ảnh khác.</string>
     <string name="account_profile_name">Họ và tên</string>
     <string name="account_profile_phone">Số điện thoại liên hệ</string>
     <string name="account_profile_email">Email tài khoản (đã xác minh)</string>

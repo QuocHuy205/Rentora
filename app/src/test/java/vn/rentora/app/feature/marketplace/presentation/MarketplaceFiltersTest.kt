@@ -1,5 +1,6 @@
 package vn.rentora.app.feature.marketplace.presentation
 
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,6 +34,17 @@ class MarketplaceFiltersTest {
             amenities = setOf(Amenity.Balcony),
         ))
         assertEquals(listOf(studio), filtered)
+    }
+
+    @Test
+    fun moveInDateIncludesImmediateRoomsAndTheAvailabilityDateItself() {
+        val availability = LocalDate.of(2026, 12, 15)
+        val futureStudio = studio.copy(availableFrom = availability)
+        val feed = listOf(futureStudio, room)
+
+        assertEquals(listOf(room), filterListings(feed, "", ListingFilters(moveInOn = availability.minusDays(1))))
+        assertEquals(feed, filterListings(feed, "", ListingFilters(moveInOn = availability)))
+        assertEquals(feed, filterListings(feed, "", ListingFilters()))
     }
 
     private fun listing(id: String, name: String, district: District, rent: Int, area: Int, amenities: Set<Amenity>) = Listing(

@@ -21,27 +21,37 @@ fun managementRepository(
     enableConnections: Boolean = false,
     enableOperations: Boolean = false,
     leaseState: StateFlow<OperationsUiState>? = null,
+    scenario: String? = null,
 ): ManagementRepository = DebugManagementRepository(
     enableConnections,
     enableOperations,
     leaseState ?: MutableStateFlow(OperationsUiState()),
+    scenario,
 )
 
 private class DebugManagementRepository(
     enableConnections: Boolean,
     enableOperations: Boolean,
     private val leaseState: StateFlow<OperationsUiState>,
+    scenario: String?,
 ) : ManagementRepository {
-    private val initial = demoState(enableConnections, enableOperations)
+    private val initial = demoState(enableConnections, enableOperations).forScenario(scenario)
+    private val shouldFailFirstVerification = scenario == "management-verification-submit-error"
     private val data = MutableStateFlow(initial)
     override val state = combine(data, leaseState) { current, operations -> current.withLeaseOccupancy(operations) }
     private val lock = Mutex()
+    private var failNextVerification = shouldFailFirstVerification
 
     override fun snapshot() = data.value.withLeaseOccupancy(leaseState.value)
 
     override suspend fun refresh() = Unit
 
-    override suspend fun clearPrivateState() = lock.withLock { data.value = initial }
+    override suspend fun clearPrivateState() {
+        lock.withLock {
+            data.value = initial
+            failNextVerification = shouldFailFirstVerification
+        }
+    }
 
     override suspend fun apply(action: ManagementUiAction): ManagementResult = lock.withLock {
         val current = data.value
@@ -193,10 +203,16 @@ private class DebugManagementRepository(
     }
 
     private fun submitVerification(current: ManagementUiState, action: ManagementUiAction.SubmitVerification): ManagementResult {
-        if (!current.hostAccess) return denied()
-        if (current.verification.status == ManagementVerificationStatus.Pending || current.verification.status == ManagementVerificationStatus.Verified) return conflict()
+        if (current.verificationHouses().none { it.id == action.houseId }) return denied()
+        val status = current.verificationByHouse[action.houseId]?.status ?: ManagementVerificationStatus.New
+        if (!status.acceptsSubmission()) return conflict()
         if (!action.attachmentUri.startsWith("content://") || action.note.length > 1_000) return invalid()
-        data.value = current.copy(verification = ManagementVerification(ManagementVerificationStatus.Pending, action.note.takeIf(String::isNotBlank)))
+        if (failNextVerification) {
+            failNextVerification = false
+            return ManagementResult(ManagementMessage.VerificationSubmitFailed)
+        }
+        val pending = ManagementVerification(ManagementVerificationStatus.Pending, action.note.takeIf(String::isNotBlank))
+        data.value = current.copy(verificationByHouse = current.verificationByHouse + (action.houseId to pending))
         return ManagementResult(ManagementMessage.Submitted)
     }
 }
@@ -287,3 +303,26 @@ private fun demoOccupiedRoom(house: String, code: String) = ManagementRoom(
     id = "$house-$code", houseId = house, code = code, floor = 2, type = ManagementRoomType.Room,
     area = 24, capacity = 2, rent = 3_800_000, deposit = 3_800_000, status = ManagementRoomStatus.Occupied,
 )
+
+private fun ManagementUiState.forScenario(scenario: String?): ManagementUiState = when (scenario) {
+    "management-empty" -> copy(houses = emptyList(), rooms = emptyList(), listings = emptyList(), tasks = emptyList())
+    "management-revoked" -> copy(
+        hostAccess = false, canCreateHouse = false, marketplaceConnections = false, propertyOperations = false,
+        houses = emptyList(), rooms = emptyList(), listings = emptyList(), tasks = emptyList(),
+    )
+    "management-verification" -> copy(verificationByHouse = mapOf(
+        "kim-hoa" to ManagementVerification(
+            ManagementVerificationStatus.Rejected,
+            decisionReason = "Chứng từ chưa thể hiện rõ nhà được gửi xác minh.",
+        ),
+        "cau-giay" to ManagementVerification(ManagementVerificationStatus.Expired),
+    ))
+    "management-verification-history" -> copy(verificationByHouse = mapOf(
+        "kim-hoa" to ManagementVerification(ManagementVerificationStatus.Verified),
+        "cau-giay" to ManagementVerification(
+            ManagementVerificationStatus.Revoked,
+            decisionReason = "Chứng từ của hồ sơ cần được đối chiếu lại.",
+        ),
+    ))
+    else -> this
+}

@@ -9,6 +9,7 @@ fun managementRepository(
     enableConnections: Boolean = false,
     enableOperations: Boolean = false,
     leaseState: StateFlow<OperationsUiState>? = null,
+    scenario: String? = null,
 ): ManagementRepository = UnavailableManagementRepository()
 
 private class UnavailableManagementRepository : ManagementRepository {

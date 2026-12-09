@@ -1,5 +1,8 @@
 package vn.rentora.app.feature.management
 
+import android.content.ActivityNotFoundException
+import android.content.ContentResolver
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -25,14 +28,25 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import java.io.IOException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.rentora.app.R
 import vn.rentora.core.designsystem.RentoraButtonKind
 
@@ -142,38 +156,131 @@ internal fun ReportDetail(reportId: String, state: ManagementUiState, onBack: ()
 
 @Composable
 internal fun ManagementVerificationEditor(state: ManagementUiState, onBack: () -> Unit, onAction: (ManagementUiAction) -> Unit) {
+    val houses = state.verificationHouses()
+    var houseId by rememberSaveable { mutableStateOf<String?>(null) }
+    val house = houses.find { it.id == houseId } ?: houses.firstOrNull()
+    if (house == null) {
+        ManagementHeader(stringResource(R.string.management_verification), onBack)
+        ManagementEmpty(R.string.management_verification_no_house, R.string.management_verification_no_house_description)
+        return
+    }
+    val verification = state.verificationByHouse[house.id] ?: ManagementVerification()
+    key(house.id, verification.status) {
+        VerificationForm(
+            house, houses, verification, state.busy, state.offline, onBack,
+            onHouseSelected = {
+                houseId = it
+                onAction(ManagementUiAction.DismissMessage)
+            },
+            onSubmit = { note, uri -> onAction(ManagementUiAction.SubmitVerification(house.id, note, uri.toString())) },
+        )
+    }
+}
+
+@Composable
+private fun VerificationForm(
+    house: ManagementHouse,
+    houses: List<ManagementHouse>,
+    verification: ManagementVerification,
+    busy: Boolean,
+    offline: Boolean,
+    onBack: () -> Unit,
+    onHouseSelected: (String) -> Unit,
+    onSubmit: (String, Uri) -> Unit,
+) {
     var note by rememberSaveable { mutableStateOf("") }
-    var attachment by rememberSaveable { mutableStateOf<String?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> attachment = uri?.toString() }
-    val status = state.verification.status
-    val canResubmit = status != ManagementVerificationStatus.Pending && status != ManagementVerificationStatus.Verified
+    var attachment by remember { mutableStateOf<Uri?>(null) }
+    var documentCheck by remember { mutableStateOf<VerificationDocumentCheck?>(null) }
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            attachment = null
+            documentCheck = VerificationDocumentCheck.Checking
+            scope.launch {
+                val readable = withContext(Dispatchers.IO) { resolver.canReadVerificationDocument(uri) }
+                if (readable) attachment = uri
+                documentCheck = if (readable) null else VerificationDocumentCheck.Failed
+            }
+        }
+    }
+    val status = verification.status
+    val canSubmit = status.acceptsSubmission()
+    val checking = documentCheck == VerificationDocumentCheck.Checking
     ManagementForm(
         stringResource(R.string.management_verification),
         onBack,
         footer = {
-            if (canResubmit) {
+            if (canSubmit) {
                 ManagementAction(
                     R.string.management_verification_submit,
-                    { attachment?.let { onAction(ManagementUiAction.SubmitVerification(note.trim(), it)) } },
+                    { attachment?.let { onSubmit(note.trim(), it) } },
                     Modifier.fillMaxWidth(),
-                    enabled = !state.offline && attachment != null,
-                    loading = state.busy,
+                    enabled = !offline && attachment != null && !checking,
+                    loading = busy,
                 )
             }
         },
     ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ManagementSection(stringResource(R.string.management_verification_house))
+            val choices = if (!busy && houses.size > 1) houses.map { it.id to it.name } else emptyList()
+            ManagementPicker(house.name, choices, onHouseSelected)
+        }
         ManagementBadge(status.label, status.tone)
         Text(stringResource(R.string.management_verification_explanation), style = MaterialTheme.typography.bodyMedium)
-        state.verification.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        if (canResubmit) {
+        verification.decisionReason?.let { reason ->
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ManagementSection(stringResource(R.string.management_verification_decision_reason))
+                Text(reason, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        verification.submittedNote?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        if (canSubmit) {
             ManagementField(note, { note = it.take(1000) }, R.string.management_verification_note, multiline = true)
             ManagementAction(
                 if (attachment == null) R.string.management_verification_choose else R.string.management_verification_selected,
-                { picker.launch(arrayOf("image/jpeg", "image/png", "application/pdf")) },
+                {
+                    try {
+                        picker.launch(VerificationDocumentMimeTypes.toTypedArray())
+                    } catch (_: ActivityNotFoundException) {
+                        attachment = null
+                        documentCheck = VerificationDocumentCheck.Failed
+                    }
+                },
                 kind = RentoraButtonKind.Outlined,
-                enabled = !state.offline && !state.busy,
+                enabled = !offline && !busy && !checking,
             )
+            documentCheck?.let { check ->
+                Text(
+                    stringResource(check.label),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (checking) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
+    }
+}
+
+private val VerificationDocumentMimeTypes = setOf("image/jpeg", "image/png", "application/pdf")
+
+private enum class VerificationDocumentCheck(val label: Int) {
+    Checking(R.string.management_verification_document_checking),
+    Failed(R.string.management_verification_document_error),
+}
+
+private fun ContentResolver.canReadVerificationDocument(uri: Uri): Boolean {
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT) return false
+    return try {
+        val mediaType = getType(uri) ?: return false
+        mediaType in VerificationDocumentMimeTypes && openInputStream(uri)?.use { it.read() != -1 } == true
+    } catch (_: IOException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        false
     }
 }
 
@@ -203,11 +310,12 @@ private val ManagementVerificationStatus.label get() = when (this) {
     ManagementVerificationStatus.Verified -> R.string.management_verification_verified
     ManagementVerificationStatus.Rejected -> R.string.management_verification_rejected
     ManagementVerificationStatus.Expired -> R.string.management_verification_expired
+    ManagementVerificationStatus.Revoked -> R.string.management_verification_revoked
 }
 
 private val ManagementVerificationStatus.tone get() = when (this) {
     ManagementVerificationStatus.New, ManagementVerificationStatus.Expired -> ManagementTone.Neutral
     ManagementVerificationStatus.Pending -> ManagementTone.Blue
     ManagementVerificationStatus.Verified -> ManagementTone.Success
-    ManagementVerificationStatus.Rejected -> ManagementTone.Warning
+    ManagementVerificationStatus.Rejected, ManagementVerificationStatus.Revoked -> ManagementTone.Warning
 }

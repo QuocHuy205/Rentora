@@ -1,5 +1,6 @@
 package vn.rentora.app.feature.marketplace.domain
 
+import java.time.LocalDate
 import kotlinx.coroutines.flow.StateFlow
 
 enum class RoomType { Room, Studio, Apartment }
@@ -28,7 +29,7 @@ data class Listing(
     val electricityPerKwh: Int,
     val waterPerPerson: Int,
     val amenities: Set<Amenity>,
-    val availableFrom: String?,
+    val availableFrom: LocalDate?,
     val rules: String,
     val contactDisplayName: String,
     val contactDescription: String,
@@ -43,6 +44,7 @@ data class ListingFilters(
     val minArea: Int? = null,
     val amenities: Set<Amenity> = emptySet(),
     val sort: ListingSort = ListingSort.Newest,
+    val moveInOn: LocalDate? = null,
 )
 
 sealed interface ListingFeed {

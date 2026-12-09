@@ -41,11 +41,14 @@ data class ManagementUiState(
     val listings: List<ManagementListing> = emptyList(),
     val tasks: List<ManagementTask> = emptyList(),
     val reports: List<ManagementReport> = emptyList(),
-    val verification: ManagementVerification = ManagementVerification(),
+    val verificationByHouse: Map<String, ManagementVerification> = emptyMap(),
 )
 
+internal fun ManagementUiState.verificationHouses(): List<ManagementHouse> =
+    if (hostAccess) houses.filter { !it.archived && it.canManageListings } else emptyList()
+
 enum class ManagementMessage {
-    LoadFailed, AccessRevoked, Conflict, Duplicate, Invalid, Occupied, Saved, Submitted,
+    LoadFailed, AccessRevoked, Conflict, Duplicate, Invalid, Occupied, VerificationSubmitFailed, Saved, Submitted,
 }
 
 data class ManagementHouse(
@@ -142,12 +145,16 @@ data class ManagementReport(
     val resolution: String? = null,
 )
 
-enum class ManagementVerificationStatus { New, Pending, Verified, Rejected, Expired }
+enum class ManagementVerificationStatus { New, Pending, Verified, Rejected, Expired, Revoked }
 
 data class ManagementVerification(
     val status: ManagementVerificationStatus = ManagementVerificationStatus.New,
-    val note: String? = null,
+    val submittedNote: String? = null,
+    val decisionReason: String? = null,
 )
+
+internal fun ManagementVerificationStatus.acceptsSubmission(): Boolean =
+    this != ManagementVerificationStatus.Pending && this != ManagementVerificationStatus.Verified
 
 data class ManagementHouseInput(val name: String, val district: String, val address: String)
 
@@ -198,5 +205,5 @@ sealed interface ManagementUiAction {
         val reason: ManagementReportReason,
         val description: String,
     ) : ManagementUiAction
-    data class SubmitVerification(val note: String, val attachmentUri: String) : ManagementUiAction
+    data class SubmitVerification(val houseId: String, val note: String, val attachmentUri: String) : ManagementUiAction
 }

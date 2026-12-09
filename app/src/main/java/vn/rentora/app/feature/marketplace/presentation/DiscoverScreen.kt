@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,13 +54,21 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.text.NumberFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.data.roomArtwork
@@ -92,6 +102,21 @@ internal fun DiscoverScreen(
 ) {
     val feed = state.feed
     val matches = state.matches
+    val listState = rememberSaveable(state.query, state.filters, saver = LazyListState.Saver) { LazyListState() }
+    // Hiding the tab bar can resize the outgoing list before navigation saves its state.
+    var returnPosition by rememberSaveable(state.query, state.filters) { mutableStateOf<IntArray?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, listState) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            returnPosition?.let { position ->
+                listState.scrollToItem(position[0], position[1])
+                returnPosition = null
+            }
+        }
+    }
+    val saveReturnPosition = {
+        returnPosition = intArrayOf(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+    }
     val hasQuery = state.query.isNotBlank()
     val hasFilters = state.filters.copy(sort = ListingSort.Newest) != ListingFilters()
     val isResults = hasQuery || hasFilters
@@ -103,9 +128,9 @@ internal fun DiscoverScreen(
             onSearch = onSearch,
             onClear = { onSearch(""); onApply(ListingFilters()) },
             onQuickFilter = onApply,
-            onFilters = onFilters,
-            onFavorites = onFavorites,
-            onNotifications = onNotifications,
+            onFilters = { saveReturnPosition(); onFilters() },
+            onFavorites = { saveReturnPosition(); onFavorites() },
+            onNotifications = { saveReturnPosition(); onNotifications() },
         )
         PullToRefreshBox(
             isRefreshing = (feed as? ListingFeed.Available)?.status == ListingFeed.Status.Refreshing,
@@ -135,6 +160,7 @@ internal fun DiscoverScreen(
                         )
                     } else {
                         LazyColumn(
+                            state = listState,
                             verticalArrangement = Arrangement.spacedBy(if (isResults) 16.dp else 28.dp),
                             modifier = Modifier.fillMaxSize().then(
                                 if (isResults) Modifier.background(MaterialTheme.colorScheme.surface) else Modifier,
@@ -154,8 +180,11 @@ internal fun DiscoverScreen(
                                     saved = signedIn && listing.id in state.savedIds,
                                     showPhoto = isResults,
                                     compact = isResults,
-                                    onOpen = { onListing(listing.id) },
-                                    onFavorite = { onFavorite(listing.id) },
+                                    onOpen = { saveReturnPosition(); onListing(listing.id) },
+                                    onFavorite = {
+                                        if (!signedIn) saveReturnPosition()
+                                        onFavorite(listing.id)
+                                    },
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                 )
                             }
@@ -223,6 +252,7 @@ private fun SearchHeader(
 ) {
     var editing by rememberSaveable(query) { mutableStateOf(query) }
     val focusManager = LocalFocusManager.current
+    val searchLabel = stringResource(R.string.market_search_hint)
     val scope = listOfNotNull(filters.district?.let { districtLabel(it) }, filters.type?.let { typeLabel(it) })
     Surface(color = MaterialTheme.colorScheme.surface) {
         Column {
@@ -261,7 +291,7 @@ private fun SearchHeader(
                 BasicTextField(
                     value = editing,
                     onValueChange = { editing = it.take(100) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).semantics { contentDescription = searchLabel },
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                     singleLine = true,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -282,9 +312,9 @@ private fun SearchHeader(
                             RentoraIcon(RentoraSymbol.Search, null, Modifier.size(21.dp))
                             Box {
                                 if (editing.isEmpty()) {
-                                    Column {
+                                    Column(Modifier.clearAndSetSemantics {}) {
                                         Text(
-                                            if (scope.isNotEmpty()) scope.joinToString(" · ") else stringResource(R.string.market_search_hint),
+                                            if (scope.isNotEmpty()) scope.joinToString(" · ") else searchLabel,
                                             style = MaterialTheme.typography.bodyMedium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -318,9 +348,17 @@ private fun SearchHeader(
                 if (isResults) {
                     filters.district?.let { AppliedFilterChip(districtLabel(it), onFilters) }
                     filters.type?.let { AppliedFilterChip(typeLabel(it), onFilters) }
-                    filters.maxRent?.let {
-                        AppliedFilterChip(stringResource(R.string.market_money, formatNumber(it)), onFilters)
+                    val minRent = filters.minRent
+                    val maxRent = filters.maxRent
+                    val rentLabel = when {
+                        minRent != null && maxRent != null -> stringResource(R.string.market_applied_price_range, formatNumber(minRent), formatNumber(maxRent))
+                        minRent != null -> stringResource(R.string.market_applied_min_price, formatNumber(minRent))
+                        maxRent != null -> stringResource(R.string.market_applied_max_price, formatNumber(maxRent))
+                        else -> null
                     }
+                    rentLabel?.let { AppliedFilterChip(it, onFilters) }
+                    filters.minArea?.let { AppliedFilterChip(stringResource(R.string.market_applied_min_area, it), onFilters) }
+                    filters.moveInOn?.let { AppliedFilterChip(stringResource(R.string.market_applied_move_in_date, it.marketDate()), onFilters) }
                     filters.amenities.forEach { AppliedFilterChip(amenityLabel(it), onFilters) }
                 } else {
                     MarketChip(stringResource(R.string.market_all), true, onClear)
@@ -398,13 +436,12 @@ private fun MarketListingCard(
     onFavorite: () -> Unit,
     modifier: Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.clickable(role = Role.Button, onClick = onOpen), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
             MarketPhoto(
                 if (showPhoto) listing.photos.firstOrNull()?.key else null,
-                listing.title,
-                Modifier.fillMaxWidth().aspectRatio(1.64f).clip(RoundedCornerShape(16.dp))
-                    .clickable(role = Role.Button, onClick = onOpen),
+                null,
+                Modifier.fillMaxWidth().aspectRatio(1.64f).clip(RoundedCornerShape(16.dp)),
             )
             if (!compact) {
                 Surface(
@@ -417,7 +454,7 @@ private fun MarketListingCard(
             }
             Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { FavoriteButton(saved, onFavorite, boxed = true) }
         }
-        Column(Modifier.clickable(role = Role.Button, onClick = onOpen), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (compact) Text(
                 stringResource(R.string.market_price_month, formatNumber(listing.rent)),
                 style = MaterialTheme.typography.titleLarge,
@@ -473,14 +510,14 @@ internal fun FavoriteButton(saved: Boolean, onClick: () -> Unit, boxed: Boolean 
 }
 
 @Composable
-internal fun MarketPhoto(photoKey: String?, title: String, modifier: Modifier) {
+internal fun MarketPhoto(photoKey: String?, title: String?, modifier: Modifier) {
     val artwork = photoKey?.let(::roomArtwork)
     if (artwork == null) {
         Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
     } else {
         Image(
             painterResource(artwork),
-            stringResource(R.string.market_photo_description, title),
+            title?.let { stringResource(R.string.market_photo_description, it) },
             modifier,
             contentScale = ContentScale.Crop,
         )
@@ -508,7 +545,12 @@ internal fun MarketMessage(
                 RentoraIcon(icon, null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        Text(title, textAlign = center, style = MaterialTheme.typography.titleLarge)
+        Text(
+            title,
+            Modifier.semantics { heading(); liveRegion = LiveRegionMode.Polite },
+            textAlign = center,
+            style = MaterialTheme.typography.titleLarge,
+        )
         Text(message, Modifier.padding(horizontal = 18.dp), textAlign = center, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Button(onClick = onAction, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(action) }
         if (secondary != null && onSecondary != null) {
@@ -519,9 +561,14 @@ internal fun MarketMessage(
 
 internal fun formatNumber(amount: Number): String = NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)
 
+private val MarketDateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT)
+private val MarketShortDateFormatter = DateTimeFormatter.ofPattern("dd/MM", Locale.ROOT)
+
+internal fun LocalDate.marketDate(): String = format(MarketDateFormatter)
+
 @Composable
 internal fun availability(listing: Listing): String = listing.availableFrom?.let {
-    stringResource(R.string.market_appearance_date, it)
+    stringResource(R.string.market_appearance_date, it.format(MarketShortDateFormatter))
 } ?: stringResource(R.string.market_available_now)
 
 @Composable

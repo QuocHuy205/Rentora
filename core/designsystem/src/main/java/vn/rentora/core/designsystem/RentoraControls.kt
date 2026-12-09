@@ -1,5 +1,6 @@
 package vn.rentora.core.designsystem
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -18,14 +19,17 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
@@ -38,8 +42,41 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.ZoneId
 
 enum class RentoraButtonKind { Primary, Secondary, Outlined, Text, Destructive }
+
+@Composable
+fun RentoraDateDialog(
+    initial: LocalDate,
+    minimum: LocalDate,
+    confirmLabel: String,
+    cancelLabel: String,
+    onSelect: (LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val selectDate by rememberUpdatedState(onSelect)
+    val dismissDate by rememberUpdatedState(onDismiss)
+    DisposableEffect(context, initial, minimum, confirmLabel, cancelLabel) {
+        val start = initial.coerceAtLeast(minimum)
+        val dialog = DatePickerDialog(
+            context,
+            { _, year, month, day -> selectDate(LocalDate.of(year, month + 1, day)) },
+            start.year, start.monthValue - 1, start.dayOfMonth,
+        )
+        dialog.datePicker.minDate = minimum.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        dialog.setOnDismissListener { dismissDate() }
+        dialog.show()
+        dialog.getButton(DatePickerDialog.BUTTON_POSITIVE).text = confirmLabel
+        dialog.getButton(DatePickerDialog.BUTTON_NEGATIVE).text = cancelLabel
+        onDispose {
+            dialog.setOnDismissListener(null)
+            dialog.dismiss()
+        }
+    }
+}
 
 @Composable
 fun RentoraButton(

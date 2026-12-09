@@ -1,5 +1,6 @@
 package vn.rentora.app.feature.account
 
+import android.content.ContentResolver
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,6 +46,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,10 +56,12 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,8 +69,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import vn.rentora.app.R
 import vn.rentora.core.designsystem.RentoraButton
@@ -168,10 +175,24 @@ internal fun AccountProfile(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var name by remember(state.name) { mutableStateOf(state.name) }
-    var phone by remember(state.phone) { mutableStateOf(state.phone) }
+    var name by rememberSaveable(state.name) { mutableStateOf(state.name) }
+    var phone by rememberSaveable(state.phone) { mutableStateOf(state.phone) }
     var avatar by remember(state.avatar) { mutableStateOf(state.avatar) }
-    val photoPicker = rememberLauncherForActivityResult(PickVisualMedia()) { avatar = it?.toString() ?: avatar }
+    var checkingPhoto by remember { mutableStateOf(false) }
+    var invalidPhoto by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val resolver = LocalContext.current.contentResolver
+    val photoPicker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+        if (uri != null) {
+            checkingPhoto = true
+            invalidPhoto = false
+            scope.launch {
+                invalidPhoto = readLocalPhoto(resolver, uri) == null
+                if (!invalidPhoto) avatar = uri.toString()
+                checkingPhoto = false
+            }
+        }
+    }
     val nameValid = name.trim().length in 1..80
     val phoneValid = phone.isBlank() || phone.count(Char::isDigit) in 9..15
 
@@ -186,7 +207,7 @@ internal fun AccountProfile(
                     onSave(name, phone, avatar)
                     onBack()
                 },
-                enabled = nameValid && phoneValid,
+                enabled = nameValid && phoneValid && !checkingPhoto,
                 modifier = Modifier.fillMaxWidth(),
             )
         },
@@ -201,7 +222,17 @@ internal fun AccountProfile(
                 onClick = { photoPicker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                 kind = RentoraButtonKind.Text,
                 minHeight = RentoraSizes.touchTarget,
+                enabled = !checkingPhoto,
             )
+            if (invalidPhoto) {
+                Text(
+                    stringResource(R.string.account_profile_photo_error),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
         AccountInput(
             label = stringResource(R.string.account_profile_name),
@@ -230,31 +261,30 @@ internal fun AccountProfile(
 internal fun rememberAccountAvatar(path: String?): ImageBitmap? {
     val resolver = LocalContext.current.contentResolver
     val image by produceState<ImageBitmap?>(null, path, resolver) {
-        value = if (path == null) {
-            null
-        } else {
-            withContext(Dispatchers.IO) {
-                val uri = Uri.parse(path)
-                try {
-                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-                    options.inSampleSize = 1
-                    while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 640) {
-                        options.inSampleSize *= 2
-                    }
-                    options.inJustDecodeBounds = false
-                    resolver.openInputStream(uri)?.use {
-                        BitmapFactory.decodeStream(it, null, options)?.asImageBitmap()
-                    }
-                } catch (_: IOException) {
-                    null
-                } catch (_: SecurityException) {
-                    null
-                }
-            }
-        }
+        value = path?.let { readLocalPhoto(resolver, it.toUri()) }
     }
     return image
+}
+
+internal suspend fun readLocalPhoto(resolver: ContentResolver, uri: Uri): ImageBitmap? = withContext(Dispatchers.IO) {
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT) return@withContext null
+    try {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        if (options.outWidth <= 0 || options.outHeight <= 0) return@withContext null
+        options.inSampleSize = 1
+        while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 640) {
+            options.inSampleSize *= 2
+        }
+        options.inJustDecodeBounds = false
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options)?.asImageBitmap() }
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
 }
 
 @Composable

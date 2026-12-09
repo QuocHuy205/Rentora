@@ -7,11 +7,11 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.time.LocalDate
 import javax.inject.Singleton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.domain.Amenity
@@ -42,39 +42,63 @@ object MarketDemoModule {
         DemoMarketplaceRepository(networkAvailable)
 }
 
+private val initialSavedIds = setOf("bach-khoa", "cau-giay", "withdrawn-studio")
+
+internal fun marketplacePreviewFeed() = ListingFeed.Available(listings, initialSavedIds)
+
 private class DemoMarketplaceRepository(private val networkAvailable: () -> Boolean?) : MarketplaceRepository {
-    private val state = MutableStateFlow(ListingFeed.Available(listings, setOf("bach-khoa", "cau-giay", "withdrawn-studio")))
+    private val state = MutableStateFlow<ListingFeed>(ListingFeed.Loading)
     private val refreshLock = Mutex()
+    private val feedLock = Any()
+    private var savedIds = initialSavedIds
     override val feed = state.asStateFlow()
 
     override suspend fun refresh() {
         if (!refreshLock.tryLock()) return
-        val previousStatus = state.value.status
-        try {
-            state.update { it.copy(status = ListingFeed.Status.Refreshing) }
-            delay(240)
-            val status = when (networkAvailable()) {
-                true -> ListingFeed.Status.Current
-                false -> ListingFeed.Status.Offline
-                null -> ListingFeed.Status.RefreshFailed
+        val previous = synchronized(feedLock) {
+            (state.value as? ListingFeed.Available).also { cached ->
+                state.value = cached?.copy(status = ListingFeed.Status.Refreshing) ?: ListingFeed.Loading
             }
-            state.update { it.copy(status = status) }
+        }
+        try {
+            delay(240)
+            val connected = networkAvailable()
+            synchronized(feedLock) {
+                state.value = when (connected) {
+                    true -> ListingFeed.Available(listings, savedIds)
+                    false -> previous?.copy(savedIds = savedIds, status = ListingFeed.Status.Offline) ?: ListingFeed.Unavailable
+                    null -> previous?.copy(savedIds = savedIds, status = ListingFeed.Status.RefreshFailed) ?: ListingFeed.Unavailable
+                }
+            }
         } finally {
-            state.update { if (it.status == ListingFeed.Status.Refreshing) it.copy(status = previousStatus) else it }
+            synchronized(feedLock) {
+                state.value = when (val current = state.value) {
+                    ListingFeed.Loading -> ListingFeed.Unavailable
+                    is ListingFeed.Available -> if (current.status == ListingFeed.Status.Refreshing && previous != null) {
+                        current.copy(status = previous.status)
+                    } else current
+                    ListingFeed.Unavailable -> current
+                }
+            }
             refreshLock.unlock()
         }
     }
 
     override fun setSaved(listingId: String, enabled: Boolean) {
         if (enabled && listings.none { it.id == listingId }) return
-        state.update { current ->
-            val savedIds = if (enabled) current.savedIds + listingId else current.savedIds - listingId
-            current.copy(savedIds = savedIds)
+        synchronized(feedLock) {
+            updateSavedIds(if (enabled) savedIds + listingId else savedIds - listingId)
         }
     }
 
     override fun clearPrivateState() {
-        state.update { it.copy(savedIds = emptySet()) }
+        synchronized(feedLock) { updateSavedIds(emptySet()) }
+    }
+
+    private fun updateSavedIds(ids: Set<String>) {
+        savedIds = ids
+        val current = state.value as? ListingFeed.Available ?: return
+        state.value = current.copy(savedIds = savedIds)
     }
 }
 
@@ -102,7 +126,7 @@ private val listings = listOf(
         electricityPerKwh = 3_800,
         waterPerPerson = 100_000,
         amenities = setOf(Amenity.AirConditioning, Amenity.Balcony, Amenity.WashingMachine, Amenity.Parking),
-        availableFrom = "15/12",
+        availableFrom = LocalDate.of(2026, 12, 15),
         rules = "Giờ giấc tự do bằng khóa vân tay. Không nuôi thú cưng. Hợp đồng tối thiểu 6 tháng.",
         contactDisplayName = "Chú Minh",
         contactDescription = "Quản lý Nhà trọ Kim Hoa",
@@ -162,7 +186,7 @@ private val listings = listOf(
         electricityPerKwh = 3_800,
         waterPerPerson = 100_000,
         amenities = setOf(Amenity.AirConditioning, Amenity.Kitchen, Amenity.Parking),
-        availableFrom = "01/01",
+        availableFrom = LocalDate.of(2027, 1, 1),
         rules = "Bếp riêng. Giữ yên tĩnh từ 22 giờ.",
         contactDisplayName = "Anh Tuấn",
         contactDescription = "Chủ tin đăng",

@@ -7,6 +7,9 @@
     <string name="connection_notifications">Thông báo</string>
     <string name="connection_all">Tất cả</string>
     <string name="connection_unread">Chưa đọc (%1$d)</string>
+    <string name="connection_inbox_loading">Đang tải nội dung…</string>
+    <string name="connection_inbox_failed">Không tải được nội dung</string>
+    <string name="connection_inbox_failed_hint">Thử tải lại để mở danh sách.</string>
     <string name="connection_read_all">Đọc hết</string>
     <string name="connection_today">Hôm nay</string>
     <string name="connection_earlier">Trước đó</string>
@@ -25,6 +28,7 @@
     <string name="connection_chat_empty">Chưa có tin nhắn trong hội thoại này.</string>
     <string name="connection_chat_closed">Hội thoại đã đóng. Bạn vẫn có thể xem lịch sử.</string>
     <string name="connection_access_revoked">Không còn quyền truy cập</string>
+    <string name="connection_debug_revoke">Mô phỏng thu hồi quyền</string>
     <string name="connection_retry">Thử lại</string>
     <string name="connection_seen">Đã đọc</string>
     <string name="connection_viewing_confirmed">Lịch xem phòng đã xác nhận</string>
@@ -106,6 +110,7 @@
     <string name="connection_withdraw">Rút yêu cầu</string>
     <string name="connection_decline_confirm">Bạn muốn từ chối yêu cầu thuê này?</string>
     <string name="connection_withdraw_confirm">Bạn muốn rút yêu cầu thuê này?</string>
+    <string name="connection_request_decision_changed">Yêu cầu đã thay đổi. Hãy kiểm tra trạng thái hiện tại trước khi thao tác lại.</string>
     <string name="connection_form_error">Kiểm tra ngày dự kiến ở và số người ở.</string>
     <string name="connection_request_expired">Yêu cầu đã hết hạn</string>
     <string name="connection_request_expired_notice">Yêu cầu này đã hết hạn và không thể xử lý thêm. Nếu phòng còn nhận yêu cầu, người thuê có thể gửi yêu cầu mới từ chi tiết phòng.</string>

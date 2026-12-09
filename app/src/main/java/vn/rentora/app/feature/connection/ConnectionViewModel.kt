@@ -39,6 +39,7 @@ sealed interface ConnectionRoute : ConnectionNoticeTarget {
 
 internal enum class Delivery { Sending, Sent, Seen, Failed }
 internal enum class ConversationAccess { Open, Closed, Revoked }
+internal enum class InboxLoadState { Ready, Loading, Failed }
 internal enum class ViewingStatus { Pending, Confirmed, Completed, Canceled, NoShow, Expired }
 internal enum class RequestStatus { Submitted, Approved, Declined, Withdrawn, Expired, Converted }
 internal enum class LeaseTerm { SixMonths, TwelveMonths, Flexible }
@@ -84,7 +85,7 @@ internal data class Conversation(
     val timeLabel: String,
     val subtitle: String,
     val roles: Set<ConnectionMode>,
-    val unread: Int = 0,
+    val unreadByMode: Map<ConnectionMode, Int> = emptyMap(),
     @DrawableRes val avatar: Int? = null,
     val messages: List<ConnectionMessage> = emptyList(),
     val access: ConversationAccess = ConversationAccess.Open,
@@ -93,6 +94,8 @@ internal data class Conversation(
     fun nameFor(mode: ConnectionMode) = if (mode == ConnectionMode.Host) renterName else hostName
 
     fun nameOf(mode: ConnectionMode) = if (mode == ConnectionMode.Host) hostName else renterName
+
+    fun unreadFor(mode: ConnectionMode) = unreadByMode[mode] ?: 0
 }
 
 internal data class ConnectionMessage(
@@ -152,12 +155,19 @@ internal data class ConnectionData(
     val requests: List<RentalRequest> = emptyList(),
     val notices: List<ConnectionNotice> = emptyList(),
     val referenceTime: LocalDateTime = today.atTime(11, 0),
+    val inboxLoadState: InboxLoadState = InboxLoadState.Ready,
+    val revokedConversationRoles: Map<String, Set<ConnectionMode>> = emptyMap(),
 ) {
     fun conversation(id: String, mode: ConnectionMode) =
         conversations.find { it.id == id && mode in it.roles && it.access != ConversationAccess.Revoked }
 
     fun accessRevokedFor(id: String, mode: ConnectionMode) =
-        conversations.any { it.id == id && mode in it.roles && it.access == ConversationAccess.Revoked }
+        mode in revokedConversationRoles[id].orEmpty() ||
+            conversations.any { it.id == id && mode in it.roles && it.access == ConversationAccess.Revoked }
+
+    fun conversationsFor(mode: ConnectionMode) = conversations.filter {
+        mode in it.roles && it.access != ConversationAccess.Revoked && (it.preview.isNotBlank() || it.messages.isNotEmpty())
+    }
 
     fun noticesFor(mode: ConnectionMode) = notices.filter { mode in it.roles }
 
@@ -197,8 +207,38 @@ class ConnectionViewModel : ViewModel() {
     private val mutableState = MutableStateFlow(initialConnectionData())
     internal val state = mutableState.asStateFlow()
     private var generation = 0
+    private var debugScenario: String? = null
 
-    internal fun openChat(id: String, mode: ConnectionMode) = changeConversation(id, mode) { it.copy(unread = 0) }
+    internal fun openChat(id: String, mode: ConnectionMode) = changeConversation(id, mode) { conversation ->
+        conversation.copy(unreadByMode = conversation.unreadByMode - mode)
+    }
+
+    internal fun selectDebugScenario(scenario: String?) {
+        if (!BuildConfig.DEBUG || scenario == debugScenario) return
+        debugScenario = scenario
+        reset()
+    }
+
+    internal fun retryInbox() {
+        if (BuildConfig.DEBUG && debugScenario == "connection-error" && state.value.inboxLoadState == InboxLoadState.Failed) {
+            loadDebugInbox(fail = false)
+        }
+    }
+
+    internal fun canRevokeDebugConversation(id: String) = BuildConfig.DEBUG && debugScenario == "connection-revoke" && id == "minh"
+
+    internal fun revokeDebugConversation(id: String, mode: ConnectionMode) {
+        if (!canRevokeDebugConversation(id)) return
+        mutableState.update { data ->
+            val conversation = data.conversation(id, mode) ?: return@update data
+            data.copy(
+                conversations = data.conversations.filterNot { it.id == id },
+                viewings = data.viewings.filterNot { it.conversationId == id },
+                requests = data.requests.filterNot { it.conversationId == id },
+                revokedConversationRoles = data.revokedConversationRoles + (id to conversation.roles),
+            )
+        }
+    }
 
     internal fun send(id: String, mode: ConnectionMode, text: String): Boolean {
         val message = text.trim().take(1_000)
@@ -335,20 +375,21 @@ class ConnectionViewModel : ViewModel() {
         return id
     }
 
-    internal fun decideRequest(id: String, mode: ConnectionMode, target: RequestStatus) {
+    @MainThread
+    internal fun decideRequest(id: String, mode: ConnectionMode, expected: RequestStatus, target: RequestStatus): Boolean {
         val allowed = when (mode) {
             ConnectionMode.Host -> target in setOf(RequestStatus.Approved, RequestStatus.Declined)
             ConnectionMode.Renter -> target == RequestStatus.Withdrawn
         }
-        if (!allowed) return
-        mutableState.update { data ->
-            data.copy(requests = data.requests.map { request ->
-                if (request.id == id && (request.status == RequestStatus.Submitted ||
-                        (request.status == RequestStatus.Approved && target == RequestStatus.Withdrawn)) &&
-                    data.conversation(request.conversationId, mode) != null
-                ) request.copy(status = target, decidedAt = data.referenceTime) else request
-            })
-        }
+        if (!allowed) return false
+        val data = state.value
+        val request = data.requests.find { it.id == id } ?: return false
+        val canDecide = request.status == RequestStatus.Submitted ||
+            (request.status == RequestStatus.Approved && target == RequestStatus.Withdrawn)
+        if (!canDecide || request.status != expected || data.conversation(request.conversationId, mode) == null) return false
+        val updated = request.copy(status = target, decidedAt = data.referenceTime)
+        mutableState.value = data.copy(requests = data.requests.map { if (it.id == id) updated else it })
+        return true
     }
 
     @MainThread
@@ -391,7 +432,23 @@ class ConnectionViewModel : ViewModel() {
 
     internal fun reset() {
         generation += 1
-        mutableState.value = initialConnectionData()
+        val fixture = initialConnectionData()
+        mutableState.value = when (debugScenario) {
+            "connection-empty", "connection-error" -> ConnectionData(today = fixture.today, referenceTime = fixture.referenceTime)
+            else -> fixture
+        }
+        if (debugScenario == "connection-error") loadDebugInbox(fail = true)
+    }
+
+    private fun loadDebugInbox(fail: Boolean) {
+        val startedGeneration = generation
+        mutableState.update { it.copy(inboxLoadState = InboxLoadState.Loading) }
+        viewModelScope.launch {
+            delay(4_000)
+            if (startedGeneration != generation) return@launch
+            if (fail) mutableState.update { it.copy(inboxLoadState = InboxLoadState.Failed) }
+            else mutableState.value = initialConnectionData()
+        }
     }
 
     private fun changeConversation(id: String, mode: ConnectionMode, change: (Conversation) -> Conversation) {

@@ -15,7 +15,9 @@ class ManagedListingVisibilityTest {
     @Test
     fun aPausedOrPendingListingIsUnavailableWithoutRemovingItsBookmark() = runBlocking {
         val management = managementRepository()
-        val catalog = MarketDemoModule.marketplaceRepository().feed.value as ListingFeed.Available
+        val repository = MarketDemoModule.marketplaceRepository()
+        repository.refresh()
+        val catalog = repository.feed.value as ListingFeed.Available
         val marketState = MarketplaceUiState(feed = catalog.copy(status = ListingFeed.Status.Offline))
         val original = management.snapshot().listings.single { it.id == "listing-301" }
         assertEquals(emptySet<String>(), unpublishedManagedListingIds(management.snapshot()))
