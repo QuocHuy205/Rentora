@@ -91,6 +91,8 @@
     <string name="market_water_calculation">%1$s đ/người · Giả định %2$d người</string>
     <string name="market_total_cost">Tổng ước tính / tháng</string>
     <string name="market_total_cost_caption">Gồm cố định + điện nước giả định</string>
+    <string name="market_total_cost_missing">Cần đủ tiền thuê và các mức phí để tính tổng.</string>
+    <string name="market_cost_unknown">Chưa có dữ liệu</string>
     <string name="market_cost_estimate">~%1$s</string>
     <string name="market_deposit_once">Tiền đặt cọc (thu 1 lần)</string>
     <string name="market_deposit_help">Tách riêng, hoàn lại sau đối soát trả phòng</string>

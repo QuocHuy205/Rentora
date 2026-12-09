@@ -9,7 +9,7 @@ import org.junit.Test
 
 class LeaseHandoverTest {
     private val now = Instant.parse("2026-12-08T08:00:00Z")
-    private val offer = OperationsAction.ProposeAgreement(4_200_000, 4_200_000, "Thời hạn sáu tháng")
+    private val offer = OperationsAction.ProposeAgreement(4_200_000, 4_200_000, "", LocalDate.of(2027, 6, 7))
 
     @Test
     fun draftDoesNotReserveRoomAndHoldRejectsAnotherLeaseForSameHouseAndRoom() {
@@ -148,7 +148,10 @@ class LeaseHandoverTest {
     }
 
     private fun draft(linked: Boolean = true) = OperationsUiState(
-        leases = listOf(OperationLease(ParticipantLeaseId, "Người thuê thử", "Nhà thử", "P.001", "08/12/2026", 4_200_000, LeaseStatus.Draft, linked)),
+        leases = listOf(OperationLease(
+            ParticipantLeaseId, "Người thuê thử", "Nhà thử", "P.001", "08/12/2026", 4_200_000, LeaseStatus.Draft, linked,
+            plannedStartOn = LocalDate.of(2026, 12, 8), renterAccountId = mockInviteRecipient().accountId.takeIf { linked },
+        )),
         selectedLeaseId = ParticipantLeaseId,
     )
 

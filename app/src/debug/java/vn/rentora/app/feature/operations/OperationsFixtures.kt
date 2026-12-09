@@ -2,20 +2,36 @@ package vn.rentora.app.feature.operations
 
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+
+private val DemoRenter = MockInviteRecipient("demo-account-minh", "minhanh@example.com")
+private val StudioTerm = LeaseTerm(LocalDate.of(2026, 12, 15), LocalDate.of(2027, 6, 15))
+private val Room302Term = LeaseTerm(LocalDate.of(2026, 7, 1), LocalDate.of(2027, 1, 1))
+private val LanTerm = LeaseTerm(LocalDate.of(2026, 9, 1), LocalDate.of(2027, 3, 1))
+
+internal fun mockInviteRecipient(): MockInviteRecipient = DemoRenter
 
 internal fun createOperationsState(now: Instant) = OperationsUiState(
     leases = listOf(
-        OperationLease("lease-302", "Lê Văn Hùng", "Nhà trọ Kim Hoa", "P.302", "01/07/2026", 3_800_000, LeaseStatus.Active),
-        OperationLease("lease-201", "Phạm Thị Lan", "Nhà trọ Kim Hoa", "P.201", "01/09/2026", 3_500_000, LeaseStatus.Active, linked = false),
-        OperationLease(ParticipantLeaseId, "Nguyễn Minh Anh", "Nhà trọ Kim Hoa", "P.301", "15/12/2026", 4_200_000, LeaseStatus.AwaitingHandover),
+        OperationLease("lease-302", "Lê Văn Hùng", "Nhà trọ Kim Hoa", "P.302", "01/07/2026", 3_800_000, LeaseStatus.Active,
+            plannedStartOn = Room302Term.startsOn, currentAgreementVersion = 2),
+        OperationLease("lease-201", "Phạm Thị Lan", "Nhà trọ Kim Hoa", "P.201", "01/09/2026", 3_500_000, LeaseStatus.Active,
+            linked = false, plannedStartOn = LanTerm.startsOn, currentAgreementVersion = 1),
+        OperationLease(ParticipantLeaseId, "Nguyễn Minh Anh", "Nhà trọ Kim Hoa", "P.301", "15/12/2026", 4_200_000, LeaseStatus.AwaitingHandover,
+            renterAccountId = DemoRenter.accountId, plannedStartOn = StudioTerm.startsOn, currentAgreementVersion = 1),
+        OperationLease("lease-102-invite", "Nguyễn Minh Anh", "Nhà trọ Cầu Giấy", "P.102", "20/12/2026", 3_200_000, LeaseStatus.Draft,
+            linked = false, plannedStartOn = LocalDate.of(2026, 12, 20)),
     ),
     agreements = listOf(
-        OperationAgreement("lease-302", 1, 3_800_000, 3_800_000, "01/07/2026 – 31/12/2026", AgreementStatus.Accepted),
-        OperationAgreement("lease-302", 2, 3_800_000, 3_800_000, "01/07/2026 – 31/12/2026", AgreementStatus.Accepted),
-        OperationAgreement(ParticipantLeaseId, 1, 4_200_000, 4_200_000, "15/12/2026 – 14/06/2027", AgreementStatus.Accepted),
+        OperationAgreement("lease-302", 1, 3_800_000, 3_800_000, "", AgreementStatus.Accepted, period = Room302Term),
+        OperationAgreement("lease-302", 2, 3_800_000, 3_800_000, "", AgreementStatus.Accepted, period = Room302Term),
+        OperationAgreement("lease-201", 1, 3_500_000, 3_500_000, "", AgreementStatus.Accepted, period = LanTerm),
+        OperationAgreement(ParticipantLeaseId, 1, 4_200_000, 4_200_000, "", AgreementStatus.Accepted, period = StudioTerm),
     ),
     leaseHolds = listOf(
-        OperationLeaseHold("hold-301", ParticipantLeaseId, now.plus(Duration.ofHours(2)), LeaseHoldStatus.Confirmed, agreementVersion = 1),
+        OperationLeaseHold("hold-301", ParticipantLeaseId, now.plus(Duration.ofHours(2)), LeaseHoldStatus.Confirmed, agreementVersion = 1, period = StudioTerm),
+        OperationLeaseHold("hold-302", "lease-302", now, LeaseHoldStatus.Confirmed, agreementVersion = 2, period = Room302Term),
+        OperationLeaseHold("hold-201", "lease-201", now, LeaseHoldStatus.Confirmed, agreementVersion = 1, period = LanTerm),
     ),
     meters = listOf(
         OperationMeter("meter-301-electricity", ParticipantLeaseId, "P.301", MeterKind.Electricity, 1_260, 1_340, listOf(1_180, 1_260)),
@@ -37,5 +53,4 @@ internal fun createOperationsState(now: Instant) = OperationsUiState(
     selectedLeaseId = "lease-302",
     selectedMeterId = "meter-301-electricity",
     selectedInvoiceId = "inv-302-12",
-    invitationCode = "RENTORA-2026",
 )

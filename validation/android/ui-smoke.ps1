@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('launch','market','offline','notices','account','management','verification','connection','viewingStates','handoff','moveIn','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','keyboard','reducedMotion')]
+    [ValidateSet('launch','market','offline','notices','account','management','previewCosts','verification','report','connection','viewingStates','handoff','moveIn','invite','renewal','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','keyboard','reducedMotion')]
     [string] $Phase = 'launch',
 
     [string] $AndroidSdk = $env:ANDROID_HOME,
@@ -240,6 +240,69 @@ switch ($Phase) {
         Tap-Label 'Tổng quan'
         'PASS host can open the S21 verification editor from Account'
     }
+    'previewCosts' {
+        $null = Ensure-Visible 'Chi tiết phòng'
+        Back
+        Tap-Label 'Quay lại'
+        Tap-Label 'Studio ban công thoáng, gần ĐH Bách Khoa' -Contains
+        Scroll-To 'Ước tính chi phí hàng tháng'
+        Scroll-To '4.830.000 đ' -Contains
+        $null = Ensure-Visible '4.830.000 đ' -Contains
+        Capture 'S03-public-costs-393dp'
+        Back
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        $null = Ensure-Visible 'Tổng quan'
+        Scroll-To 'Quản lý tin'
+        Tap-Label 'Quản lý tin'
+        Scroll-To 'Xem trước'
+        Tap-Label 'Xem trước'
+        $null = Ensure-Visible 'vị trí xấp xỉ' -Contains
+        Scroll-To 'Ước tính chi phí hàng tháng'
+        Scroll-To '4.830.000 đ' -Contains
+        $null = Ensure-Visible '4.830.000 đ' -Contains
+        Capture 'S09-preview-costs-393dp'
+        Back
+        $null = Ensure-Visible 'Quản lý tin đăng'
+        Tap-Label 'Tạo tin'
+        Tap-Label 'Xem trước'
+        Scroll-To 'Chưa có dữ liệu'
+        $null = Ensure-Visible 'Cần đủ tiền thuê và các mức phí để tính tổng.'
+        Capture 'S09-preview-missing-costs-393dp'
+        Back
+        $null = Ensure-Visible 'Soạn tin đăng'
+        Back
+        $null = Ensure-Visible 'Quản lý tin đăng'
+        Back
+        'PASS S09 and S03 share the estimate, incomplete draft shows missing fees, and Back restores listing stack'
+    }
+    'report' {
+        $null = Ensure-Visible 'Chi tiết phòng'
+        Tap-Label 'Báo cáo tin'
+        $null = Ensure-Visible 'Báo cáo tin đăng'
+        $null = Ensure-Visible 'Phòng trọ khép kín yên tĩnh' -Contains
+        Tap-Label 'Hình ảnh hoặc mô tả sai lệch'
+        Tap-Label 'Gửi báo cáo'
+        $null = Ensure-Visible 'Chi tiết báo cáo'
+        $null = Ensure-Visible 'Phòng trọ khép kín yên tĩnh' -Contains
+        $null = Ensure-Visible 'Chờ xem xét'
+        Capture 'S21-renter-report-received-393dp'
+        Back
+        $null = Ensure-Visible 'Báo cáo tin đăng'
+        Back
+        $null = Ensure-Visible 'Chi tiết phòng'
+        Back
+        Tap-Label 'Tài khoản'
+        Scroll-To 'Báo cáo đã gửi'
+        Tap-Label 'Báo cáo đã gửi'
+        $null = Ensure-Visible 'Lịch sử báo cáo'
+        Tap-Label 'Phòng trọ khép kín yên tĩnh' -Contains
+        $null = Ensure-Visible 'Chi tiết báo cáo'
+        $null = Ensure-Visible 'Lý do: Hình ảnh hoặc mô tả sai lệch'
+        Back
+        Back
+        'PASS a renter report keeps the correct listing and reason when reopened from Account'
+    }
     'handoff' {
         Tap-Label 'Tin nhắn'
         Tap-Label 'Yêu cầu'
@@ -336,6 +399,90 @@ switch ($Phase) {
         $null = Ensure-Visible 'Kỳ thuê đã kích hoạt'
         Capture 'S15-host-handover-complete-393dp'
         'PASS both parties confirm P.301 handover and the host activates the same lease'
+    }
+    'invite' {
+        Tap-Label 'Tổng quan'
+        Scroll-To 'Hồ sơ thuê'
+        Tap-Label 'Hồ sơ thuê'
+        Scroll-To 'Nguyễn Minh Anh · P.102' -Contains
+        Tap-Label 'Nguyễn Minh Anh · P.102' -Contains
+        $null = Ensure-Visible 'Chi tiết kỳ thuê'
+        Tap-Label 'Mời liên kết'
+        Tap-Label 'Email người thuê' -Contains
+        Invoke-Adb @('shell','input','text','minhanh@example.com') | Out-Null
+        Back
+        Tap-Label 'Tạo lời mời'
+        $notice = Ensure-Visible 'Mã dùng thử:' -Contains
+        $code = [regex]::Match($notice.GetAttribute('text') + $notice.GetAttribute('content-desc'), 'REN-[0-9A-F]{12}')
+        if (!$code.Success) { throw 'The Debug invitation code did not appear' }
+        Back
+        $null = Ensure-Visible 'Chi tiết kỳ thuê'
+        Back
+        $null = Ensure-Visible 'Hồ sơ thuê'
+        Back
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        Tap-Label 'Đang thuê'
+        Scroll-To 'Xác nhận lời mời liên kết'
+        Tap-Label 'Xác nhận lời mời liên kết' -Tappable
+        Tap-Label 'Mã lời mời' -Contains
+        Invoke-Adb @('shell','input','text',$code.Value) | Out-Null
+        Back
+        Tap-Label 'Xác nhận liên kết'
+        $null = Ensure-Visible 'Đã liên kết hồ sơ thuê'
+        Tap-Label 'Xem chi tiết'
+        $null = Ensure-Visible 'Chi tiết kỳ thuê'
+        $null = Ensure-Visible 'Nguyễn Minh Anh · P.102' -Contains
+        Capture 'S14-renter-linked-lease-393dp'
+        Back
+        Back
+        Scroll-To 'Xác nhận lời mời liên kết'
+        Tap-Label 'Xác nhận lời mời liên kết' -Tappable
+        Tap-Label 'Mã lời mời' -Contains
+        Invoke-Adb @('shell','input','text',$code.Value) | Out-Null
+        Back
+        Tap-Label 'Xác nhận liên kết'
+        $null = Ensure-Visible 'Không thể dùng lời mời này'
+        Ensure-Hidden 'Xem chi tiết'
+        Back
+        'PASS one-time invitation links only the intended dossier and reusing it is rejected'
+    }
+    'renewal' {
+        $null = Ensure-Visible 'Kỳ thuê đã kích hoạt'
+        Back
+        $null = Ensure-Visible 'Chi tiết kỳ thuê'
+        $null = Ensure-Visible 'Đang thuê'
+        Scroll-To 'Gia hạn'
+        Tap-Label 'Gia hạn'
+        $null = Ensure-Visible 'Gia hạn kỳ thuê'
+        Tap-Label 'Gửi đề xuất gia hạn'
+        Tap-Label 'Ngày cuối kỳ (YYYY-MM-DD)' -Contains
+        Invoke-Adb @('shell','input','text','2027-12-14') | Out-Null
+        Back
+        Tap-Label 'Xác nhận'
+        $null = Ensure-Visible 'Chờ người thuê xác nhận'
+        $null = Ensure-Visible 'Phiên bản v1.2'
+        Capture 'S19-host-renewal-proposed-393dp'
+        Back
+        Back
+        Back
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        Tap-Label 'Đang thuê'
+        Tap-Label 'Nguyễn Minh Anh · P.301' -Contains
+        Scroll-To 'Gia hạn'
+        Tap-Label 'Gia hạn'
+        Tap-Label 'Chấp nhận điều khoản gia hạn'
+        Tap-Label 'Xác nhận' -Tappable
+        Scroll-To 'Đã chốt điều khoản gia hạn'
+        $null = Ensure-Visible 'Từ 15/06/2027 đến hết 14/12/2027'
+        Capture 'S19-renter-renewal-accepted-393dp'
+        Scroll-To 'Lịch sử phiên bản'
+        Tap-Label 'Lịch sử phiên bản' -Tappable
+        $null = Ensure-Visible 'Phiên bản v1.2'
+        $null = Ensure-Visible 'Phiên bản v1.1'
+        Capture 'S19-renewal-history-393dp'
+        'PASS host proposes and renter accepts version two on the same lease while version one remains available'
     }
     'notices' {
         if ($null -ne (Get-Visible 'Chi tiết phòng')) { Back }

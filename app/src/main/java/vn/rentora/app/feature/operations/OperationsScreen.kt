@@ -48,7 +48,9 @@ internal fun OperationsScreen(
             OperationsPage.Leases, OperationsPage.LeaseDetail, OperationsPage.AddLease, OperationsPage.Invite,
             OperationsPage.Agreement, OperationsPage.AgreementHistory, OperationsPage.CreateAgreement,
             OperationsPage.Handover, OperationsPage.Maintenance, OperationsPage.MaintenanceDetail,
-            OperationsPage.NewMaintenance -> LeaseAndMaintenanceScreen(page, state, host, onNavigate, onAction, onBack)
+            OperationsPage.NewMaintenance -> LeaseAndMaintenanceScreen(page, state, host, onNavigate, onAction, onBack) { code ->
+                model.claimInvite(code, host)
+            }
 
             OperationsPage.Utilities, OperationsPage.Meter, OperationsPage.Reading, OperationsPage.UtilityCycle,
             OperationsPage.Invoices, OperationsPage.InvoiceDetail, OperationsPage.PaymentRecord,
@@ -70,4 +72,5 @@ private fun OperationFeedback.label(): Int = when (this) {
     OperationFeedback.HoldExpired -> R.string.ops_lease_error_hold_expired
     OperationFeedback.RoomUnavailable -> R.string.ops_lease_error_room_unavailable
     OperationFeedback.RoomStillOccupied -> R.string.ops_lease_error_room_still_occupied
+    OperationFeedback.RenewalScheduleConflict -> R.string.operations_renewal_schedule_conflict
 }

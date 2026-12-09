@@ -31,6 +31,8 @@ Lần nghiệm thu dùng Zulu JDK 17.0.21.1 trong `.rentora-local/jdk17/`. Nếu
 pwsh -NoProfile -File .\validation\android\ui-smoke.ps1 -Phase launch -Device emulator-5556
 ```
 
+Để kiểm liền bản xem trước, lời mời, bàn giao và gia hạn, chạy lần lượt `launch`, `market`, `previewCosts`, `invite`, `moveIn` và `renewal` trên cùng AVD. `previewCosts` chuyển sang chủ trọ, `invite` trở lại người thuê. `moveIn` kích hoạt P.301 để `renewal` có thể tạo và xác nhận điều khoản mới. Chuỗi `launch`, `market`, `report` kiểm gửi báo cáo và mở lại từ lịch sử Tài khoản.
+
 ## Supabase local
 
 Cần Docker Desktop Linux engine hoạt động và Node.js 20 trở lên khi cài CLI qua npm. CLI pin ở **3.5.0**. Cài cục bộ vào thư mục đã được Git ignore.

@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import vn.rentora.app.R
+import vn.rentora.app.feature.marketplace.domain.ListingCosts
+import vn.rentora.app.feature.marketplace.presentation.ListingCostSection
 import vn.rentora.core.designsystem.RentoraButtonKind
 import vn.rentora.core.designsystem.RentoraIcon
 import vn.rentora.core.designsystem.RentoraShapes
@@ -255,7 +257,7 @@ internal fun ListingEditor(
     if (preview) {
         BackHandler { preview = false }
         ManagementHeader(stringResource(R.string.management_preview), { preview = false })
-        ListingPreviewContent(currentInput(), room, house)
+        ListingPreviewContent(currentInput(), room, house.district, rentValue, depositValue)
         return
     }
     ManagementForm(
@@ -367,41 +369,38 @@ internal fun ListingPreview(destination: ManagementDestination.ListingPreview, s
     ListingPreviewContent(
         ManagementListingInput(room.id, listing.title, listing.rent, listing.deposit, listing.electricity, listing.water, listing.serviceFee, listing.amenities, listing.rules, listing.description, listing.photoUris),
         room,
-        house,
+        house.district,
     )
 }
 
 @Composable
-private fun ListingPreviewContent(input: ManagementListingInput, room: ManagementRoom, house: ManagementHouse) {
+private fun ListingPreviewContent(
+    input: ManagementListingInput,
+    room: ManagementRoom,
+    approximateArea: String,
+    rent: Long? = input.rent,
+    deposit: Long? = input.deposit,
+) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(stringResource(R.string.management_preview_private), color = scheme.primary, style = MaterialTheme.typography.labelMedium)
         input.photoUris.firstOrNull()?.let { LocalManagementPhoto(it, Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RentoraShapes.card)) }
         Text(input.title.ifBlank { stringResource(R.string.management_listing_title) }, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-        ManagementMuted(house.district)
+        ManagementMuted(stringResource(R.string.market_approx_address, approximateArea))
         ManagementMuted(stringResource(R.string.management_room_type_summary, stringResource(room.type.label), room.area, room.capacity))
         ManagementCard(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.management_monthly_rent, input.rent.vnd()), style = MaterialTheme.typography.titleLarge)
-                PreviewFee(R.string.management_deposit, input.deposit)
-                PreviewFee(R.string.management_electricity, input.electricity)
-                PreviewFee(R.string.management_water, input.water)
-                PreviewFee(R.string.management_service_fee, input.serviceFee)
-            }
+            ListingCostSection(
+                input.roomId,
+                ListingCosts(rent, deposit, input.serviceFee, input.electricity, input.water),
+                room.capacity,
+                Modifier.padding(16.dp),
+            )
         }
         val sections = listOf(R.string.management_listing_description to input.description, R.string.management_listing_amenities to input.amenities, R.string.management_listing_rules to input.rules)
         sections.filter { it.second.isNotBlank() }.forEach { (label, value) ->
             ManagementSection(stringResource(label))
             Text(value, style = MaterialTheme.typography.bodyLarge)
         }
-    }
-}
-
-@Composable
-private fun PreviewFee(label: Int, value: Long?) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        ManagementMuted(stringResource(label), Modifier.weight(1f))
-        Text(value?.let { stringResource(R.string.management_amount, it.vnd()) } ?: stringResource(R.string.management_none), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

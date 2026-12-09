@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.presentation.NumberInput
 import vn.rentora.app.feature.marketplace.presentation.formatNumber
@@ -54,6 +55,10 @@ internal fun LifecycleScreen(
         else -> R.string.operations_settlement
     })
     var wantsRenewal by rememberSaveable(lease?.id) { mutableStateOf(false) }
+    val renewal = state.renewal
+    val currentAgreement = state.currentAgreement
+    var renewalDecision by rememberSaveable(lease?.id, renewal?.version) { mutableStateOf<Boolean?>(null) }
+    var recordExternalRenewal by rememberSaveable(lease?.id, renewal?.version) { mutableStateOf(false) }
     var wantsCheckout by rememberSaveable(lease?.id) { mutableStateOf(false) }
     var inspected by rememberSaveable(lease?.id) { mutableStateOf(false) }
     var readings by rememberSaveable(lease?.id) { mutableStateOf(false) }
@@ -73,11 +78,20 @@ internal fun LifecycleScreen(
                         ) {
                             when (page) {
                                 OperationsPage.Renewal -> {
-                                    if (host && lease.status == LeaseStatus.Active && state.renewal?.status != RenewalStatus.Proposed) {
-                                        LifecycleButton(R.string.operations_send_renewal) { wantsRenewal = true }
-                                    } else if (!host && state.renewal?.status == RenewalStatus.Proposed) {
-                                        LifecycleButton(R.string.operations_confirm) { onAction(OperationsAction.DecideRenewal(true)) }
-                                        RentoraButton(stringResource(R.string.operations_decline), { onAction(OperationsAction.DecideRenewal(false)) }, Modifier.fillMaxWidth(), kind = RentoraButtonKind.Outlined)
+                                    if (lease.status == LeaseStatus.Active && currentAgreement?.period != null) {
+                                        when {
+                                            host && renewal?.status != AgreementStatus.Proposed ->
+                                                LifecycleButton(R.string.operations_send_renewal) { wantsRenewal = true }
+                                            host && !lease.linked && renewal?.status == AgreementStatus.Proposed ->
+                                                LifecycleButton(R.string.operations_renewal_external_accept) { recordExternalRenewal = true }
+                                            !host && renewal?.status == AgreementStatus.Proposed -> {
+                                                LifecycleButton(R.string.operations_renewal_accept) { renewalDecision = true }
+                                                RentoraButton(
+                                                    stringResource(R.string.operations_decline), { renewalDecision = false },
+                                                    Modifier.fillMaxWidth(), kind = RentoraButtonKind.Outlined,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 OperationsPage.Checkout -> when (state.checkout?.status) {
@@ -117,10 +131,18 @@ internal fun LifecycleScreen(
             } else {
                 LifecycleCard(emphasized = true) {
                     Text(stringResource(R.string.operations_lease_label, lease.occupant, lease.room), style = MaterialTheme.typography.titleMedium)
-                    Text(state.agreement?.term ?: lease.since, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (page != OperationsPage.Renewal) {
+                        val period = currentAgreement?.period
+                        val summary = if (period != null) {
+                            stringResource(R.string.operations_period, period.startsOn.operationDateLabel(), period.lastDay.operationDateLabel())
+                        } else currentAgreement?.term?.takeIf(String::isNotBlank) ?: lease.since
+                        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 when (page) {
-                    OperationsPage.Renewal -> RenewalSummary(state.renewal)
+                    OperationsPage.Renewal -> RenewalSummary(currentAgreement, renewal, lease.linked) {
+                        onNavigate(OperationsPage.AgreementHistory)
+                    }
                     OperationsPage.Checkout -> {
                         val checkout = state.checkout
                         val status = checkout?.status
@@ -150,39 +172,111 @@ internal fun LifecycleScreen(
         }
     }
 
-    if (wantsRenewal && lease != null) {
-        LifecycleDateDialog(
-            title = R.string.operations_send_renewal,
-            rent = lease.rent,
+    if (wantsRenewal && lease != null && currentAgreement?.period != null) {
+        RenewalOfferDialog(
+            currentAgreement,
             onDismiss = { wantsRenewal = false },
-            onSend = { date, value, _ -> onAction(OperationsAction.ProposeRenewal(date, value)); wantsRenewal = false },
+            onSend = { lastDay, rent ->
+                wantsRenewal = false
+                onAction(OperationsAction.ProposeRenewal(lease.id, currentAgreement.version, lastDay, rent))
+            },
         )
     }
+    if (lease != null && renewal?.status == AgreementStatus.Proposed) {
+        renewalDecision?.let { accept ->
+            RenewalDecisionDialog(renewal, accept, { renewalDecision = null }) {
+                renewalDecision = null
+                onAction(OperationsAction.DecideRenewal(lease.id, renewal.version, accept))
+            }
+        }
+        if (recordExternalRenewal) {
+            LeaseNoteDialog(
+                R.string.operations_renewal_external_accept, R.string.operations_renewal_external_note,
+                onDismiss = { recordExternalRenewal = false },
+            ) { evidence ->
+                recordExternalRenewal = false
+                onAction(OperationsAction.RecordExternalRenewalAcceptance(lease.id, renewal.version, evidence))
+            }
+        }
+    }
     if (wantsCheckout) {
-        LifecycleDateDialog(
-            title = R.string.operations_propose_checkout,
-            rent = null,
+        CheckoutDateDialog(
             onDismiss = { wantsCheckout = false },
-            onSend = { date, _, note -> onAction(OperationsAction.ProposeCheckout(date, note)); wantsCheckout = false },
+            onSend = { date, note -> onAction(OperationsAction.ProposeCheckout(date, note)); wantsCheckout = false },
         )
     }
 }
 
 @Composable
-private fun RenewalSummary(renewal: RenewalProposal?) {
+private fun RenewalSummary(
+    current: OperationAgreement?,
+    renewal: OperationAgreement?,
+    linked: Boolean,
+    onHistory: () -> Unit,
+) {
+    val acceptedIsCurrent = renewal?.status == AgreementStatus.Accepted && renewal.version == current?.version
     LifecycleCard {
-        Text(stringResource(R.string.operations_renewal_proposal), style = MaterialTheme.typography.titleMedium)
-        if (renewal == null) {
-            Text(stringResource(R.string.operations_renewal_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.operations_renewal_current), style = MaterialTheme.typography.titleMedium)
+        if (current?.period == null) {
+            Text(stringResource(R.string.operations_renewal_dates_unavailable), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Text(stringResource(R.string.operations_renewal_terms, renewal.endDate, formatNumber(renewal.rent)))
-            Text(stringResource(when (renewal.status) {
-                RenewalStatus.Proposed -> R.string.operations_renewal_pending
-                RenewalStatus.Accepted -> R.string.operations_renewal_accepted
-                RenewalStatus.Declined -> R.string.operations_renewal_declined
-            }), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            RenewalTerms(current)
+            if (acceptedIsCurrent) {
+                Text(
+                    stringResource(R.string.operations_renewal_accepted),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
     }
+    if (!acceptedIsCurrent) {
+        LifecycleCard {
+            Text(stringResource(R.string.operations_renewal_proposal), style = MaterialTheme.typography.titleMedium)
+            if (renewal == null) {
+                Text(stringResource(R.string.operations_renewal_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                RenewalTerms(renewal)
+                Text(stringResource(when (renewal.status) {
+                    AgreementStatus.Proposed -> if (linked) R.string.operations_renewal_pending else R.string.operations_renewal_external_pending
+                    AgreementStatus.Accepted -> R.string.operations_renewal_accepted
+                    AgreementStatus.Declined -> R.string.operations_renewal_declined
+                    AgreementStatus.Superseded -> R.string.ops_lease_agreement_superseded
+                    AgreementStatus.Expired -> R.string.ops_lease_agreement_expired
+                    AgreementStatus.Draft -> R.string.ops_lease_agreement_draft
+                }), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+    if (current != null) {
+        RentoraButton(
+            stringResource(R.string.ops_lease_history), onHistory, Modifier.fillMaxWidth(),
+            kind = RentoraButtonKind.Outlined,
+        )
+    }
+}
+
+@Composable
+private fun RenewalTerms(agreement: OperationAgreement) {
+    Text(stringResource(R.string.ops_lease_version, agreement.version), style = MaterialTheme.typography.labelMedium)
+    agreement.period?.let {
+        Text(stringResource(R.string.operations_period, it.startsOn.operationDateLabel(), it.lastDay.operationDateLabel()))
+    }
+    Text(stringResource(R.string.operations_renewal_rent, formatNumber(agreement.rent)))
+    Text(stringResource(R.string.operations_renewal_deposit, formatNumber(agreement.deposit)), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (agreement.term.isNotBlank()) Text(agreement.term, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun RenewalDecisionDialog(renewal: OperationAgreement, accept: Boolean, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val label = if (accept) R.string.operations_renewal_accept else R.string.operations_renewal_decline
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(label)) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { RenewalTerms(renewal) } },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.operations_confirm)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.market_close)) } },
+    )
 }
 
 @Composable
@@ -239,23 +333,55 @@ private fun LifecycleButton(label: Int, enabled: Boolean = true, onClick: () -> 
 }
 
 @Composable
-private fun LifecycleDateDialog(title: Int, rent: Long?, onDismiss: () -> Unit, onSend: (String, Long, String) -> Unit) {
-    var date by rememberSaveable { mutableStateOf("") }
-    var amount by rememberSaveable { mutableStateOf(rent?.toString().orEmpty()) }
-    var note by rememberSaveable { mutableStateOf("") }
+private fun RenewalOfferDialog(current: OperationAgreement, onDismiss: () -> Unit, onSend: (LocalDate, Long) -> Unit) {
+    val startsOn = current.period?.endsBefore ?: return
+    var date by rememberSaveable(current.leaseId, current.version) { mutableStateOf("") }
+    var amount by rememberSaveable(current.leaseId, current.version) { mutableStateOf(current.rent.toString()) }
+    val lastDay = parseOperationDate(date)
+    val validDate = lastDay != null && lastDay >= startsOn
+    val rent = amount.toLongOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(title)) },
+        title = { Text(stringResource(R.string.operations_send_renewal)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(date, { date = it.take(10) }, label = { Text(stringResource(R.string.operations_date_input)) }, singleLine = true)
-                if (rent != null) NumberInput(amount, { amount = it }, R.string.operations_new_rent)
-                else OutlinedTextField(note, { note = it.take(500) }, label = { Text(stringResource(R.string.operations_checkout_note)) })
+                Text(stringResource(R.string.operations_renewal_starts, startsOn.operationDateLabel()))
+                OutlinedTextField(
+                    date, { date = it.take(10) }, label = { Text(stringResource(R.string.ops_lease_last_day_input)) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(), isError = date.length == 10 && !validDate,
+                    supportingText = if (date.length == 10 && !validDate) {
+                        { Text(stringResource(R.string.operations_renewal_invalid_end, startsOn.operationDateLabel())) }
+                    } else null,
+                )
+                NumberInput(amount, { amount = it }, R.string.operations_new_rent, Modifier.fillMaxWidth(), maxLength = 15)
             }
         },
         confirmButton = {
-            TextButton(enabled = date.length == 10 && (rent == null || (amount.toLongOrNull() ?: 0) > 0), onClick = {
-                onSend(date, amount.toLongOrNull() ?: 0, note)
+            TextButton(enabled = validDate && rent != null && rent in 1..MaxMoney, onClick = {
+                if (lastDay != null && rent != null) onSend(lastDay, rent)
+            }) { Text(stringResource(R.string.operations_confirm)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.market_close)) } },
+    )
+}
+
+@Composable
+private fun CheckoutDateDialog(onDismiss: () -> Unit, onSend: (String, String) -> Unit) {
+    var date by rememberSaveable { mutableStateOf("") }
+    var note by rememberSaveable { mutableStateOf("") }
+    val validDate = parseOperationDate(date) != null
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.operations_propose_checkout)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(date, { date = it.take(10) }, label = { Text(stringResource(R.string.operations_date_input)) }, singleLine = true)
+                OutlinedTextField(note, { note = it.take(500) }, label = { Text(stringResource(R.string.operations_checkout_note)) })
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = validDate, onClick = {
+                onSend(date.trim(), note)
             }) { Text(stringResource(R.string.operations_confirm)) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.market_close)) } },

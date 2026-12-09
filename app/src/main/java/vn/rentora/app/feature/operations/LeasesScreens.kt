@@ -86,12 +86,13 @@ internal fun LeaseAndMaintenanceScreen(
     onNavigate: (OperationsPage) -> Unit,
     onAction: (OperationsAction) -> Unit,
     onBack: () -> Unit,
+    onClaimInvite: (String) -> String?,
 ) {
     when (page) {
         OperationsPage.Leases -> LeaseList(state.leases, host, onNavigate, onAction)
         OperationsPage.LeaseDetail -> LeaseDetails(state.lease, host, onNavigate, onBack)
         OperationsPage.AddLease -> AddLease(state.feedback, host, onAction, onBack)
-        OperationsPage.Invite -> LeaseInvite(state, host, onNavigate, onAction, onBack)
+        OperationsPage.Invite -> LeaseInvite(state, host, onNavigate, onAction, onBack, onClaimInvite)
         OperationsPage.Agreement -> LeaseAgreement(state, host, onNavigate, onAction, onBack)
         OperationsPage.AgreementHistory -> AgreementHistory(state, onBack)
         OperationsPage.CreateAgreement -> CreateAgreement(state, host, onAction, onBack)
@@ -202,7 +203,7 @@ private fun LeaseListCard(lease: OperationLease, host: Boolean, onOpen: (Operati
             val (label, destination) = when {
                 waiting -> R.string.ops_lease_handover to OperationsPage.Handover
                 pendingTerms -> R.string.ops_lease_agreement to OperationsPage.Agreement
-                !lease.linked && host -> R.string.ops_lease_invite_link to OperationsPage.Invite
+                host && lease.canLinkExternal() -> R.string.ops_lease_invite_link to OperationsPage.Invite
                 active && host -> R.string.ops_lease_agreement to OperationsPage.Agreement
                 else -> R.string.ops_lease_details to OperationsPage.LeaseDetail
             }
@@ -243,7 +244,7 @@ private fun LeaseDetails(
         LeaseAction(R.string.ops_lease_agreement, kind = RentoraButtonKind.Outlined) {
             onNavigate(OperationsPage.Agreement)
         }
-        if (host && !lease.linked) {
+        if (host && lease.canLinkExternal()) {
             LeaseAction(R.string.ops_lease_invite_link, kind = RentoraButtonKind.Outlined) {
                 onNavigate(OperationsPage.Invite)
             }
@@ -281,15 +282,17 @@ private fun AddLease(
     var external by rememberSaveable { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
     val amount = rent.toLongOrNull() ?: 0L
-    val canSubmit = occupant.isNotBlank() && room.isNotBlank() && property.isNotBlank() && date.isNotBlank() && amount > 0
+    val startsOn = parseOperationDate(date)
+    val canSubmit = occupant.isNotBlank() && room.isNotBlank() && property.isNotBlank() && startsOn != null && amount in 1..MaxMoney
     LeaseReturnAfterSave(submitted, feedback, onBack)
     LeaseFrame(
         title = R.string.ops_lease_create,
         onBack = onBack,
         footer = {
             if (host) LeaseAction(R.string.ops_lease_create, enabled = canSubmit) {
+                startsOn ?: return@LeaseAction
                 submitted = true
-                onAction(OperationsAction.AddLease(occupant.trim(), property.trim(), room.trim(), date.trim(), amount, !external))
+                onAction(OperationsAction.AddLease(occupant.trim(), property.trim(), room.trim(), startsOn, amount, !external))
             }
         },
     ) {
@@ -300,7 +303,8 @@ private fun AddLease(
         LeaseInput(R.string.ops_lease_person, occupant) { occupant = it.take(100) }
         LeaseInput(R.string.ops_lease_property, property) { property = it.take(100) }
         LeaseInput(R.string.ops_lease_room, room) { room = it.take(32) }
-        LeaseInput(R.string.ops_lease_start_date, date) { date = it.take(10) }
+        LeaseInput(R.string.ops_lease_start_date_input, date) { date = it.take(10) }
+        if (date.length == 10 && startsOn == null) LeaseSecondary(stringResource(R.string.operations_date_invalid))
         LeaseInput(R.string.ops_lease_monthly_rent_label, rent, numeric = true) { rent = it.take(15).filter(Char::isDigit) }
         LeaseCheck(stringResource(R.string.ops_lease_external_tenant), external, onToggle = { external = it })
     }
@@ -313,61 +317,74 @@ private fun LeaseInvite(
     onNavigate: (OperationsPage) -> Unit,
     onAction: (OperationsAction) -> Unit,
     onBack: () -> Unit,
+    onClaimInvite: (String) -> String?,
 ) {
-    val lease = state.lease
-    var value by remember { mutableStateOf("") }
-    var sent by remember { mutableStateOf(false) }
-    var claimed by remember { mutableStateOf(false) }
-    LaunchedEffect(state.feedback) {
-        if (state.feedback == OperationFeedback.Saved) {
-            if (host) sent = true else if (value.isNotBlank()) claimed = true
-        }
-    }
+    val lease = state.lease?.takeIf { host && it.canLinkExternal() }
+    val invitation = lease?.id?.let(state.invitations::get)
+    var value by remember(lease?.id) { mutableStateOf(invitation?.intendedEmail.orEmpty()) }
+    var claimedLeaseId by rememberSaveable { mutableStateOf<String?>(null) }
+    var claimFailed by rememberSaveable { mutableStateOf(false) }
+    val claimedLease = state.leases.firstOrNull { it.id == claimedLeaseId }
     LeaseFrame(
         title = if (host) R.string.ops_lease_invite_link else R.string.ops_lease_invite_redeem,
         onBack = onBack,
         footer = {
-            if (host && lease != null && !lease.linked && !sent) {
+            if (lease != null) {
                 LeaseAction(R.string.ops_lease_invite_send, enabled = value.contains('@')) {
-                    onAction(OperationsAction.SendInvite(value.trim()))
+                    onAction(OperationsAction.SendInvite(lease.id, value))
                 }
-            } else if (!host && !claimed) {
+            } else if (!host && claimedLease == null) {
                 LeaseAction(R.string.ops_lease_invite_submit, enabled = value.isNotBlank()) {
-                    onAction(OperationsAction.ClaimInvite(value.trim()))
+                    val linkedId = onClaimInvite(value)
+                    claimFailed = linkedId == null
+                    claimedLeaseId = linkedId
+                    if (linkedId != null) value = ""
                 }
             }
         },
     ) {
         if (!host) {
-            if (claimed) {
+            if (claimedLease != null) {
                 RentoraFeedback(
                     title = stringResource(R.string.ops_lease_invite_claimed),
-                    message = stringResource(R.string.ops_lease_invite_claimed_message),
+                    message = stringResource(R.string.ops_lease_invite_claimed_message, claimedLease.room),
                     modifier = Modifier.fillMaxWidth(),
                     tone = RentoraTone.Success,
                 )
                 LeaseAction(R.string.ops_lease_details, kind = RentoraButtonKind.Outlined) {
+                    onAction(OperationsAction.SelectLease(claimedLease.id))
                     onNavigate(OperationsPage.LeaseDetail)
                 }
             } else {
                 LeaseSecondary(stringResource(R.string.ops_lease_invite_code_hint))
-                LeaseInput(R.string.ops_lease_invite_code, value) { value = it.take(80) }
+                LeaseInput(R.string.ops_lease_invite_code, value) {
+                    value = it.take(80)
+                    claimFailed = false
+                }
+                if (claimFailed) {
+                    RentoraFeedback(
+                        title = stringResource(R.string.ops_lease_invite_unavailable),
+                        message = stringResource(R.string.ops_lease_invite_unavailable_help),
+                        modifier = Modifier.fillMaxWidth(),
+                        tone = RentoraTone.Error,
+                    )
+                }
             }
-        } else if (lease != null && !lease.linked) {
+        } else if (lease != null) {
             LeaseHeading(lease.occupant)
             LeaseSecondary(stringResource(R.string.ops_lease_invite_message, lease.room))
             LeaseInput(R.string.ops_lease_invite_email, value, keyboardType = KeyboardType.Email) {
                 value = it.take(254)
-                sent = false
             }
-            if (sent) {
+            invitation?.takeIf { it.intendedEmail == value.normalizedInviteEmail() }?.let { active ->
+                val code = active.code ?: return@let
                 RentoraFeedback(
                     title = stringResource(R.string.ops_lease_invite_sent),
-                    message = state.invitationCode?.let { stringResource(R.string.ops_lease_invite_mock_code, it) }
-                        ?: stringResource(R.string.ops_lease_invite_sent_message),
+                    message = stringResource(R.string.ops_lease_invite_mock_code, code),
                     modifier = Modifier.fillMaxWidth(),
                     tone = RentoraTone.Success,
                 )
+                LeaseSecondary(stringResource(R.string.ops_lease_invite_deadline, HoldDeadlineDisplay.format(active.expiresAt)))
             }
         } else {
             LeaseUnavailable()
@@ -393,7 +410,9 @@ private fun LeaseAgreement(
             LeaseUnavailable()
             return@LeaseFrame
         }
-        val agreement = latest?.takeUnless {
+        val agreement = if (lease.status == LeaseStatus.Active || lease.status == LeaseStatus.Ended) {
+            state.currentAgreement
+        } else latest?.takeUnless {
             it.status == AgreementStatus.Accepted && hold != null &&
                 (hold.status == LeaseHoldStatus.Released || hold.agreementVersion != it.version)
         }
@@ -478,10 +497,14 @@ private fun CreateAgreement(
     val lease = state.lease
     var rent by rememberSaveable(lease?.id) { mutableStateOf(lease?.rent?.toString().orEmpty()) }
     var deposit by rememberSaveable(lease?.id) { mutableStateOf(state.agreement?.deposit?.toString().orEmpty()) }
+    var lastDay by rememberSaveable(lease?.id) { mutableStateOf("") }
     var term by rememberSaveable(lease?.id) { mutableStateOf("") }
     var submitted by remember { mutableStateOf(false) }
     val rentAmount = rent.toLongOrNull()
     val depositAmount = deposit.toLongOrNull()
+    val startsOn = lease?.plannedStartOn
+    val parsedLastDay = parseOperationDate(lastDay)
+    val validPeriod = startsOn != null && parsedLastDay != null && parsedLastDay >= startsOn
     val canOffer = host && lease?.status == LeaseStatus.PendingTerms && state.leaseHold?.status == LeaseHoldStatus.Held &&
         state.agreement?.status != AgreementStatus.Proposed
     LeaseReturnAfterSave(submitted, state.feedback, onBack)
@@ -492,23 +515,27 @@ private fun CreateAgreement(
             if (canOffer) {
                 LeaseAction(
                     R.string.ops_lease_propose_agreement,
-                    enabled = rentAmount != null && rentAmount > 0 && depositAmount != null && term.isNotBlank(),
+                    enabled = rentAmount != null && rentAmount in 1..MaxMoney &&
+                        depositAmount != null && depositAmount in 0..MaxMoney && validPeriod,
                 ) {
-                    if (rentAmount != null && depositAmount != null) {
+                    if (rentAmount != null && depositAmount != null && parsedLastDay != null) {
                         submitted = true
-                        onAction(OperationsAction.ProposeAgreement(rentAmount, depositAmount, term.trim()))
+                        onAction(OperationsAction.ProposeAgreement(rentAmount, depositAmount, term.trim(), parsedLastDay))
                     }
                 }
             }
         },
     ) {
-        if (!canOffer) {
+        if (!canOffer || startsOn == null) {
             LeaseUnavailable()
             return@LeaseFrame
         }
         LeaseInput(R.string.ops_lease_monthly_rent_label, rent, numeric = true) { rent = it.take(15).filter(Char::isDigit) }
         LeaseInput(R.string.ops_lease_deposit, deposit, numeric = true) { deposit = it.take(15).filter(Char::isDigit) }
-        LeaseInput(R.string.ops_lease_term, term) { term = it.take(160) }
+        LeaseData(R.string.ops_lease_start_date, startsOn.operationDateLabel())
+        LeaseInput(R.string.ops_lease_last_day_input, lastDay) { lastDay = it.take(10) }
+        if (lastDay.length == 10 && !validPeriod) LeaseSecondary(stringResource(R.string.operations_date_invalid))
+        LeaseInput(R.string.ops_lease_terms_note, term) { term = it.take(160) }
     }
 }
 
@@ -606,7 +633,7 @@ private fun LeaseInitialMeters(lease: OperationLease, onAction: (OperationsActio
 }
 
 @Composable
-private fun LeaseNoteDialog(title: Int, label: Int, onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
+internal fun LeaseNoteDialog(title: Int, label: Int, onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
     var note by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -676,7 +703,13 @@ private fun AgreementSummary(agreement: OperationAgreement) {
     LeaseCard(tinted = true) {
         LeaseData(R.string.ops_lease_monthly_rent_label, leaseMoney(agreement.rent))
         LeaseData(R.string.ops_lease_deposit, leaseMoney(agreement.deposit))
-        LeaseData(R.string.ops_lease_term, agreement.term)
+        val period = agreement.period
+        if (period != null) {
+            LeaseData(R.string.ops_lease_term, stringResource(R.string.operations_period, period.startsOn.operationDateLabel(), period.lastDay.operationDateLabel()))
+            if (agreement.term.isNotBlank()) LeaseData(R.string.ops_lease_terms_note, agreement.term)
+        } else if (agreement.term.isNotBlank()) {
+            LeaseData(R.string.ops_lease_term, agreement.term)
+        }
     }
 }
 

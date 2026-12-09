@@ -468,7 +468,7 @@ private fun NavHostController.switchTab(route: String) = navigate(route) {
     restoreState = true
 }
 
-private fun NavHostController.open(route: String) = navigate(route) { launchSingleTop = true }
+private fun NavHostController.open(route: String) = navigate(route)
 
 private fun demoConversation(listingId: String) = when (listingId) {
     "cau-giay" -> "hoa"

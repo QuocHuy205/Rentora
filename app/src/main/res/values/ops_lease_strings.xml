@@ -33,6 +33,8 @@
     <string name="ops_lease_details">Xem chi tiết</string>
     <string name="ops_lease_details_title">Chi tiết kỳ thuê</string>
     <string name="ops_lease_start_date">Ngày bắt đầu</string>
+    <string name="ops_lease_start_date_input">Ngày bắt đầu (YYYY-MM-DD)</string>
+    <string name="ops_lease_last_day_input">Ngày cuối kỳ (YYYY-MM-DD)</string>
     <string name="ops_lease_person">Họ và tên người thuê</string>
     <string name="ops_lease_property">Nhà trọ</string>
     <string name="ops_lease_room">Phòng</string>
@@ -47,13 +49,15 @@
     <string name="ops_lease_invite_message">Gửi lời mời để người thuê liên kết tài khoản với hồ sơ %1$s.</string>
     <string name="ops_lease_invite_send">Tạo lời mời</string>
     <string name="ops_lease_invite_sent">Đã tạo lời mời mô phỏng</string>
-    <string name="ops_lease_invite_sent_message">Lời mời đã tạo trong bản thử nghiệm.</string>
     <string name="ops_lease_invite_mock_code">Mã dùng thử: %1$s</string>
+    <string name="ops_lease_invite_deadline">Dùng một lần, có hiệu lực đến %1$s (giờ Việt Nam).</string>
     <string name="ops_lease_invite_code">Mã lời mời</string>
     <string name="ops_lease_invite_code_hint">Nhập mã liên kết dùng thử để mở hồ sơ thuê của bạn.</string>
     <string name="ops_lease_invite_submit">Xác nhận liên kết</string>
     <string name="ops_lease_invite_claimed">Đã liên kết hồ sơ thuê</string>
-    <string name="ops_lease_invite_claimed_message">Bạn có thể mở chi tiết kỳ thuê trong bản thử nghiệm.</string>
+    <string name="ops_lease_invite_claimed_message">Bạn đã có quyền mở hồ sơ %1$s trong bản thử nghiệm.</string>
+    <string name="ops_lease_invite_unavailable">Không thể dùng lời mời này</string>
+    <string name="ops_lease_invite_unavailable_help">Kiểm tra mã và tài khoản đang đăng nhập hoặc liên hệ chủ trọ để nhận lời mời mới.</string>
 
     <string name="ops_lease_agreement">Điều khoản</string>
     <string name="ops_lease_agreement_title">Điều khoản &amp; Bàn giao</string>
@@ -92,6 +96,7 @@
     <string name="ops_lease_version">Phiên bản v1.%1$d</string>
     <string name="ops_lease_deposit">Tiền cọc (sổ cọc riêng)</string>
     <string name="ops_lease_term">Thời hạn cam kết</string>
+    <string name="ops_lease_terms_note">Ghi chú điều khoản</string>
     <string name="ops_lease_handover">Bàn giao</string>
     <string name="ops_lease_prepare_handover">Chuẩn bị bàn giao</string>
     <string name="ops_lease_handover_checklist">Điều kiện bàn giao</string>

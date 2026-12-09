@@ -1,5 +1,7 @@
 package vn.rentora.app.feature.operations
 
+import java.time.Instant
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -66,7 +68,7 @@ class OperationsScopeTest {
     @Test
     fun switchingLeasePreservesTheExistingProposalAndPreventsCrossLeaseCheckout() {
         val initial = fixture()
-        val renewed = reduceOperations(initial, OperationsAction.ProposeRenewal("2027-01-15", 100), host = true)
+        val renewed = reduceOperations(initial, OperationsAction.ProposeRenewal(ParticipantLeaseId, 1, LocalDate.of(2027, 1, 15), 100), host = true)
         val proposed = reduceOperations(renewed, OperationsAction.ProposeCheckout("2026-12-31", ""), host = true)
         val scheduled = reduceOperations(proposed, OperationsAction.ScheduleCheckout, host = true)
         val other = reduceOperations(scheduled, OperationsAction.SelectLease(OtherLease), host = true)
@@ -77,7 +79,7 @@ class OperationsScopeTest {
         assertEquals(LeaseStatus.Active, attemptedClose.lease?.status)
 
         val switchedBack = reduceOperations(attemptedClose, OperationsAction.SelectLease(ParticipantLeaseId), host = true)
-        assertEquals(RenewalStatus.Proposed, switchedBack.renewal?.status)
+        assertEquals(AgreementStatus.Proposed, switchedBack.renewal?.status)
         assertEquals(CheckoutStatus.Scheduled, switchedBack.checkout?.status)
         assertEquals(LeaseStatus.Ended, reduceOperations(switchedBack, OperationsAction.FinishOccupancy(true), host = true).lease?.status)
     }
@@ -103,9 +105,12 @@ class OperationsScopeTest {
 
     private fun fixture(participantStatus: LeaseStatus = LeaseStatus.Active) = OperationsUiState(
         leases = listOf(
-            OperationLease(ParticipantLeaseId, "Tenant", "House A", RoomLabel, "01/01/2026", 100, participantStatus),
+            OperationLease(ParticipantLeaseId, "Tenant", "House A", RoomLabel, "01/01/2026", 100, participantStatus,
+                currentAgreementVersion = 1, renterAccountId = mockInviteRecipient().accountId),
             OperationLease(OtherLease, "Other tenant", "House B", RoomLabel, "01/01/2026", 200, LeaseStatus.Active),
         ),
+        agreements = listOf(OperationAgreement(ParticipantLeaseId, 1, 100, 50, "", AgreementStatus.Accepted, period = Period)),
+        leaseHolds = listOf(OperationLeaseHold("own-hold", ParticipantLeaseId, Instant.EPOCH, LeaseHoldStatus.Confirmed, agreementVersion = 1, period = Period)),
         invoices = listOf(
             OperationInvoice("own-invoice", ParticipantLeaseId, RoomLabel, "12/2026", 100, 0, 0, InvoiceStatus.Issued),
             OperationInvoice("other-invoice", OtherLease, RoomLabel, "12/2026", 200, 0, 0, InvoiceStatus.Issued),
@@ -125,5 +130,6 @@ class OperationsScopeTest {
     private companion object {
         const val OtherLease = "lease-other"
         const val RoomLabel = "P.301"
+        val Period = LeaseTerm(LocalDate.of(2026, 1, 1), LocalDate.of(2027, 1, 1))
     }
 }

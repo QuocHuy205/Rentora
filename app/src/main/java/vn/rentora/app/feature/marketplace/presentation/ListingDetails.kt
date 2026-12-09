@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.domain.Listing
+import vn.rentora.app.feature.marketplace.domain.ListingCosts
 import vn.rentora.app.feature.marketplace.domain.ListingFeed
 import vn.rentora.app.feature.marketplace.domain.PhotoCategory
 import vn.rentora.core.designsystem.RentoraIcon
@@ -156,7 +157,19 @@ internal fun ListingDetailsScreen(
                         Text(stringResource(R.string.market_approx_address, listing.areaName), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                CostSection(listing)
+                ListingCostSection(
+                    listing.id,
+                    ListingCosts(
+                        listing.rent.toLong(),
+                        listing.deposit.toLong(),
+                        listing.fixedServiceFee.toLong(),
+                        listing.electricityPerKwh.toLong(),
+                        listing.waterPerPerson.toLong(),
+                    ),
+                    listing.maxOccupants,
+                    Modifier.padding(16.dp),
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 DetailSection {
                     Text(stringResource(R.string.market_rules), style = MaterialTheme.typography.titleLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -174,40 +187,48 @@ internal fun ListingDetailsScreen(
 }
 
 @Composable
-private fun CostSection(listing: Listing) {
-    var electricity by rememberSaveable(listing.id) { mutableIntStateOf(100) }
-    var occupants by rememberSaveable(listing.id) { mutableIntStateOf(1) }
-    var editing by rememberSaveable(listing.id) { mutableStateOf(false) }
-    val electricityEstimate = listing.electricityPerKwh.toLong() * electricity
-    val waterEstimate = listing.waterPerPerson.toLong() * occupants
-    val monthly = listing.rent + listing.fixedServiceFee + electricityEstimate + waterEstimate
-    DetailSection {
+internal fun ListingCostSection(
+    listingId: String,
+    costs: ListingCosts,
+    maxOccupants: Int,
+    modifier: Modifier,
+) {
+    var electricity by rememberSaveable(listingId) { mutableIntStateOf(100) }
+    var occupants by rememberSaveable(listingId) { mutableIntStateOf(1) }
+    var editing by rememberSaveable(listingId) { mutableStateOf(false) }
+    val estimate = costs.estimate(electricity, occupants)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.market_monthly_cost_heading), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.market_fixed_cost_heading), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        CostLine(stringResource(R.string.market_rent_cost), listing.rent)
-        CostLine(stringResource(R.string.market_service_fee), listing.fixedServiceFee)
+        CostLine(stringResource(R.string.market_rent_cost), costs.rent)
+        CostLine(stringResource(R.string.market_service_fee), costs.fixedServiceFee)
         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.market_variable_cost_heading), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(onClick = { editing = true }) { Text(stringResource(R.string.market_modify_cost)) }
         }
-        CostLine(stringResource(R.string.market_electricity_cost), electricityEstimate, estimated = true)
-        Text(stringResource(R.string.market_electricity_calculation, formatNumber(listing.electricityPerKwh), electricity), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-        CostLine(stringResource(R.string.market_water_cost), waterEstimate, estimated = true)
-        Text(stringResource(R.string.market_water_calculation, formatNumber(listing.waterPerPerson), occupants), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        CostLine(stringResource(R.string.market_electricity_cost), estimate.electricity, estimated = true)
+        costs.electricityPerKwh?.let {
+            Text(stringResource(R.string.market_electricity_calculation, formatNumber(it), electricity), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        CostLine(stringResource(R.string.market_water_cost), estimate.water, estimated = true)
+        costs.waterPerPerson?.let {
+            Text(stringResource(R.string.market_water_calculation, formatNumber(it), occupants), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
         Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(12.dp)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                CostLine(stringResource(R.string.market_total_cost), monthly, estimated = true)
-                Text(stringResource(R.string.market_total_cost_caption), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                CostLine(stringResource(R.string.market_total_cost), estimate.monthly, estimated = true)
+                val caption = if (estimate.monthly == null) R.string.market_total_cost_missing else R.string.market_total_cost_caption
+                Text(stringResource(caption), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
             }
         }
-        CostLine(stringResource(R.string.market_deposit_once), listing.deposit)
+        CostLine(stringResource(R.string.market_deposit_once), costs.deposit)
         Text(stringResource(R.string.market_deposit_help), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
     }
     if (editing) {
         var units by rememberSaveable { mutableStateOf(electricity.toString()) }
         var residents by rememberSaveable { mutableStateOf(occupants.toString()) }
-        val valid = units.toIntOrNull() != null && residents.toIntOrNull() in 1..listing.maxOccupants
+        val valid = units.toIntOrNull() != null && residents.toIntOrNull() in 1..maxOccupants
         AlertDialog(
             onDismissRequest = { editing = false },
             title = { Text(stringResource(R.string.market_modify_cost)) },
@@ -236,11 +257,16 @@ private fun DetailSection(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun CostLine(label: String, amount: Number, estimated: Boolean = false) {
-    val money = stringResource(R.string.market_money, formatNumber(amount))
+private fun CostLine(label: String, amount: Number?, estimated: Boolean = false) {
+    val value = if (amount == null) {
+        stringResource(R.string.market_cost_unknown)
+    } else {
+        val money = stringResource(R.string.market_money, formatNumber(amount))
+        if (estimated) stringResource(R.string.market_cost_estimate, money) else money
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
         Text(label, Modifier.weight(1f))
-        Text(if (estimated) stringResource(R.string.market_cost_estimate, money) else money, style = MaterialTheme.typography.labelLarge)
+        Text(value, style = MaterialTheme.typography.labelLarge)
     }
 }
 

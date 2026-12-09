@@ -2,6 +2,8 @@ package vn.rentora.app.feature.operations
 
 import java.time.Instant
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 
 enum class OperationsPage {
     Leases, LeaseDetail, AddLease, Invite, Agreement, AgreementHistory, CreateAgreement, Handover,
@@ -23,7 +25,9 @@ enum class MeterKind { Electricity, Water }
 
 enum class OperationPaymentMethod { Cash, BankTransfer }
 
-enum class OperationFeedback { Saved, AccessDenied, Invalid, Conflict, Unavailable, HoldExpired, RoomUnavailable, RoomStillOccupied }
+enum class OperationFeedback {
+    Saved, AccessDenied, Invalid, Conflict, Unavailable, HoldExpired, RoomUnavailable, RoomStillOccupied, RenewalScheduleConflict,
+}
 
 data class OperationLease(
     val id: String,
@@ -35,6 +39,9 @@ data class OperationLease(
     val status: LeaseStatus,
     val linked: Boolean = true,
     val requestOrigin: ApprovedLeaseRequest? = null,
+    val plannedStartOn: LocalDate? = null,
+    val currentAgreementVersion: Int? = null,
+    val renterAccountId: String? = null,
 )
 
 data class ApprovedLeaseRequest(
@@ -50,6 +57,14 @@ data class ApprovedLeaseRequest(
     val occupants: Int = 1,
 )
 
+data class OperationLeaseInvitation(
+    val leaseId: String,
+    val intendedEmail: String,
+    val code: String?,
+    val expiresAt: Instant,
+    val claimedBy: String? = null,
+)
+
 data class OperationAgreement(
     val leaseId: String,
     val version: Int,
@@ -58,7 +73,25 @@ data class OperationAgreement(
     val term: String,
     val status: AgreementStatus,
     val externalAcceptanceNote: String? = null,
+    val period: LeaseTerm? = null,
+    val renewsVersion: Int? = null,
 )
+
+data class LeaseTerm(val startsOn: LocalDate, val endsBefore: LocalDate) {
+    val lastDay: LocalDate get() = endsBefore.minusDays(1)
+
+    fun overlaps(other: LeaseTerm): Boolean = startsOn < other.endsBefore && other.startsOn < endsBefore
+}
+
+private val OperationDateFormat = DateTimeFormatter.ofPattern("dd/MM/uuuu")
+
+internal fun LocalDate.operationDateLabel(): String = format(OperationDateFormat)
+
+internal fun parseOperationDate(input: String): LocalDate? = try {
+    LocalDate.parse(input.trim())
+} catch (_: DateTimeParseException) {
+    null
+}
 
 data class OperationLeaseHold(
     val id: String,
@@ -69,6 +102,7 @@ data class OperationLeaseHold(
     val renterAcknowledged: Boolean = false,
     val externalHandoverNote: String? = null,
     val releaseReason: String? = null,
+    val period: LeaseTerm? = null,
 )
 
 data class OperationMeter(
@@ -117,10 +151,6 @@ data class OperationTicket(
     val replies: List<String> = emptyList(),
 )
 
-enum class RenewalStatus { Proposed, Accepted, Declined }
-
-data class RenewalProposal(val endDate: String, val rent: Long, val status: RenewalStatus)
-
 enum class CheckoutStatus { Proposed, Scheduled, OccupancyEnded }
 
 data class CheckoutProposal(val date: String, val note: String, val status: CheckoutStatus)
@@ -140,32 +170,36 @@ data class OperationsUiState(
     val selectedMeterId: String? = null,
     val selectedInvoiceId: String? = null,
     val selectedTicketId: String? = null,
-    val renewals: Map<String, RenewalProposal> = emptyMap(),
     val checkouts: Map<String, CheckoutProposal> = emptyMap(),
     val settlements: Map<String, SettlementSnapshot> = emptyMap(),
     val ledgerRevisions: Map<String, Long> = emptyMap(),
     val feedback: OperationFeedback? = null,
-    val invitationCode: String? = null,
+    val invitations: Map<String, OperationLeaseInvitation> = emptyMap(),
 ) {
     val lease: OperationLease? get() = leases.firstOrNull { it.id == selectedLeaseId }
     val agreement: OperationAgreement? get() = agreements.filter { it.leaseId == selectedLeaseId }.maxByOrNull { it.version }
+    val currentAgreement: OperationAgreement? get() = lease?.let(::currentAgreementFor)
     val leaseHold: OperationLeaseHold? get() = leaseHolds.lastOrNull { it.leaseId == selectedLeaseId }
     val meter: OperationMeter? get() = meters.firstOrNull { it.id == selectedMeterId }
     val invoice: OperationInvoice? get() = invoices.firstOrNull { it.id == selectedInvoiceId }
     val ticket: OperationTicket? get() = tickets.firstOrNull { it.id == selectedTicketId }
-    val renewal: RenewalProposal? get() = renewals[selectedLeaseId]
+    val renewal: OperationAgreement? get() = agreements.filter { it.leaseId == selectedLeaseId && it.renewsVersion != null }.maxByOrNull { it.version }
     val checkout: CheckoutProposal? get() = checkouts[selectedLeaseId]
     val settlement: SettlementSnapshot? get() = settlements[selectedLeaseId]
+
+    internal fun currentAgreementFor(lease: OperationLease): OperationAgreement? = agreements.firstOrNull {
+        it.leaseId == lease.id && it.version == lease.currentAgreementVersion && it.status == AgreementStatus.Accepted
+    }
 }
 
 sealed interface OperationsAction {
     data class SelectLease(val id: String) : OperationsAction
-    data class AddLease(val occupant: String, val property: String, val room: String, val date: String, val rent: Long, val linked: Boolean) : OperationsAction
-    data class SendInvite(val address: String) : OperationsAction
+    data class AddLease(val occupant: String, val property: String, val room: String, val startsOn: LocalDate, val rent: Long, val linked: Boolean) : OperationsAction
+    data class SendInvite(val leaseId: String, val address: String) : OperationsAction
     data class ClaimInvite(val code: String) : OperationsAction
     data class StartLeaseHold(val leaseId: String) : OperationsAction
     data class ReleaseLeaseHold(val leaseId: String, val holdId: String, val reason: String) : OperationsAction
-    data class ProposeAgreement(val rent: Long, val deposit: Long, val term: String) : OperationsAction
+    data class ProposeAgreement(val rent: Long, val deposit: Long, val term: String, val lastDay: LocalDate) : OperationsAction
     data class DecideAgreement(val version: Int, val accept: Boolean) : OperationsAction
     data class RecordExternalAcceptance(val leaseId: String, val version: Int, val note: String) : OperationsAction
     data class RecordInitialMeters(val leaseId: String, val electricity: Int, val water: Int) : OperationsAction
@@ -185,8 +219,9 @@ sealed interface OperationsAction {
     data class CreateTicket(val title: String, val description: String, val leaseId: String, val attachmentUri: String? = null) : OperationsAction
     data class UpdateTicket(val status: TicketStatus) : OperationsAction
     data class ReplyToTicket(val text: String) : OperationsAction
-    data class ProposeRenewal(val date: String, val rent: Long) : OperationsAction
-    data class DecideRenewal(val accept: Boolean) : OperationsAction
+    data class ProposeRenewal(val leaseId: String, val currentVersion: Int, val lastDay: LocalDate, val rent: Long) : OperationsAction
+    data class DecideRenewal(val leaseId: String, val version: Int, val accept: Boolean) : OperationsAction
+    data class RecordExternalRenewalAcceptance(val leaseId: String, val version: Int, val note: String) : OperationsAction
     data class ProposeCheckout(val date: String, val note: String) : OperationsAction
     data object ScheduleCheckout : OperationsAction
     data class FinishOccupancy(val handoverComplete: Boolean) : OperationsAction
