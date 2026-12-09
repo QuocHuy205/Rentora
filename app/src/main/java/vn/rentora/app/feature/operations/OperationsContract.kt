@@ -60,7 +60,13 @@ data class OperationLease(
     val plannedStartOn: LocalDate? = null,
     val currentAgreementVersion: Int? = null,
     val renterAccountId: String? = null,
+    val managedRoom: ManagedRoomRef? = null,
 )
+
+data class ManagedRoomRef(val propertyId: String, val roomId: String)
+
+internal val OperationLease.managedRoomRef: ManagedRoomRef?
+    get() = managedRoom ?: requestOrigin?.let { ManagedRoomRef(it.propertyId, it.roomId) }
 
 data class ApprovedLeaseRequest(
     val requestId: String,

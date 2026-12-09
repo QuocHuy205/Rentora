@@ -1,16 +1,21 @@
 package vn.rentora.app.feature.management
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+import vn.rentora.app.feature.operations.OperationsUiState
 
 @Suppress("UNUSED_PARAMETER")
 fun managementRepository(
     enableConnections: Boolean = false,
     enableOperations: Boolean = false,
+    leaseState: StateFlow<OperationsUiState>? = null,
 ): ManagementRepository = UnavailableManagementRepository()
 
 private class UnavailableManagementRepository : ManagementRepository {
-    override val state = MutableStateFlow(ManagementUiState()).asStateFlow()
+    private val unavailable = ManagementUiState()
+    override val state = flowOf(unavailable)
+
+    override fun snapshot() = unavailable
 
     override suspend fun refresh() = Unit
 

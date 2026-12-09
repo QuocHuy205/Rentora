@@ -49,7 +49,6 @@ import vn.rentora.core.designsystem.RentoraIconButton
 import vn.rentora.core.designsystem.RentoraShapes
 import vn.rentora.core.designsystem.RentoraSpacing
 import vn.rentora.core.designsystem.RentoraSymbol
-import vn.rentora.core.designsystem.RentoraTopAppBar
 
 @Composable
 internal fun LifecycleScreen(
@@ -83,10 +82,7 @@ internal fun LifecycleScreen(
     val readyToEnd = inspected && readings && keysReturned
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
-        topBar = {
-            if (page == OperationsPage.Renewal) RenewalHeader(title, onBack)
-            else RentoraTopAppBar(title = title, onBack = onBack)
-        },
+        topBar = { LifecycleHeader(title, onBack) },
         bottomBar = {
             if (lease != null) {
                 Surface {
@@ -273,7 +269,7 @@ internal fun LifecycleScreen(
 }
 
 @Composable
-private fun RenewalHeader(title: String, onBack: () -> Unit) {
+private fun LifecycleHeader(title: String, onBack: () -> Unit) {
     Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         Box(Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp), contentAlignment = Alignment.Center) {
             Text(

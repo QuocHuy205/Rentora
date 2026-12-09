@@ -89,7 +89,10 @@ data class ManagementRoom(
     val status: ManagementRoomStatus,
     val version: Long = 1,
     val maintenanceNote: String? = null,
+    val hasLeaseReservation: Boolean = false,
 )
+
+internal fun ManagementRoom.preventsArchive(): Boolean = status == ManagementRoomStatus.Occupied || hasLeaseReservation
 
 enum class ManagementListingStatus { Draft, Pending, Published, Rejected, Paused, Expired }
 

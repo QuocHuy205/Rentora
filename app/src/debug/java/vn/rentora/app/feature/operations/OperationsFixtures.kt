@@ -14,13 +14,14 @@ internal fun mockInviteRecipient(): MockInviteRecipient = DemoRenter
 internal fun createOperationsState(now: Instant) = OperationsUiState(
     leases = listOf(
         OperationLease("lease-302", "Lê Văn Hùng", "Nhà trọ Kim Hoa", "P.302", "01/07/2026", 3_800_000, LeaseStatus.Active,
-            plannedStartOn = Room302Term.startsOn, currentAgreementVersion = 2),
+            plannedStartOn = Room302Term.startsOn, currentAgreementVersion = 2, managedRoom = ManagedRoomRef("kim-hoa", "P.302")),
         OperationLease("lease-201", "Phạm Thị Lan", "Nhà trọ Kim Hoa", "P.201", "01/09/2026", 3_500_000, LeaseStatus.Active,
             linked = false, plannedStartOn = LanTerm.startsOn, currentAgreementVersion = 1),
         OperationLease(ParticipantLeaseId, "Nguyễn Minh Anh", "Nhà trọ Kim Hoa", "P.301", "15/12/2026", 4_200_000, LeaseStatus.AwaitingHandover,
-            renterAccountId = DemoRenter.accountId, plannedStartOn = StudioTerm.startsOn, currentAgreementVersion = 1),
+            renterAccountId = DemoRenter.accountId, plannedStartOn = StudioTerm.startsOn, currentAgreementVersion = 1,
+            managedRoom = ManagedRoomRef("kim-hoa", "P.301")),
         OperationLease("lease-102-invite", "Nguyễn Minh Anh", "Nhà trọ Cầu Giấy", "P.102", "20/12/2026", 3_200_000, LeaseStatus.Draft,
-            linked = false, plannedStartOn = LocalDate.of(2026, 12, 20)),
+            linked = false, plannedStartOn = LocalDate.of(2026, 12, 20), managedRoom = ManagedRoomRef("cau-giay", "P.102")),
     ),
     agreements = listOf(
         OperationAgreement("lease-302", 1, 3_800_000, 3_800_000, "", AgreementStatus.Accepted, period = Room302Term),

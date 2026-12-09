@@ -35,7 +35,7 @@ pwsh -NoProfile -File .\validation\android\ui-smoke.ps1 -Phase launch -Device em
 
 Chuỗi `launch`, `market`, `moveIn`, `meterCycle`, `maintenance`, `opsAdaptivity` kiểm điện nước, hóa đơn, thu và đảo khoản, vòng đời phiếu bảo trì và bố cục với chữ 130%. `chat` và `requestReview` có thể chạy khi đang ở chế độ người thuê sau `market`.
 
-Chuỗi `launch`, `market`, `moveIn`, `checkout` kiểm xác nhận trả phòng của hai bên, mở lại hồ sơ đã kết thúc và xác nhận đề xuất đối soát giữ riêng số dư tiền thuê và tiền cọc.
+Chuỗi `launch`, `market`, `moveIn`, `checkout`, `relet` kiểm xác nhận trả phòng của hai bên, đối soát hai số dư riêng, cập nhật Tổng quan và tạo hồ sơ nháp mới cho đúng phòng đã trả. `externalCheckout` kiểm căn cứ bàn giao và căn cứ xác nhận đối soát của khách ngoài từ chế độ chủ trọ hoặc ngay sau `checkout`.
 
 ## Supabase local
 

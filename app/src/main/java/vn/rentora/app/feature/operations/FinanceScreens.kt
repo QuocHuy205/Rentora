@@ -402,7 +402,7 @@ private fun InvoiceCard(invoice: OperationInvoice, occupant: String?, host: Bool
             } else summary
             Column(summaryAction) {
                 Text(occupant?.let { stringResource(R.string.finance_room_occupant, invoice.room, it) } ?: invoice.room, style = MaterialTheme.typography.titleMedium)
-                FinanceMuted(stringResource(R.string.finance_invoice_id, invoice.id))
+                FinanceMuted(stringResource(R.string.finance_invoice_id, invoice.displayReference))
             }
             FinanceBadge(invoice.statusLabel, success = invoice.status == InvoiceStatus.Paid)
         }
@@ -443,7 +443,7 @@ private fun InvoicePage(state: OperationsUiState, host: Boolean, onNavigate: (Op
     var confirmation by remember(invoice.id) { mutableStateOf<OperationInvoice?>(null) }
     FinanceHeader(R.string.finance_invoice_detail, onBack)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(stringResource(R.string.finance_invoice_id, invoice.id), style = MaterialTheme.typography.headlineMedium)
+        Text(stringResource(R.string.finance_invoice_id, invoice.displayReference), style = MaterialTheme.typography.headlineMedium)
         FinanceMuted(stringResource(R.string.finance_room_occupant, invoice.room, stringResource(R.string.finance_invoice_period_short, invoice.period)))
         FinanceBadge(invoice.statusLabel, success = invoice.status == InvoiceStatus.Paid)
         InvoiceBreakdown(invoice)
@@ -528,7 +528,7 @@ private fun PaymentPage(state: OperationsUiState, onAction: (OperationsAction) -
         }, Modifier.fillMaxWidth())
     }) {
         FinanceCard {
-            Text(stringResource(R.string.finance_invoice_id, invoice.id), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.finance_invoice_id, invoice.displayReference), style = MaterialTheme.typography.titleMedium)
             FinanceLine(stringResource(R.string.finance_outstanding), price(invoice.outstanding.coerceAtLeast(0)))
         }
         if (invoice.outstanding > 0) {
@@ -790,6 +790,9 @@ private val MeterKind.kindLabel get() = if (this == MeterKind.Electricity) R.str
 private val MeterKind.icon get() = if (this == MeterKind.Electricity) R.drawable.finance_electricity else R.drawable.finance_water
 private val MeterKind.unit get() = if (this == MeterKind.Electricity) R.string.finance_electricity_unit else R.string.finance_water_unit
 private val OperationPaymentMethod.label get() = if (this == OperationPaymentMethod.Cash) R.string.finance_payment_cash else R.string.finance_payment_bank
+private val OperationInvoice.displayReference: String
+    get() = if (id.length == 36 && id[8] == '-') id.take(8).uppercase(Locale.ROOT) else id
+
 private val OperationInvoice.statusLabel get() = when (status) {
     InvoiceStatus.Draft -> R.string.finance_invoice_draft_status
     InvoiceStatus.Issued -> if (received > 0) R.string.finance_invoice_partial_status else R.string.finance_invoice_open_status

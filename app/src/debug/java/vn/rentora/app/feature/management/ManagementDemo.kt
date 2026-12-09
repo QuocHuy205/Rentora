@@ -5,22 +5,39 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import vn.rentora.app.BuildConfig
 import vn.rentora.app.R
+import vn.rentora.app.feature.operations.LeaseStatus
+import vn.rentora.app.feature.operations.ManagedRoomRef
+import vn.rentora.app.feature.operations.OperationsUiState
+import vn.rentora.app.feature.operations.managedRoomRef
+import vn.rentora.app.feature.operations.reservesRoom
 
 fun managementRepository(
     enableConnections: Boolean = false,
     enableOperations: Boolean = false,
-): ManagementRepository = DebugManagementRepository(enableConnections, enableOperations)
+    leaseState: StateFlow<OperationsUiState>? = null,
+): ManagementRepository = DebugManagementRepository(
+    enableConnections,
+    enableOperations,
+    leaseState ?: MutableStateFlow(OperationsUiState()),
+)
 
-private class DebugManagementRepository(enableConnections: Boolean, enableOperations: Boolean) : ManagementRepository {
+private class DebugManagementRepository(
+    enableConnections: Boolean,
+    enableOperations: Boolean,
+    private val leaseState: StateFlow<OperationsUiState>,
+) : ManagementRepository {
     private val initial = demoState(enableConnections, enableOperations)
     private val data = MutableStateFlow(initial)
-    override val state = data.asStateFlow()
+    override val state = combine(data, leaseState) { current, operations -> current.withLeaseOccupancy(operations) }
     private val lock = Mutex()
+
+    override fun snapshot() = data.value.withLeaseOccupancy(leaseState.value)
 
     override suspend fun refresh() = Unit
 
@@ -31,9 +48,9 @@ private class DebugManagementRepository(enableConnections: Boolean, enableOperat
         if (current.offline) return@withLock ManagementResult(ManagementMessage.LoadFailed)
         when (action) {
             is ManagementUiAction.SaveHouse -> saveHouse(current, action)
-            is ManagementUiAction.SaveRoom -> saveRoom(current, action)
-            is ManagementUiAction.ArchiveHouse -> archiveHouse(current, action)
-            is ManagementUiAction.ArchiveRoom -> archiveRoom(current, action)
+            is ManagementUiAction.SaveRoom -> saveRoom(current, action, current.withLeaseOccupancy(leaseState.value).rooms)
+            is ManagementUiAction.ArchiveHouse -> archiveHouse(current, action, current.withLeaseOccupancy(leaseState.value).rooms)
+            is ManagementUiAction.ArchiveRoom -> archiveRoom(current, action, current.withLeaseOccupancy(leaseState.value).rooms)
             is ManagementUiAction.UpdateMember -> updateMember(current, action)
             is ManagementUiAction.SaveListing -> saveListing(current, action)
             is ManagementUiAction.PauseListing -> pauseListing(current, action)
@@ -60,7 +77,7 @@ private class DebugManagementRepository(enableConnections: Boolean, enableOperat
         return ManagementResult(ManagementMessage.Saved, closeEditor = true)
     }
 
-    private fun saveRoom(current: ManagementUiState, action: ManagementUiAction.SaveRoom): ManagementResult {
+    private fun saveRoom(current: ManagementUiState, action: ManagementUiAction.SaveRoom, shownRooms: List<ManagementRoom>): ManagementResult {
         val input = action.input
         if (current.managedHouse(input.houseId, ManagementHouse::canManageRooms) == null) return denied()
         val old = current.rooms.find { it.id == action.room?.id && it.houseId == input.houseId && it.status != ManagementRoomStatus.Archived }
@@ -68,23 +85,25 @@ private class DebugManagementRepository(enableConnections: Boolean, enableOperat
         if (old != null && old.version != action.room?.version) return conflict()
         if (current.rooms.any { it.houseId == input.houseId && it.code.equals(input.code, ignoreCase = true) && it.id != old?.id }) return duplicate()
         if (input.code.isBlank() || input.floor < 0 || input.area <= 0 || input.capacity <= 0 || input.rent <= 0 || input.deposit < 0) return invalid()
-        if (input.status == ManagementRoomStatus.Archived || input.status == ManagementRoomStatus.Occupied && old?.status != ManagementRoomStatus.Occupied) return invalid()
-        if (old?.status == ManagementRoomStatus.Occupied && input.status != old.status) return ManagementResult(ManagementMessage.Occupied)
+        val shownStatus = old?.let { room -> shownRooms.firstOrNull { it.id == room.id && it.houseId == room.houseId }?.status }
+        if (input.status == ManagementRoomStatus.Archived || input.status == ManagementRoomStatus.Occupied && shownStatus != ManagementRoomStatus.Occupied) return invalid()
+        if (shownStatus == ManagementRoomStatus.Occupied && input.status != shownStatus) return ManagementResult(ManagementMessage.Occupied)
+        val savedStatus = if (old != null && input.status == shownStatus) old.status else input.status
         val edited = ManagementRoom(
             id = old?.id ?: newId(), houseId = input.houseId, code = input.code, floor = input.floor,
             type = input.type, area = input.area, capacity = input.capacity, rent = input.rent,
-            deposit = input.deposit, status = input.status, version = (old?.version ?: 0L) + 1,
-            maintenanceNote = old?.maintenanceNote?.takeIf { input.status == ManagementRoomStatus.Maintenance },
+            deposit = input.deposit, status = savedStatus, version = (old?.version ?: 0L) + 1,
+            maintenanceNote = old?.maintenanceNote?.takeIf { savedStatus == ManagementRoomStatus.Maintenance },
         )
         data.value = current.copy(rooms = if (old == null) current.rooms + edited else current.rooms.map { if (it.id == old.id) edited else it })
         return ManagementResult(ManagementMessage.Saved, closeEditor = true)
     }
 
-    private fun archiveHouse(current: ManagementUiState, action: ManagementUiAction.ArchiveHouse): ManagementResult {
+    private fun archiveHouse(current: ManagementUiState, action: ManagementUiAction.ArchiveHouse, shownRooms: List<ManagementRoom>): ManagementResult {
         val house = current.managedHouse(action.houseId, ManagementHouse::canEdit) ?: return denied()
         if (house.version != action.version) return conflict()
         val roomIds = current.rooms.filter { it.houseId == house.id }
-        if (roomIds.any { it.status == ManagementRoomStatus.Occupied }) return ManagementResult(ManagementMessage.Occupied)
+        if (shownRooms.any { it.houseId == house.id && it.preventsArchive() }) return ManagementResult(ManagementMessage.Occupied)
         val removedRooms = roomIds.map(ManagementRoom::id).toSet()
         data.value = current.copy(
             houses = current.houses.map { if (it.id == house.id) it.copy(archived = true, version = it.version + 1) else it },
@@ -94,11 +113,11 @@ private class DebugManagementRepository(enableConnections: Boolean, enableOperat
         return ManagementResult(ManagementMessage.Saved, closeEditor = true)
     }
 
-    private fun archiveRoom(current: ManagementUiState, action: ManagementUiAction.ArchiveRoom): ManagementResult {
-        val room = current.rooms.find { it.id == action.roomId } ?: return denied()
+    private fun archiveRoom(current: ManagementUiState, action: ManagementUiAction.ArchiveRoom, shownRooms: List<ManagementRoom>): ManagementResult {
+        val room = shownRooms.find { it.id == action.roomId } ?: return denied()
         if (current.managedHouse(room.houseId, ManagementHouse::canManageRooms) == null) return denied()
         if (room.version != action.version) return conflict()
-        if (room.status == ManagementRoomStatus.Occupied) return ManagementResult(ManagementMessage.Occupied)
+        if (room.preventsArchive()) return ManagementResult(ManagementMessage.Occupied)
         data.value = current.copy(
             rooms = current.rooms.map { if (it.id == room.id) it.archived() else it },
             listings = current.listings.map { if (it.roomId == room.id) it.closePublication() else it },
@@ -180,6 +199,20 @@ private class DebugManagementRepository(enableConnections: Boolean, enableOperat
         data.value = current.copy(verification = ManagementVerification(ManagementVerificationStatus.Pending, action.note.takeIf(String::isNotBlank)))
         return ManagementResult(ManagementMessage.Submitted)
     }
+}
+
+private fun ManagementUiState.withLeaseOccupancy(operations: OperationsUiState): ManagementUiState {
+    val byRoom = operations.leases.groupBy { it.managedRoomRef }
+    return copy(rooms = rooms.map { room ->
+        val leases = byRoom[ManagedRoomRef(room.houseId, room.id)] ?: return@map room
+        val status = when {
+            room.status == ManagementRoomStatus.Maintenance || room.status == ManagementRoomStatus.Archived -> room.status
+            leases.any { it.status == LeaseStatus.Active } -> ManagementRoomStatus.Occupied
+            leases.any { it.status == LeaseStatus.Ended } -> ManagementRoomStatus.Available
+            else -> room.status
+        }
+        room.copy(status = status, hasLeaseReservation = leases.any(operations::reservesRoom))
+    })
 }
 
 private fun ManagementUiState.managedHouse(id: String, allowed: (ManagementHouse) -> Boolean): ManagementHouse? =

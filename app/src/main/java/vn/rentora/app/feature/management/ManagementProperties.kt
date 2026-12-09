@@ -382,7 +382,7 @@ internal fun RoomDetail(
                 ManagementAction(if (listing == null) R.string.management_add_listing else R.string.management_view_listing, { onNavigate(destination) }, Modifier.fillMaxWidth(), RentoraButtonKind.Outlined)
             }
         }
-        if (canManage && room.status != ManagementRoomStatus.Occupied) {
+        if (canManage && !room.preventsArchive()) {
             ManagementAction(R.string.management_archive_room, { archive = true }, Modifier.fillMaxWidth(), RentoraButtonKind.Outlined)
         }
     }

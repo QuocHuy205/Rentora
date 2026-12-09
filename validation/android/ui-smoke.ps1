@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('launch','market','offline','notices','account','management','previewCosts','verification','report','connection','chat','viewingStates','requestReview','handoff','moveIn','invite','renewal','checkout','meterCycle','maintenance','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','opsAdaptivity','keyboard','reducedMotion')]
+    [ValidateSet('launch','market','savedRooms','offline','notices','account','management','previewCosts','verification','report','connection','chat','viewingStates','requestReview','handoff','moveIn','invite','renewal','checkout','externalCheckout','relet','meterCycle','maintenance','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','opsAdaptivity','keyboard','reducedMotion')]
     [string] $Phase = 'launch',
 
     [string] $AndroidSdk = $env:ANDROID_HOME,
@@ -73,8 +73,8 @@ function Ensure-Visible([string] $Label, [switch] $Contains, [switch] $Tappable)
     return $node
 }
 
-function Ensure-Hidden([string] $Label, [switch] $Contains) {
-    if ($null -ne (Get-Visible $Label -Contains:$Contains)) { throw "Unexpected visible control '$Label'" }
+function Ensure-Hidden([string] $Label, [switch] $Contains, [switch] $Tappable) {
+    if ($null -ne (Get-Visible $Label -Contains:$Contains -Tappable:$Tappable)) { throw "Unexpected visible control '$Label'" }
 }
 
 function Tap-Label([string] $Label, [switch] $Contains, [switch] $Tappable) {
@@ -104,6 +104,17 @@ function Scroll-To([string] $Label, [switch] $Contains, [switch] $TowardStart) {
         else { Swipe-Up }
     }
     $null = Ensure-Visible $Label -Contains:$Contains
+}
+
+function Complete-CheckoutChecklist {
+    foreach ($label in @(
+        'Đã kiểm tra hiện trạng phòng và nội thất',
+        'Đã chốt chỉ số điện, nước cuối kỳ',
+        'Đã thu hồi chìa khóa và thẻ gửi xe'
+    )) {
+        Scroll-To $label
+        Tap-Label $label
+    }
 }
 
 function Capture([string] $Name) {
@@ -151,6 +162,31 @@ switch ($Phase) {
         $null = Ensure-Visible 'Chi tiết phòng'
         $null = Ensure-Visible 'Bỏ lưu'
         'PASS filter, details and protected favorite resume after mock sign-in'
+    }
+    'savedRooms' {
+        Tap-Label 'Phòng đã lưu'
+        Tap-Label 'Tiếp tục với Google'
+        $null = Ensure-Visible 'Phòng đã lưu (3)'
+        foreach ($entry in @(
+            @('Studio ban công thoáng, gần ĐH Bách Khoa', 'Phòng đã lưu (2)'),
+            @('Phòng trọ khép kín yên tĩnh, ngõ 68 Cầu Giấy', 'Phòng đã lưu (1)')
+        )) {
+            Scroll-To $entry[0] -Contains
+            Tap-Label $entry[0] -Contains
+            $null = Ensure-Visible 'Chi tiết phòng'
+            Tap-Label 'Bỏ lưu'
+            Back
+            $null = Ensure-Visible $entry[1]
+        }
+        $null = Ensure-Visible 'Tin không còn khả dụng'
+        $null = Ensure-Visible 'Chủ trọ đã tạm ẩn hoặc tin đã hết hạn.'
+        Capture 'S06-saved-listing-withdrawn-393dp'
+        Tap-Label 'Bỏ lưu'
+        $null = Ensure-Visible 'Chưa có phòng nào được lưu'
+        Capture 'S06-saved-rooms-empty-393dp'
+        Tap-Label 'Khám phá phòng ngay'
+        $null = Ensure-Visible 'Phòng mới đăng'
+        'PASS saved listings preserve an unavailable entry and show the true empty state after removal'
     }
     'offline' {
         $wifi = (Invoke-Adb @('shell','settings','get','global','wifi_on') | Select-Object -First 1).Trim()
@@ -553,11 +589,6 @@ switch ($Phase) {
         'PASS host proposes and renter accepts version two on the same lease while version one remains available'
     }
     'checkout' {
-        $checks = @(
-            'Đã kiểm tra hiện trạng phòng và nội thất',
-            'Đã chốt chỉ số điện, nước cuối kỳ',
-            'Đã thu hồi chìa khóa và thẻ gửi xe'
-        )
         if ($null -ne (Get-Visible 'Kỳ thuê đã kích hoạt')) {
             Back
             Scroll-To 'Trả phòng'
@@ -572,7 +603,7 @@ switch ($Phase) {
             Tap-Label 'Xác nhận' -Tappable
         }
         Tap-Label 'Xác nhận ngày trả phòng'
-        foreach ($check in $checks) { Scroll-To $check; Tap-Label $check }
+        Complete-CheckoutChecklist
         $null = Ensure-Visible 'Đang chờ người thuê xác nhận bàn giao.'
         $null = Ensure-Visible 'Chưa đủ điều kiện trả phòng'
         Ensure-Hidden 'Xác nhận đã bàn giao lại'
@@ -600,7 +631,7 @@ switch ($Phase) {
         Scroll-To 'Trả phòng'
         Tap-Label 'Trả phòng'
         $null = Ensure-Visible 'Người thuê đã xác nhận bàn giao phòng.'
-        foreach ($check in $checks) { Scroll-To $check; Tap-Label $check }
+        Complete-CheckoutChecklist
         Tap-Label 'Xác nhận đã bàn giao lại'
         $null = Ensure-Visible 'Đã kết thúc chiếm dụng phòng' -Contains
         Tap-Label 'Đối soát & tiền cọc'
@@ -629,6 +660,91 @@ switch ($Phase) {
         $null = Ensure-Visible 'Đã xác nhận đề xuất. Khoản thu và hoàn trả cần ghi nhận riêng.'
         Capture 'S19-checkout-settlement-confirmed-393dp'
         'PASS both parties confirm checkout before release, and the renter confirms the versioned settlement with two separate balances'
+    }
+    'externalCheckout' {
+        if ($null -ne (Get-Visible 'Đã xác nhận đề xuất. Khoản thu và hoàn trả cần ghi nhận riêng.')) {
+            Back
+            Back
+            Tap-Label 'Tài khoản'
+            Tap-Label 'Chuyển'
+        }
+        $null = Ensure-Visible 'Tổng quan'
+        Scroll-To 'Hồ sơ thuê'
+        Tap-Label 'Hồ sơ thuê'
+        Scroll-To 'Phạm Thị Lan · P.201' -Contains
+        Tap-Label 'Phạm Thị Lan · P.201' -Contains
+        Scroll-To 'Trả phòng'
+        Tap-Label 'Trả phòng'
+        Tap-Label 'Đề xuất ngày trả phòng'
+        Tap-Label 'Ngày (YYYY-MM-DD)' -Contains
+        Invoke-Adb @('shell','input','text','2027-01-30') | Out-Null
+        Back
+        Tap-Label 'Xác nhận' -Tappable
+        Tap-Label 'Xác nhận ngày trả phòng'
+        Complete-CheckoutChecklist
+        Tap-Label 'Ghi nhận bàn giao khách ngoài' -Tappable
+        $null = Ensure-Visible 'Căn cứ nhận lại phòng' -Contains
+        Ensure-Hidden 'Xác nhận' -Tappable
+        Tap-Label 'Căn cứ nhận lại phòng' -Contains
+        Invoke-Adb @('shell','input','text','QA%sbien%sban%stra%sphong') | Out-Null
+        Back
+        Tap-Label 'Xác nhận' -Tappable
+        $null = Ensure-Visible 'Căn cứ bàn giao: QA bien ban tra phong'
+        Capture 'S19-external-checkout-evidence-393dp'
+        Tap-Label 'Đối soát & tiền cọc'
+        Tap-Label 'Gửi đề xuất đối soát'
+        Tap-Label 'Ghi nhận đối soát khách ngoài' -Tappable
+        $null = Ensure-Visible 'Căn cứ khách ngoài đồng ý đối soát' -Contains
+        Ensure-Hidden 'Xác nhận' -Tappable
+        Tap-Label 'Căn cứ khách ngoài đồng ý đối soát' -Contains
+        Invoke-Adb @('shell','input','text','QA%sdong%sy%sdoi%ssoat') | Out-Null
+        Back
+        Tap-Label 'Xác nhận' -Tappable
+        $null = Ensure-Visible 'Đã xác nhận đề xuất. Khoản thu và hoàn trả cần ghi nhận riêng.'
+        $null = Ensure-Visible 'Căn cứ xác nhận: QA dong y doi soat'
+        Capture 'S19-external-settlement-evidence-393dp'
+        'PASS host records distinct evidence for external checkout and settlement'
+    }
+    'relet' {
+        $null = Ensure-Visible 'Đã xác nhận đề xuất. Khoản thu và hoàn trả cần ghi nhận riêng.'
+        Back
+        Back
+        Tap-Label 'Khám phá'
+        if ($null -ne (Get-Visible '1 phòng phù hợp' -Contains)) { Tap-Label 'Quay lại' }
+        Tap-Label 'Studio ban công thoáng, gần ĐH Bách Khoa' -Contains
+        Tap-Label 'Yêu cầu thuê'
+        Tap-Label 'Gửi yêu cầu thuê'
+        $null = Ensure-Visible 'Mới gửi'
+        Back
+        Back
+        Back
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        Scroll-To '12/16' -TowardStart
+        $null = Ensure-Visible '3 trống' -Contains
+        Capture 'S07-occupancy-after-checkout-393dp'
+        Tap-Label 'Nhà và phòng'
+        Tap-Label 'Trống (' -Contains
+        Scroll-To 'P.301 · Studio' -Contains
+        Tap-Label 'P.301 · Studio' -Contains
+        $null = Ensure-Visible 'Chi tiết phòng'
+        $null = Ensure-Visible 'Trống'
+        Capture 'S08-room-available-after-checkout-393dp'
+        Back
+        Tap-Label 'Tin nhắn'
+        Tap-Label 'Yêu cầu'
+        Tap-Label 'Nguyễn Minh Anh' -Contains
+        $null = Ensure-Visible 'Mới gửi'
+        Tap-Label 'Duyệt yêu cầu'
+        $null = Ensure-Visible 'Đã duyệt'
+        Tap-Label 'Tạo hồ sơ thuê'
+        Tap-Label 'Xác nhận tạo hồ sơ'
+        $null = Ensure-Visible 'Chi tiết kỳ thuê'
+        $null = Ensure-Visible 'Nguyễn Minh Anh · P.301' -Contains
+        $null = Ensure-Visible 'Hồ sơ nháp'
+        $null = Ensure-Visible 'Chưa giữ phòng' -Contains
+        Capture 'S13-room-relet-draft-393dp'
+        'PASS checkout updates the dashboard and room, then the next approved request creates a draft without holding P.301'
     }
     'meterCycle' {
         if ($null -ne (Get-Visible 'Kỳ thuê đã kích hoạt')) {
@@ -669,6 +785,8 @@ switch ($Phase) {
         Scroll-To 'Xem hóa đơn nháp'
         Tap-Label 'Xem hóa đơn nháp'
         $null = Ensure-Visible 'Chi tiết hóa đơn'
+        $invoiceHeading = Ensure-Visible 'HĐ #' -Contains
+        if ($invoiceHeading.GetAttribute('text') -cnotmatch '^HĐ #[0-9A-F]{8}$') { throw 'Invoice detail did not show the compact reference' }
         Scroll-To 'Chỉ số theo điều khoản v1.1'
         Scroll-To '1.340 → 1.360 (+20 kWh)'
         Capture 'S17-metered-invoice-draft-393dp'

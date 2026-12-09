@@ -178,14 +178,18 @@ private fun OperationsUiState.leaseHoldForHandover(target: OperationLease, holdI
     }
 
 internal fun OperationsUiState.roomReservedForAnotherLease(target: OperationLease): Boolean = leases.any { other ->
-    other.id != target.id && other.status != LeaseStatus.Ended && other.sameRoomAs(target) &&
-        (other.status == LeaseStatus.Active || other.status == LeaseStatus.AwaitingHandover ||
-            leaseHolds.any { it.leaseId == other.id && it.status.reservesRoom() })
+    other.id != target.id && other.sameRoomAs(target) && reservesRoom(other)
 }
 
-internal fun OperationLease.sameRoomAs(other: OperationLease): Boolean =
-    if (requestOrigin != null && other.requestOrigin != null) {
-        requestOrigin.propertyId == other.requestOrigin.propertyId && requestOrigin.roomId == other.requestOrigin.roomId
-    } else property.equals(other.property, ignoreCase = true) && room.equals(other.room, ignoreCase = true)
+internal fun OperationsUiState.reservesRoom(lease: OperationLease): Boolean =
+    lease.status != LeaseStatus.Ended && (lease.status == LeaseStatus.Active || lease.status == LeaseStatus.AwaitingHandover ||
+        leaseHolds.any { it.leaseId == lease.id && it.status.reservesRoom() })
+
+internal fun OperationLease.sameRoomAs(other: OperationLease): Boolean {
+    val key = managedRoomRef
+    val otherKey = other.managedRoomRef
+    return if (key != null && otherKey != null) key == otherKey
+    else property.equals(other.property, ignoreCase = true) && room.equals(other.room, ignoreCase = true)
+}
 
 private fun LeaseHoldStatus?.reservesRoom(): Boolean = this == LeaseHoldStatus.Held || this == LeaseHoldStatus.Confirmed

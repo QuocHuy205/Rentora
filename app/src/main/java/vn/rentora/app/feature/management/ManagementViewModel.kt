@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,7 +19,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 interface ManagementRepository {
-    val state: StateFlow<ManagementUiState>
+    val state: Flow<ManagementUiState>
+
+    fun snapshot(): ManagementUiState
 
     suspend fun refresh()
 
@@ -49,7 +52,7 @@ class ManagementViewModel(private val repository: ManagementRepository) : ViewMo
             refreshing = data.refreshing || current.refreshing,
             message = current.message ?: data.message,
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), repository.state.value)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), repository.snapshot())
 
     fun onAction(source: ManagementDestination, action: ManagementUiAction) {
         when (action) {
@@ -66,15 +69,8 @@ class ManagementViewModel(private val repository: ManagementRepository) : ViewMo
         }
     }
 
-    internal fun canCreateLeaseFor(propertyId: String, roomId: String, rent: Long, occupants: Int): Boolean {
-        val current = repository.state.value
-        if (current.offline || !current.hostAccess) return false
-        if (current.houses.none { it.id == propertyId && !it.archived && it.canManageRooms }) return false
-        return current.rooms.any { room ->
-            room.id == roomId && room.houseId == propertyId && room.status == ManagementRoomStatus.Available &&
-                room.rent == rent && occupants in 1..room.capacity
-        }
-    }
+    internal fun canCreateLeaseFor(propertyId: String, roomId: String, rent: Long, occupants: Int): Boolean =
+        repository.snapshot().canCreateLeaseFor(propertyId, roomId, rent, occupants)
 
     private fun refresh() {
         if (operation.value.busy || operation.value.refreshing) return
@@ -100,6 +96,15 @@ class ManagementViewModel(private val repository: ManagementRepository) : ViewMo
                 operation.value = operation.value.copy(busy = false)
             }
         }
+    }
+}
+
+internal fun ManagementUiState.canCreateLeaseFor(propertyId: String, roomId: String, rent: Long, occupants: Int): Boolean {
+    if (offline || !hostAccess) return false
+    if (houses.none { it.id == propertyId && !it.archived && it.canManageRooms }) return false
+    return rooms.any { room ->
+        room.id == roomId && room.houseId == propertyId && room.status == ManagementRoomStatus.Available &&
+            !room.hasLeaseReservation && room.rent == rent && occupants in 1..room.capacity
     }
 }
 

@@ -108,12 +108,12 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
     val entry by nav.currentBackStackEntryAsState()
     val market: MarketplaceViewModel = viewModel()
     val marketState by market.uiState.collectAsStateWithLifecycle()
+    val operations: OperationsViewModel = viewModel()
     val management: ManagementViewModel = viewModel {
-        ManagementViewModel(managementRepository(enableConnections = true, enableOperations = true))
+        ManagementViewModel(managementRepository(enableConnections = true, enableOperations = true, leaseState = operations.uiState))
     }
     val account: AccountViewModel = viewModel()
     val connections: ConnectionViewModel = viewModel()
-    val operations: OperationsViewModel = viewModel()
     val mode = if (app.hostMode) ConnectionMode.Host else ConnectionMode.Renter
     var pendingAction by rememberSaveable { mutableStateOf<ProtectedAction?>(null) }
     var pendingId by rememberSaveable { mutableStateOf<String?>(null) }
