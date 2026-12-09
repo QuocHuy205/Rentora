@@ -2,6 +2,7 @@ package vn.rentora.app.feature.operations
 
 import java.time.Instant
 
-internal fun createOperationsState(@Suppress("UNUSED_PARAMETER") now: Instant) = OperationsUiState()
+@Suppress("UNUSED_PARAMETER")
+internal fun createOperationsState(now: Instant, scenario: String? = null) = OperationsUiState()
 
 internal fun mockInviteRecipient(): MockInviteRecipient? = null

@@ -123,8 +123,16 @@
     <string name="finance_deposit_empty">Chưa có bút toán tiền cọc.</string>
     <string name="finance_deposit_record">Ghi nhận cọc</string>
     <string name="finance_deposit_refund">Ghi nhận hoàn cọc</string>
+    <string name="finance_deposit_record_short">Thu cọc</string>
+    <string name="finance_deposit_refund_short">Hoàn cọc</string>
+    <string name="finance_deposit_method">Phương thức giao dịch cọc</string>
     <string name="finance_deposit_entry_collected">Đã nhận cọc</string>
     <string name="finance_deposit_entry_refunded">Đã hoàn cọc</string>
+    <string name="finance_deposit_entry_reversal">Bút toán đảo cọc</string>
+    <string name="finance_deposit_reverse">Đảo bút toán cọc</string>
+    <string name="finance_deposit_reverse_title">Đảo bút toán cọc này?</string>
+    <string name="finance_deposit_reverse_body">Số dư cọc sẽ được cập nhật và lịch sử giữ cả hai bút toán.</string>
+    <string name="finance_deposit_reverse_bound">Số dư hiện tại không cho phép đảo bút toán này.</string>
     <string name="finance_deposit_amount">Số tiền (đ)</string>
     <string name="finance_deposit_bound">Số tiền hoàn không được vượt quá số dư đang giữ.</string>
     <string name="finance_deposit_scope_empty">Chọn một hồ sơ thuê để ghi nhận tiền cọc.</string>

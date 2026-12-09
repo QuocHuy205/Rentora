@@ -17,12 +17,12 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import vn.rentora.app.BuildConfig
 
-class OperationsViewModel : ViewModel() {
+class OperationsViewModel(private val uiScenario: String? = null) : ViewModel() {
     private val clockStart = Instant.now()
     private val elapsedStart = SystemClock.elapsedRealtime()
     private fun mockNow() = clockStart.plusMillis(SystemClock.elapsedRealtime() - elapsedStart)
 
-    private val state = MutableStateFlow(createOperationsState(clockStart))
+    private val state = MutableStateFlow(createOperationsState(clockStart, uiScenario))
     val uiState = state.asStateFlow()
 
     init {
@@ -50,7 +50,7 @@ class OperationsViewModel : ViewModel() {
     }
 
     fun resetMockState() {
-        if (BuildConfig.DEBUG) state.value = createOperationsState(mockNow())
+        if (BuildConfig.DEBUG) state.value = createOperationsState(mockNow(), uiScenario)
     }
 
     internal fun openDraftFromRequest(request: ApprovedLeaseRequest, hostMode: Boolean): Boolean {
@@ -133,6 +133,7 @@ internal fun reduceOperations(
         is OperationsAction.RecordPayment -> state.recordPayment(action)
         is OperationsAction.ReversePayment -> state.reversePayment(action, now)
         is OperationsAction.RecordDeposit -> state.recordDeposit(action)
+        is OperationsAction.ReverseDeposit -> state.reverseDeposit(action)
         is OperationsAction.CreateTicket -> state.createTicket(scope, action, host, renter, now)
         is OperationsAction.UpdateTicket -> state.updateTicket(scope, action, host, renter, now)
         is OperationsAction.ReplyToTicket -> state.replyToTicket(scope, action, host, renter, now)
@@ -162,7 +163,7 @@ private fun OperationsAction.hostOnly() = when (this) {
     is OperationsAction.RecordInitialMeters,
     is OperationsAction.ConfirmHandover, is OperationsAction.StoreReading, is OperationsAction.DraftInvoice,
     is OperationsAction.IssueInvoice, is OperationsAction.RejectTransferReport, is OperationsAction.RecordPayment, is OperationsAction.ReversePayment,
-    is OperationsAction.RecordDeposit, is OperationsAction.ProposeRenewal,
+    is OperationsAction.RecordDeposit, is OperationsAction.ReverseDeposit, is OperationsAction.ProposeRenewal,
     is OperationsAction.RecordExternalRenewalAcceptance,
     is OperationsAction.ScheduleCheckout, is OperationsAction.FinishOccupancy,
     is OperationsAction.PrepareSettlement, is OperationsAction.RecordExternalSettlement -> true
@@ -273,13 +274,32 @@ private fun OperationsUiState.recordDeposit(action: OperationsAction.RecordDepos
     val target = lease?.takeIf { it.id == action.leaseId } ?: return failure(OperationFeedback.Unavailable)
     val replay = deposits.firstOrNull { it.id == action.submissionId }
     if (replay != null) {
-        return if (replay.leaseId == target.id && replay.amount == action.amount) saved() else failure(OperationFeedback.Conflict)
+        return if (replay.leaseId == target.id && replay.amount == action.amount &&
+            replay.method == action.method && replay.reversesEntryId == null
+        ) saved() else failure(OperationFeedback.Conflict)
     }
     val balance = deposits.filter { it.leaseId == target.id }.sumOf(DepositEntry::amount)
     if (balance != action.expectedBalance || action.amount == 0L || action.amount !in -balance..(MaxMoney - balance)) {
         return failure(OperationFeedback.Conflict)
     }
-    return copy(deposits = deposits + DepositEntry(action.submissionId, target.id, target.room, action.amount)).recordLedgerChange(target.id)
+    val entry = DepositEntry(action.submissionId, target.id, target.room, action.amount, action.method)
+    return copy(deposits = deposits + entry).recordLedgerChange(target.id)
+}
+
+private fun OperationsUiState.reverseDeposit(action: OperationsAction.ReverseDeposit): OperationsUiState {
+    val target = lease?.takeIf { it.id == action.leaseId } ?: return failure(OperationFeedback.Unavailable)
+    val ledger = deposits.filter { it.leaseId == target.id }
+    val original = ledger.firstOrNull { it.id == action.entryId && it.reversesEntryId == null }
+        ?: return failure(OperationFeedback.Conflict)
+    val previous = ledger.firstOrNull { it.reversesEntryId == original.id }
+    if (previous != null) return if (previous.id == action.submissionId) saved() else failure(OperationFeedback.Conflict)
+    val balance = ledger.sumOf(DepositEntry::amount)
+    val amount = -original.amount
+    if (action.expectedBalance != balance || deposits.any { it.id == action.submissionId } ||
+        amount !in -balance..(MaxMoney - balance)
+    ) return failure(OperationFeedback.Conflict)
+    val reversal = original.copy(id = action.submissionId, amount = amount, reversesEntryId = original.id)
+    return copy(deposits = deposits + reversal).recordLedgerChange(target.id)
 }
 
 internal fun OperationsUiState.recordLedgerChange(leaseId: String): OperationsUiState = copy(

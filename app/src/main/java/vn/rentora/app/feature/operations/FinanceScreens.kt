@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -749,21 +750,24 @@ private fun DepositOverview(entries: List<DepositEntry>, leases: List<OperationL
 private fun DepositPage(state: OperationsUiState, host: Boolean, onAction: (OperationsAction) -> Unit, onBack: () -> Unit) {
     val selected = state.lease
     val entries = state.deposits.filter { it.leaseId == selected?.id }
+    val reversedIds = entries.mapNotNull(DepositEntry::reversesEntryId).toSet()
     val held = entries.sumOf(DepositEntry::amount)
     val submissionId = rememberSaveable(selected?.id, held) { UUID.randomUUID().toString() }
     var amount by rememberSaveable(selected?.id, held) { mutableStateOf("") }
     var refund by rememberSaveable(selected?.id) { mutableStateOf(false) }
+    var method by rememberSaveable(selected?.id) { mutableStateOf(OperationPaymentMethod.BankTransfer) }
+    var reversingId by rememberSaveable(selected?.id) { mutableStateOf<String?>(null) }
     var validate by rememberSaveable(selected?.id) { mutableStateOf(false) }
     val value = amount.moneyOrNull()
-    val valid = value != null && value > 0 && (!refund || value <= held)
+    val amountRange = 1..(if (refund) held else MaxMoney - held)
     FinanceForm(R.string.finance_deposit, onBack, footer = {
         if (host && selected != null) FinanceAction(if (refund) R.string.finance_deposit_refund else R.string.finance_deposit_record, {
             val entered = amount.moneyOrNull()
-            validate = entered == null || entered <= 0 || (refund && entered > held)
-            if (!validate && entered != null) {
+            if (entered != null && entered in amountRange) {
+                validate = false
                 amount = ""
-                onAction(OperationsAction.RecordDeposit(selected.id, submissionId, held, if (refund) -entered else entered))
-            }
+                onAction(OperationsAction.RecordDeposit(selected.id, submissionId, held, if (refund) -entered else entered, method))
+            } else validate = true
         }, Modifier.fillMaxWidth())
     }) {
         FinanceMuted(stringResource(R.string.finance_deposit_info))
@@ -773,19 +777,51 @@ private fun DepositPage(state: OperationsUiState, host: Boolean, onAction: (Oper
         }
         if (host && selected != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FinanceChoice(stringResource(R.string.finance_deposit_record), !refund, { refund = false }, Modifier.weight(1f))
-                FinanceChoice(stringResource(R.string.finance_deposit_refund), refund, { refund = true }, Modifier.weight(1f))
+                FinanceChoice(stringResource(R.string.finance_deposit_record_short), !refund, { refund = false }, Modifier.weight(1f))
+                FinanceChoice(stringResource(R.string.finance_deposit_refund_short), refund, { refund = true }, Modifier.weight(1f))
             }
-            FinanceField(amount, { amount = it }, R.string.finance_deposit_amount, error = validate && !valid, errorText = if (refund) R.string.finance_deposit_bound else R.string.finance_amount_invalid)
+            FinanceField(
+                amount, { amount = it }, R.string.finance_deposit_amount,
+                error = validate && (value == null || value !in amountRange),
+                errorText = if (refund && value != null && value > held) R.string.finance_deposit_bound else R.string.finance_amount_invalid,
+            )
+            FinanceSection(R.string.finance_deposit_method)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OperationPaymentMethod.entries.forEach { option ->
+                    FinanceChoice(stringResource(option.label), method == option, { method = option }, Modifier.weight(1f))
+                }
+            }
         } else if (host) {
             FinanceMuted(stringResource(R.string.finance_deposit_scope_empty))
         }
         if (entries.isEmpty()) FinanceEmpty(R.string.finance_deposit_empty)
         entries.asReversed().forEach { entry ->
             FinanceCard {
-                FinanceLine(stringResource(if (entry.amount >= 0) R.string.finance_deposit_entry_collected else R.string.finance_deposit_entry_refunded), price(entry.amount))
-                FinanceMuted(entry.room)
+                val label = when {
+                    entry.reversesEntryId != null -> R.string.finance_deposit_entry_reversal
+                    entry.amount > 0 -> R.string.finance_deposit_entry_collected
+                    else -> R.string.finance_deposit_entry_refunded
+                }
+                FinanceLine(stringResource(label), price(entry.amount))
+                entry.method?.let { FinanceMuted(stringResource(it.label)) }
+                if (entry.id in reversedIds) {
+                    FinanceBadge(R.string.finance_payment_reversed)
+                } else if (host && entry.reversesEntryId == null) {
+                    val canReverse = -entry.amount in -held..(MaxMoney - held)
+                    FinanceAction(
+                        R.string.finance_deposit_reverse, { reversingId = entry.id }, Modifier.fillMaxWidth(),
+                        RentoraButtonKind.Outlined, enabled = canReverse,
+                    )
+                    if (!canReverse) FinanceMuted(stringResource(R.string.finance_deposit_reverse_bound))
+                }
             }
+        }
+    }
+    val reversing = entries.firstOrNull { it.id == reversingId && it.id !in reversedIds && it.reversesEntryId == null }
+    if (host && reversing != null) {
+        FinanceConfirm(R.string.finance_deposit_reverse_title, R.string.finance_deposit_reverse_body, { reversingId = null }) {
+            reversingId = null
+            onAction(OperationsAction.ReverseDeposit(reversing.leaseId, reversing.id, UUID.randomUUID().toString(), held))
         }
     }
 }
@@ -893,7 +929,15 @@ private fun FinanceDivider() = HorizontalDivider(color = MaterialTheme.colorSche
 private fun FinanceAction(label: Int, onClick: () -> Unit, modifier: Modifier = Modifier, kind: RentoraButtonKind = RentoraButtonKind.Primary, enabled: Boolean = true) = RentoraButton(stringResource(label), onClick, modifier, enabled, kind)
 
 @Composable
-private fun FinanceChoice(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) = RentoraButton(text, onClick, modifier, kind = if (selected) RentoraButtonKind.Primary else RentoraButtonKind.Outlined, minHeight = 48.dp)
+private fun FinanceChoice(text: String, isSelected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    RentoraButton(
+        text,
+        onClick,
+        modifier.semantics { selected = isSelected },
+        kind = if (isSelected) RentoraButtonKind.Primary else RentoraButtonKind.Outlined,
+        minHeight = 48.dp,
+    )
+}
 
 @Composable
 private fun FinanceField(value: String, onValue: (String) -> Unit, label: Int, numeric: Boolean = true, error: Boolean = false, errorText: Int = R.string.finance_amount_invalid) {

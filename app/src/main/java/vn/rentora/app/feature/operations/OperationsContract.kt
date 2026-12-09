@@ -176,7 +176,14 @@ data class OperationPaymentReversal(val reason: String, val recordedAt: Instant)
 
 internal const val PaymentReversalReasonLimit = 160
 
-data class DepositEntry(val id: String, val leaseId: String, val room: String, val amount: Long)
+data class DepositEntry(
+    val id: String,
+    val leaseId: String,
+    val room: String,
+    val amount: Long,
+    val method: OperationPaymentMethod? = null,
+    val reversesEntryId: String? = null,
+)
 
 data class OperationTicket(
     val id: String,
@@ -284,7 +291,14 @@ sealed interface OperationsAction {
     data class RejectTransferReport(val invoiceId: String) : OperationsAction
     data class RecordPayment(val invoiceId: String, val submissionId: String, val expectedReceived: Long, val amount: Long, val method: OperationPaymentMethod) : OperationsAction
     data class ReversePayment(val paymentId: String, val reason: String) : OperationsAction
-    data class RecordDeposit(val leaseId: String, val submissionId: String, val expectedBalance: Long, val amount: Long) : OperationsAction
+    data class RecordDeposit(
+        val leaseId: String,
+        val submissionId: String,
+        val expectedBalance: Long,
+        val amount: Long,
+        val method: OperationPaymentMethod,
+    ) : OperationsAction
+    data class ReverseDeposit(val leaseId: String, val entryId: String, val submissionId: String, val expectedBalance: Long) : OperationsAction
     data class SelectTicket(val id: String) : OperationsAction
     data class CreateTicket(val title: String, val description: String, val leaseId: String, val attachmentUri: String? = null) : OperationsAction
     data class UpdateTicket(val ticketId: String, val expectedVersion: Int, val status: TicketStatus, val reason: String? = null) : OperationsAction

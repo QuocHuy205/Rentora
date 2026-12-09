@@ -53,7 +53,7 @@ class OperationsScopeTest {
         assertEquals(OperationFeedback.Conflict, stale.feedback)
         assertEquals(replayed.payments, stale.payments)
 
-        val refund = OperationsAction.RecordDeposit(ParticipantLeaseId, "refund", 50, -40)
+        val refund = OperationsAction.RecordDeposit(ParticipantLeaseId, "refund", 50, -40, OperationPaymentMethod.BankTransfer)
         val refunded = reduceOperations(replayed, refund, host = true)
         val refundReplay = reduceOperations(refunded, refund, host = true)
         assertEquals(10L, refundReplay.deposits.filter { it.leaseId == ParticipantLeaseId }.sumOf(DepositEntry::amount))
@@ -63,6 +63,39 @@ class OperationsScopeTest {
         val overRefund = reduceOperations(refundReplay, refund.copy(submissionId = "over", expectedBalance = 10, amount = -11), host = true)
         assertEquals(OperationFeedback.Conflict, overRefund.feedback)
         assertEquals(refundReplay.deposits, overRefund.deposits)
+        val changedMethod = reduceOperations(refundReplay, refund.copy(method = OperationPaymentMethod.Cash), host = true)
+        assertEquals(OperationFeedback.Conflict, changedMethod.feedback)
+    }
+
+    @Test
+    fun depositReversalAppendsOneScopedEntryAndCannotCreateNegativeBalance() {
+        val initial = fixture()
+        val refund = OperationsAction.RecordDeposit(ParticipantLeaseId, "refund", 50, -40, OperationPaymentMethod.Cash)
+        val refunded = reduceOperations(initial, refund, host = true)
+        val revertRefund = OperationsAction.ReverseDeposit(ParticipantLeaseId, "refund", "reversal", 10)
+
+        assertEquals(OperationFeedback.AccessDenied, reduceOperations(refunded, revertRefund, host = false).feedback)
+        val oppositeReceipt = revertRefund.copy(entryId = "own-deposit")
+        assertEquals(OperationFeedback.Conflict, reduceOperations(refunded, oppositeReceipt, host = true).feedback)
+        val anotherLease = revertRefund.copy(entryId = "other-deposit")
+        assertEquals(OperationFeedback.Conflict, reduceOperations(refunded, anotherLease, host = true).feedback)
+
+        val reversed = reduceOperations(refunded, revertRefund, host = true)
+        assertEquals(OperationFeedback.Saved, reversed.feedback)
+        assertEquals(50L, reversed.deposits.filter { it.leaseId == ParticipantLeaseId }.sumOf(DepositEntry::amount))
+        assertEquals(refunded.deposits, reversed.deposits.dropLast(1))
+        val counterEntry = reversed.deposits.last()
+        assertEquals(40L, counterEntry.amount)
+        assertEquals(OperationPaymentMethod.Cash, counterEntry.method)
+        assertEquals("refund", counterEntry.reversesEntryId)
+        assertEquals(initial.invoices, reversed.invoices)
+        assertEquals(initial.payments, reversed.payments)
+        assertEquals(2L, reversed.ledgerRevisions[ParticipantLeaseId])
+        assertEquals(reversed, reduceOperations(reversed, revertRefund, host = true))
+        val duplicate = revertRefund.copy(submissionId = "duplicate", expectedBalance = 50)
+        assertEquals(OperationFeedback.Conflict, reduceOperations(reversed, duplicate, host = true).feedback)
+        val revertReversal = duplicate.copy(entryId = "reversal")
+        assertEquals(OperationFeedback.Conflict, reduceOperations(reversed, revertReversal, host = true).feedback)
     }
 
     @Test

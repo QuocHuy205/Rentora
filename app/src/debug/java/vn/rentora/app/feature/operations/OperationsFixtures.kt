@@ -11,7 +11,7 @@ private val LanTerm = LeaseTerm(LocalDate.of(2026, 9, 1), LocalDate.of(2027, 3, 
 
 internal fun mockInviteRecipient(): MockInviteRecipient = DemoRenter
 
-internal fun createOperationsState(now: Instant) = OperationsUiState(
+internal fun createOperationsState(now: Instant, scenario: String? = null) = OperationsUiState(
     leases = listOf(
         OperationLease("lease-302", "Lê Văn Hùng", "Nhà trọ Kim Hoa", "P.302", "01/07/2026", 3_800_000, LeaseStatus.Active,
             plannedStartOn = Room302Term.startsOn, currentAgreementVersion = 2, managedRoom = ManagedRoomRef("kim-hoa", "P.302")),
@@ -68,7 +68,21 @@ internal fun createOperationsState(now: Instant) = OperationsUiState(
     selectedLeaseId = "lease-302",
     selectedMeterId = "meter-301-electricity",
     selectedInvoiceId = "inv-302-12",
-)
+).let { state ->
+    if (scenario == "operations-hold-expired") state.withExpiringHold(now) else state
+}
+
+private fun OperationsUiState.withExpiringHold(now: Instant): OperationsUiState {
+    val target = leases.first { it.id == "lease-102-invite" }
+    val period = LeaseTerm(LocalDate.of(2026, 12, 20), LocalDate.of(2027, 6, 20))
+    val proposal = OperationAgreement(target.id, 1, target.rent, target.rent, "Giữ yên tĩnh sau 22 giờ.", AgreementStatus.Proposed, period = period)
+    val hold = OperationLeaseHold("hold-102-expiring", target.id, now.plusSeconds(2), agreementVersion = proposal.version, period = period)
+    return copy(
+        leases = leases.map { if (it.id == target.id) it.copy(status = LeaseStatus.PendingTerms) else it },
+        agreements = agreements + proposal,
+        leaseHolds = leaseHolds + hold,
+    )
+}
 
 private fun ticketTimeline(now: Instant, openedBy: TicketActor, hoursAgo: Long, vararg updates: TicketStatus): List<TicketEvent> {
     val openedAt = now.minus(Duration.ofHours(hoursAgo))
