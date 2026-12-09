@@ -41,7 +41,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import vn.rentora.app.R
+import vn.rentora.core.designsystem.RentoraIcon
 import vn.rentora.core.designsystem.RentoraShapes
+import vn.rentora.core.designsystem.RentoraSymbol
 
 @Composable
 internal fun ConnectionInboxPage(
@@ -252,8 +254,9 @@ internal fun ConnectionNotificationsPage(
     model: ConnectionViewModel,
     onNavigate: (ConnectionRoute) -> Unit,
     onBack: () -> Unit,
+    onOpenOperationsNotice: ((OperationsNoticeTarget) -> Boolean)?,
 ) {
-    val all = data.notices.filter { mode in it.roles }
+    val all = data.noticesFor(mode)
     val unread = all.count { it.unread }
     var unreadOnly by rememberSaveable { mutableStateOf(false) }
     var selectedNoticeId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -274,11 +277,15 @@ internal fun ConnectionNotificationsPage(
                         NoticeSection(if (today) R.string.connection_today else R.string.connection_earlier)
                     }
                     items(section, key = { it.id }) { notice ->
-                        NoticeRow(notice) {
-                            model.readNotices(mode, notice.id)
-                            val target = notice.target
-                            if (target != null && data.canOpen(target, mode)) onNavigate(target)
-                            else selectedNoticeId = notice.id
+                        NoticeRow(notice) onClick@{
+                            val current = model.readNotice(notice.id, mode) ?: return@onClick
+                            when (val target = current.target) {
+                                is ConnectionRoute -> onNavigate(target)
+                                is OperationsNoticeTarget -> {
+                                    if (onOpenOperationsNotice?.invoke(target) != true) selectedNoticeId = current.id
+                                }
+                                null -> selectedNoticeId = current.id
+                            }
                         }
                     }
                 }
@@ -286,10 +293,15 @@ internal fun ConnectionNotificationsPage(
         }
     }
     if (detail != null) {
+        val cannotOpenOperation = detail.target is OperationsNoticeTarget
+        val title = if (cannotOpenOperation) stringResource(R.string.connection_unavailable) else detail.title
+        val description = if (cannotOpenOperation) {
+            stringResource(R.string.connection_unavailable_description)
+        } else detail.description
         AlertDialog(
             onDismissRequest = { selectedNoticeId = null },
-            title = { Text(detail.title) },
-            text = { Text(detail.description) },
+            title = { Text(title) },
+            text = { Text(description) },
             confirmButton = { ConnectionTextButton(R.string.connection_close, { selectedNoticeId = null }) },
         )
     }
@@ -310,15 +322,11 @@ private fun NoticeSection(@StringRes title: Int) {
 @Composable
 private fun NoticeRow(notice: ConnectionNotice, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val asset = when (notice.type) {
-        NoticeType.Viewing -> R.drawable.connection_notice_viewing
-        NoticeType.Request -> R.drawable.connection_notice_request
-        NoticeType.Review -> R.drawable.connection_notice_review
-        NoticeType.Unavailable -> R.drawable.connection_notice_hidden
-    }
     val container = when (notice.type) {
-        NoticeType.Viewing, NoticeType.Request -> colors.primaryContainer
+        NoticeType.Viewing, NoticeType.Request, NoticeType.Invoice -> colors.primaryContainer
         NoticeType.Review, NoticeType.Unavailable -> colors.surfaceVariant
+        NoticeType.Maintenance -> colors.secondaryContainer
+        NoticeType.LeaseHandover -> colors.tertiaryContainer
     }
     Surface(
         onClick = onClick,
@@ -327,7 +335,7 @@ private fun NoticeRow(notice: ConnectionNotice, onClick: () -> Unit) {
     ) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box(Modifier.size(40.dp).background(container, RentoraShapes.control), contentAlignment = Alignment.Center) {
-                ConnectionIcon(asset, size = 20.dp)
+                NoticeIcon(notice.type)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(notice.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium, lineHeight = 20.sp))
@@ -342,6 +350,21 @@ private fun NoticeRow(notice: ConnectionNotice, onClick: () -> Unit) {
         }
     }
     HorizontalDivider(color = colors.outline)
+}
+
+@Composable
+private fun NoticeIcon(type: NoticeType) {
+    val colors = MaterialTheme.colorScheme
+    val size = Modifier.size(20.dp)
+    when (type) {
+        NoticeType.Viewing -> ConnectionIcon(R.drawable.connection_notice_viewing, size = 20.dp)
+        NoticeType.Request -> ConnectionIcon(R.drawable.connection_notice_request, size = 20.dp)
+        NoticeType.Review -> ConnectionIcon(R.drawable.connection_notice_review, size = 20.dp)
+        NoticeType.Unavailable -> ConnectionIcon(R.drawable.connection_notice_hidden, size = 20.dp)
+        NoticeType.Invoice -> RentoraIcon(RentoraSymbol.Document, null, size, colors.onPrimaryContainer)
+        NoticeType.Maintenance -> RentoraIcon(RentoraSymbol.Tool, null, size, colors.onSecondaryContainer)
+        NoticeType.LeaseHandover -> RentoraIcon(RentoraSymbol.Key, null, size, colors.onTertiaryContainer)
+    }
 }
 
 private val ConnectionTab.title: Int get() = when (this) {

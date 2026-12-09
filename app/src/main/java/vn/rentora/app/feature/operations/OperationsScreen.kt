@@ -24,6 +24,7 @@ internal fun OperationsScreen(
     model: OperationsViewModel,
     onNavigate: (OperationsPage) -> Unit,
     onBack: () -> Unit,
+    canReserveRoom: (ApprovedLeaseRequest) -> Boolean = { true },
 ) {
     val source by model.uiState.collectAsStateWithLifecycle()
     val state = source.visibleTo(host)
@@ -37,7 +38,7 @@ internal fun OperationsScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        val onAction: (OperationsAction) -> Unit = { model.submit(it, host) }
+        val onAction: (OperationsAction) -> Unit = { model.submit(it, host, canReserveRoom) }
         if (!mockEnabled) {
             MarketMessage(
                 RentoraSymbol.Info, stringResource(R.string.operations_unavailable), stringResource(R.string.operations_unavailable_help),
@@ -66,4 +67,7 @@ private fun OperationFeedback.label(): Int = when (this) {
     OperationFeedback.Invalid -> R.string.operations_invalid
     OperationFeedback.Conflict -> R.string.operations_conflict
     OperationFeedback.Unavailable -> R.string.operations_unavailable
+    OperationFeedback.HoldExpired -> R.string.ops_lease_error_hold_expired
+    OperationFeedback.RoomUnavailable -> R.string.ops_lease_error_room_unavailable
+    OperationFeedback.RoomStillOccupied -> R.string.ops_lease_error_room_still_occupied
 }

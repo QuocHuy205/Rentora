@@ -1,14 +1,19 @@
 package vn.rentora.app.feature.operations
 
+import java.time.Instant
+import java.time.LocalDate
+
 enum class OperationsPage {
     Leases, LeaseDetail, AddLease, Invite, Agreement, AgreementHistory, CreateAgreement, Handover,
     Utilities, Meter, Reading, UtilityCycle, Invoices, InvoiceDetail, PaymentRecord, Deposit,
     Maintenance, MaintenanceDetail, NewMaintenance, Renewal, Checkout, Settlement,
 }
 
-enum class LeaseStatus { AwaitingHandover, Active, Ended }
+enum class LeaseStatus { Draft, PendingTerms, AwaitingHandover, Active, Ended }
 
-enum class AgreementStatus { Draft, Proposed, Accepted, Declined }
+enum class AgreementStatus { Draft, Proposed, Accepted, Declined, Superseded, Expired }
+
+enum class LeaseHoldStatus { Held, Confirmed, Released, Expired }
 
 enum class TicketStatus { Submitted, InProgress, Resolved }
 
@@ -18,7 +23,7 @@ enum class MeterKind { Electricity, Water }
 
 enum class OperationPaymentMethod { Cash, BankTransfer }
 
-enum class OperationFeedback { Saved, AccessDenied, Invalid, Conflict, Unavailable }
+enum class OperationFeedback { Saved, AccessDenied, Invalid, Conflict, Unavailable, HoldExpired, RoomUnavailable, RoomStillOccupied }
 
 data class OperationLease(
     val id: String,
@@ -29,6 +34,20 @@ data class OperationLease(
     val rent: Long,
     val status: LeaseStatus,
     val linked: Boolean = true,
+    val requestOrigin: ApprovedLeaseRequest? = null,
+)
+
+data class ApprovedLeaseRequest(
+    val requestId: String,
+    val applicantId: String,
+    val applicantName: String,
+    val propertyId: String,
+    val propertyName: String,
+    val roomId: String,
+    val roomLabel: String,
+    val moveIn: LocalDate,
+    val monthlyRent: Long,
+    val occupants: Int = 1,
 )
 
 data class OperationAgreement(
@@ -38,9 +57,30 @@ data class OperationAgreement(
     val deposit: Long,
     val term: String,
     val status: AgreementStatus,
+    val externalAcceptanceNote: String? = null,
 )
 
-data class OperationMeter(val id: String, val leaseId: String, val room: String, val kind: MeterKind, val start: Int, val current: Int, val history: List<Int> = emptyList())
+data class OperationLeaseHold(
+    val id: String,
+    val leaseId: String,
+    val expiresAt: Instant,
+    val status: LeaseHoldStatus = LeaseHoldStatus.Held,
+    val agreementVersion: Int? = null,
+    val renterAcknowledged: Boolean = false,
+    val externalHandoverNote: String? = null,
+    val releaseReason: String? = null,
+)
+
+data class OperationMeter(
+    val id: String,
+    val leaseId: String,
+    val room: String,
+    val kind: MeterKind,
+    val start: Int,
+    val current: Int,
+    val history: List<Int> = emptyList(),
+    val opening: Int = start,
+)
 
 data class OperationInvoice(
     val id: String,
@@ -90,6 +130,7 @@ data class SettlementSnapshot(val due: Long, val refundableDeposit: Long, val le
 data class OperationsUiState(
     val leases: List<OperationLease> = emptyList(),
     val agreements: List<OperationAgreement> = emptyList(),
+    val leaseHolds: List<OperationLeaseHold> = emptyList(),
     val meters: List<OperationMeter> = emptyList(),
     val invoices: List<OperationInvoice> = emptyList(),
     val payments: List<OperationPayment> = emptyList(),
@@ -108,6 +149,7 @@ data class OperationsUiState(
 ) {
     val lease: OperationLease? get() = leases.firstOrNull { it.id == selectedLeaseId }
     val agreement: OperationAgreement? get() = agreements.filter { it.leaseId == selectedLeaseId }.maxByOrNull { it.version }
+    val leaseHold: OperationLeaseHold? get() = leaseHolds.lastOrNull { it.leaseId == selectedLeaseId }
     val meter: OperationMeter? get() = meters.firstOrNull { it.id == selectedMeterId }
     val invoice: OperationInvoice? get() = invoices.firstOrNull { it.id == selectedInvoiceId }
     val ticket: OperationTicket? get() = tickets.firstOrNull { it.id == selectedTicketId }
@@ -121,9 +163,14 @@ sealed interface OperationsAction {
     data class AddLease(val occupant: String, val property: String, val room: String, val date: String, val rent: Long, val linked: Boolean) : OperationsAction
     data class SendInvite(val address: String) : OperationsAction
     data class ClaimInvite(val code: String) : OperationsAction
+    data class StartLeaseHold(val leaseId: String) : OperationsAction
+    data class ReleaseLeaseHold(val leaseId: String, val holdId: String, val reason: String) : OperationsAction
     data class ProposeAgreement(val rent: Long, val deposit: Long, val term: String) : OperationsAction
     data class DecideAgreement(val version: Int, val accept: Boolean) : OperationsAction
-    data class ConfirmHandover(val checklistComplete: Boolean) : OperationsAction
+    data class RecordExternalAcceptance(val leaseId: String, val version: Int, val note: String) : OperationsAction
+    data class RecordInitialMeters(val leaseId: String, val electricity: Int, val water: Int) : OperationsAction
+    data class AcknowledgeHandover(val leaseId: String, val holdId: String, val checklistComplete: Boolean) : OperationsAction
+    data class ConfirmHandover(val leaseId: String, val holdId: String, val checklistComplete: Boolean, val externalNote: String? = null) : OperationsAction
     data class SelectMeter(val id: String) : OperationsAction
     data class StoreReading(val value: Int, val replacedMeter: Boolean = false) : OperationsAction
     data class DraftInvoice(val period: String, val rent: Long, val service: Long, val utilities: Long) : OperationsAction

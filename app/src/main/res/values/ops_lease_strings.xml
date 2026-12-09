@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="ops_lease_draft">Hồ sơ nháp</string>
+    <string name="ops_lease_expected_start">Ngày vào ở dự kiến</string>
+    <string name="ops_lease_draft_date">Chưa giữ phòng · Dự kiến vào ở %1$s</string>
+    <string name="ops_lease_draft_no_hold">Chưa giữ phòng. Mở Điều khoản để kiểm tra và giữ phòng.</string>
     <string name="ops_lease_back">Quay lại</string>
     <string name="ops_lease_title">Hồ sơ thuê</string>
     <string name="ops_lease_renter_tab">Đang thuê</string>
@@ -23,6 +27,7 @@
     <string name="ops_lease_monthly_rent_label">Tiền thuê hàng tháng</string>
     <string name="ops_lease_money">%1$s đ</string>
     <string name="ops_lease_waiting">Chờ bàn giao</string>
+    <string name="ops_lease_waiting_terms">Chờ chốt điều khoản</string>
     <string name="ops_lease_active">Đang thuê</string>
     <string name="ops_lease_ended">Đã kết thúc</string>
     <string name="ops_lease_details">Xem chi tiết</string>
@@ -55,7 +60,18 @@
     <string name="ops_lease_terms_heading">Điều khoản thuê</string>
     <string name="ops_lease_hold_status">Trạng thái giữ phòng</string>
     <string name="ops_lease_hold_confirmed">Đã xác nhận giữ %1$s</string>
-    <string name="ops_lease_hold_pending">Chờ xác nhận giữ %1$s</string>
+    <string name="ops_lease_hold_pending">Đang giữ %1$s</string>
+    <string name="ops_lease_hold_missing">Chưa giữ %1$s</string>
+    <string name="ops_lease_hold_expired">Hết hạn giữ %1$s</string>
+    <string name="ops_lease_hold_released">Đã bỏ giữ %1$s</string>
+    <string name="ops_lease_hold_deadline">Giữ đến %1$s (giờ Việt Nam)</string>
+    <string name="ops_lease_hold_start">Giữ phòng trong 24 giờ</string>
+    <string name="ops_lease_hold_restart">Kiểm tra và giữ lại phòng</string>
+    <string name="ops_lease_hold_release">Bỏ giữ phòng</string>
+    <string name="ops_lease_hold_release_reason">Lý do bỏ giữ phòng</string>
+    <string name="ops_lease_error_hold_expired">Thời hạn giữ phòng đã hết. Kiểm tra phòng để giữ lại.</string>
+    <string name="ops_lease_error_room_unavailable">Phòng đang được giữ hoặc đã có người thuê.</string>
+    <string name="ops_lease_error_room_still_occupied">Người thuê trước chưa trả phòng. Chưa thể bàn giao.</string>
     <string name="ops_lease_hold_complete">Đã bàn giao %1$s</string>
     <string name="ops_lease_hold_planned">Dự kiến bàn giao %1$s</string>
     <string name="ops_lease_no_agreement">Chưa có điều khoản</string>
@@ -64,7 +80,11 @@
     <string name="ops_lease_agreement_proposed">Chờ xác nhận</string>
     <string name="ops_lease_agreement_accepted">Đã xác nhận</string>
     <string name="ops_lease_agreement_declined">Đã từ chối</string>
+    <string name="ops_lease_agreement_superseded">Đã thu hồi</string>
+    <string name="ops_lease_agreement_expired">Hết hạn</string>
     <string name="ops_lease_accept_agreement">Xác nhận điều khoản</string>
+    <string name="ops_lease_record_external_acceptance">Ghi nhận khách ngoài đồng ý</string>
+    <string name="ops_lease_external_acceptance_note">Căn cứ khách ngoài đã đồng ý</string>
     <string name="ops_lease_decline_agreement">Từ chối</string>
     <string name="ops_lease_create_agreement">Soạn điều khoản</string>
     <string name="ops_lease_propose_agreement">Gửi đề xuất</string>
@@ -73,13 +93,21 @@
     <string name="ops_lease_deposit">Tiền cọc (sổ cọc riêng)</string>
     <string name="ops_lease_term">Thời hạn cam kết</string>
     <string name="ops_lease_handover">Bàn giao</string>
+    <string name="ops_lease_prepare_handover">Chuẩn bị bàn giao</string>
     <string name="ops_lease_handover_checklist">Điều kiện bàn giao</string>
     <string name="ops_lease_terms_accepted">Hai bên đã xác nhận điều khoản phiên bản v1.%1$d</string>
     <string name="ops_lease_terms_pending">Chưa hoàn tất xác nhận điều khoản</string>
     <string name="ops_lease_meters_recorded">Đã ghi nhận chỉ số điện, nước ban đầu</string>
     <string name="ops_lease_meters_pending">Chưa ghi đủ chỉ số điện, nước ban đầu</string>
+    <string name="ops_lease_initial_electricity">Chỉ số điện ban đầu (kWh)</string>
+    <string name="ops_lease_initial_water">Chỉ số nước ban đầu (m³)</string>
+    <string name="ops_lease_record_initial_meters">Lưu chỉ số ban đầu</string>
     <string name="ops_lease_keys_confirmed">Đã xác nhận bàn giao chìa khóa và tiền cọc</string>
-    <string name="ops_lease_keys_pending">Chưa xác nhận bàn giao chìa khóa và tiền cọc</string>
+    <string name="ops_lease_keys_toggle">Xác nhận đã bàn giao chìa khóa và tiền cọc</string>
+    <string name="ops_lease_renter_handover_confirmed">Người thuê đã xác nhận bàn giao</string>
+    <string name="ops_lease_renter_handover_pending">Chờ người thuê xác nhận bàn giao</string>
+    <string name="ops_lease_external_handover_note">Căn cứ bàn giao cho khách ngoài</string>
+    <string name="ops_lease_acknowledge_handover">Xác nhận đã nhận bàn giao</string>
     <string name="ops_lease_confirm_handover">Xác nhận bàn giao</string>
     <string name="ops_lease_not_ready">Chưa đủ điều kiện bàn giao</string>
     <string name="ops_lease_handover_completed">Kỳ thuê đã kích hoạt</string>

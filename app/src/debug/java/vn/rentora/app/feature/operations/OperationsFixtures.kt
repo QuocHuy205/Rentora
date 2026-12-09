@@ -1,6 +1,9 @@
 package vn.rentora.app.feature.operations
 
-internal fun createOperationsState() = OperationsUiState(
+import java.time.Duration
+import java.time.Instant
+
+internal fun createOperationsState(now: Instant) = OperationsUiState(
     leases = listOf(
         OperationLease("lease-302", "Lê Văn Hùng", "Nhà trọ Kim Hoa", "P.302", "01/07/2026", 3_800_000, LeaseStatus.Active),
         OperationLease("lease-201", "Phạm Thị Lan", "Nhà trọ Kim Hoa", "P.201", "01/09/2026", 3_500_000, LeaseStatus.Active, linked = false),
@@ -9,7 +12,10 @@ internal fun createOperationsState() = OperationsUiState(
     agreements = listOf(
         OperationAgreement("lease-302", 1, 3_800_000, 3_800_000, "01/07/2026 – 31/12/2026", AgreementStatus.Accepted),
         OperationAgreement("lease-302", 2, 3_800_000, 3_800_000, "01/07/2026 – 31/12/2026", AgreementStatus.Accepted),
-        OperationAgreement(ParticipantLeaseId, 1, 4_200_000, 4_200_000, "15/12/2026 – 14/06/2027", AgreementStatus.Proposed),
+        OperationAgreement(ParticipantLeaseId, 1, 4_200_000, 4_200_000, "15/12/2026 – 14/06/2027", AgreementStatus.Accepted),
+    ),
+    leaseHolds = listOf(
+        OperationLeaseHold("hold-301", ParticipantLeaseId, now.plus(Duration.ofHours(2)), LeaseHoldStatus.Confirmed, agreementVersion = 1),
     ),
     meters = listOf(
         OperationMeter("meter-301-electricity", ParticipantLeaseId, "P.301", MeterKind.Electricity, 1_260, 1_340, listOf(1_180, 1_260)),

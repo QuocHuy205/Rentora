@@ -82,4 +82,5 @@
     <string name="account_terms_text">Rentora hỗ trợ tìm phòng, liên hệ và theo dõi việc thuê. Hãy kiểm tra thông tin phòng và thống nhất điều khoản với bên cho thuê trước khi giao dịch.</string>
     <string name="account_legal_privacy_title">Quyền riêng tư</string>
     <string name="account_legal_privacy_text">Người chưa đăng nhập có thể xem nội dung tin đăng công khai. Chỉ những người có quyền trong lịch xem hoặc hồ sơ thuê mới xem được địa chỉ chi tiết và thông tin liên hệ được chia sẻ.</string>
+    <string name="account_debug_expire_session">Mô phỏng phiên hết hạn</string>
 </resources>

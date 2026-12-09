@@ -1,14 +1,18 @@
 package vn.rentora.app.feature.marketplace.data
 
+import android.content.Context
+import android.net.ConnectivityManager
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.domain.Amenity
 import vn.rentora.app.feature.marketplace.domain.District
@@ -31,38 +35,55 @@ internal fun roomArtwork(key: String): Int? = when (key) {
 object MarketDemoModule {
     @Provides
     @Singleton
-    fun marketplaceRepository(): MarketplaceRepository = DemoMarketplaceRepository()
+    fun provideMarketplaceRepository(@ApplicationContext context: Context): MarketplaceRepository =
+        marketplaceRepository { context.hasActiveNetwork() }
+
+    internal fun marketplaceRepository(networkAvailable: () -> Boolean? = { true }): MarketplaceRepository =
+        DemoMarketplaceRepository(networkAvailable)
 }
 
-private class DemoMarketplaceRepository : MarketplaceRepository {
-    private val saved = MutableStateFlow(setOf("bach-khoa", "cau-giay", "withdrawn-studio"))
-    private val state = MutableStateFlow<ListingFeed>(ListingFeed.Available(listings, saved.value))
+private class DemoMarketplaceRepository(private val networkAvailable: () -> Boolean?) : MarketplaceRepository {
+    private val state = MutableStateFlow(ListingFeed.Available(listings, setOf("bach-khoa", "cau-giay", "withdrawn-studio")))
+    private val refreshLock = Mutex()
     override val feed = state.asStateFlow()
 
     override suspend fun refresh() {
-        state.value = ListingFeed.Loading
+        if (!refreshLock.tryLock()) return
+        val previousStatus = state.value.status
         try {
+            state.update { it.copy(status = ListingFeed.Status.Refreshing) }
             delay(240)
+            val status = when (networkAvailable()) {
+                true -> ListingFeed.Status.Current
+                false -> ListingFeed.Status.Offline
+                null -> ListingFeed.Status.RefreshFailed
+            }
+            state.update { it.copy(status = status) }
         } finally {
-            state.value = ListingFeed.Available(listings, saved.value)
+            state.update { if (it.status == ListingFeed.Status.Refreshing) it.copy(status = previousStatus) else it }
+            refreshLock.unlock()
         }
     }
 
     override fun setSaved(listingId: String, enabled: Boolean) {
-        if (listings.none { it.id == listingId } && listingId !in saved.value) return
-        saved.update { if (enabled) it + listingId else it - listingId }
-        publishSaved()
+        if (enabled && listings.none { it.id == listingId }) return
+        state.update { current ->
+            val savedIds = if (enabled) current.savedIds + listingId else current.savedIds - listingId
+            current.copy(savedIds = savedIds)
+        }
     }
 
     override fun clearPrivateState() {
-        saved.value = emptySet()
-        publishSaved()
+        state.update { it.copy(savedIds = emptySet()) }
     }
+}
 
-    private fun publishSaved() {
-        state.update { current ->
-            if (current is ListingFeed.Available) current.copy(savedIds = saved.value) else current
-        }
+private fun Context.hasActiveNetwork(): Boolean? {
+    val manager = getSystemService(ConnectivityManager::class.java) ?: return null
+    return try {
+        manager.activeNetwork != null
+    } catch (_: SecurityException) {
+        null
     }
 }
 

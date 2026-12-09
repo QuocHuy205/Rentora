@@ -61,7 +61,8 @@
     <string name="connection_cancel_viewing">Hủy lịch</string>
     <string name="connection_cancel_viewing_confirm">Bạn muốn hủy lịch xem phòng này?</string>
     <string name="connection_viewing_slot_error">Khung giờ này không khả dụng. Hãy chọn giờ khác.</string>
-    <string name="connection_viewing_conflict">Phòng đã có lịch xem trùng giờ. Lịch đã xác nhận trước đó vẫn được giữ. Hãy đề xuất giờ khác.</string>
+    <string name="connection_viewing_conflict">Phòng đã có lịch xem trùng giờ. Hãy đề xuất giờ khác.</string>
+    <string name="connection_viewing_conflict_keep_slot">Giờ mới bị trùng. Lịch đã xác nhận vẫn có hiệu lực.</string>
     <string name="connection_viewing_unavailable_action">Trạng thái lịch đã thay đổi hoặc bạn không còn quyền thực hiện thao tác này.</string>
     <string name="connection_viewing_completed">Đã xem phòng</string>
     <string name="connection_viewing_no_show">Vắng mặt</string>
@@ -70,6 +71,7 @@
     <string name="connection_mark_completed_confirm">Xác nhận buổi xem phòng đã hoàn tất.</string>
     <string name="connection_mark_no_show">Ghi nhận vắng mặt</string>
     <string name="connection_mark_no_show_confirm">Ghi nhận người hẹn không có mặt tại buổi xem phòng.</string>
+    <string name="connection_confirm_no_show">Xác nhận vắng mặt</string>
     <string name="connection_request">Yêu cầu thuê phòng</string>
     <string name="connection_request_details">Chi tiết yêu cầu thuê</string>
     <string name="connection_move_in">Ngày dự kiến ở</string>
@@ -91,6 +93,12 @@
     <string name="connection_request_note">Lời nhắn</string>
     <string name="connection_request_submitted">Mới gửi</string>
     <string name="connection_request_approved">Đã duyệt</string>
+    <string name="connection_request_converted">Đã tạo hồ sơ thuê</string>
+    <string name="connection_request_converted_notice">Hồ sơ thuê đã được tạo. Việc giữ phòng còn phụ thuộc vào phân bổ hợp lệ.</string>
+    <string name="connection_create_lease">Tạo hồ sơ thuê</string>
+    <string name="connection_confirm_create_lease">Xác nhận tạo hồ sơ</string>
+    <string name="connection_create_lease_confirm">Tạo hồ sơ thuê cho người gửi yêu cầu với phòng và ngày vào ở đã chọn. Việc tạo hồ sơ chưa giữ phòng.</string>
+    <string name="connection_create_lease_failed">Chưa thể tạo hồ sơ thuê. Kiểm tra tình trạng phòng và quyền quản lý rồi thử lại.</string>
     <string name="connection_request_declined">Đã từ chối</string>
     <string name="connection_request_withdrawn">Đã rút</string>
     <string name="connection_approve">Duyệt yêu cầu</string>

@@ -48,7 +48,13 @@ data class ListingFilters(
 sealed interface ListingFeed {
     data object Loading : ListingFeed
     data object Unavailable : ListingFeed
-    data class Available(val listings: List<Listing>, val savedIds: Set<String>) : ListingFeed
+    data class Available(
+        val listings: List<Listing>,
+        val savedIds: Set<String>,
+        val status: Status = Status.Current,
+    ) : ListingFeed
+
+    enum class Status { Current, Refreshing, Offline, RefreshFailed }
 }
 
 interface MarketplaceRepository {

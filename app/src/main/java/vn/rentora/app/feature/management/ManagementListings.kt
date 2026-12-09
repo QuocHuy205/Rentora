@@ -1,7 +1,9 @@
 package vn.rentora.app.feature.management
 
+import android.content.ContentResolver
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,7 +50,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import vn.rentora.app.R
 import vn.rentora.core.designsystem.RentoraButtonKind
+import vn.rentora.core.designsystem.RentoraIcon
 import vn.rentora.core.designsystem.RentoraShapes
+import vn.rentora.core.designsystem.RentoraSymbol
 
 @Composable
 internal fun ManagementListings(
@@ -120,9 +125,7 @@ private fun ListingCard(
     ManagementCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                Box(Modifier.size(76.dp)) {
-                    listing.photoUris.firstOrNull()?.let { LocalManagementPhoto(it, Modifier.fillMaxSize()) }
-                }
+                LocalManagementPhoto(listing.photoUris.firstOrNull(), Modifier.size(76.dp).clip(RentoraShapes.control))
                 Column(Modifier.weight(1f)) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 28.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
                         ManagementBadge(listing.status.label, listing.status.tone)
@@ -250,6 +253,7 @@ internal fun ListingEditor(
     }
 
     if (preview) {
+        BackHandler { preview = false }
         ManagementHeader(stringResource(R.string.management_preview), { preview = false })
         ListingPreviewContent(currentInput(), room, house)
         return
@@ -402,27 +406,38 @@ private fun PreviewFee(label: Int, value: Long?) {
 }
 
 @Composable
-private fun LocalManagementPhoto(uri: String, modifier: Modifier) {
-    val resolver = LocalContext.current.contentResolver
-    val bitmap by produceState<ImageBitmap?>(null, uri, resolver) {
-        value = withContext(Dispatchers.IO) {
-            val source = Uri.parse(uri)
-            if (source.scheme != "content") return@withContext null
-            try {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                val longest = maxOf(bounds.outWidth, bounds.outHeight)
-                if (longest <= 0) return@withContext null
-                val options = BitmapFactory.Options().apply {
-                    while (longest / inSampleSize.coerceAtLeast(1) > 1024) inSampleSize = inSampleSize.coerceAtLeast(1) * 2
+private fun LocalManagementPhoto(uri: String?, modifier: Modifier) {
+    val context = LocalContext.current
+    val resolver = context.contentResolver
+    val bitmap by key(uri) {
+        produceState<ImageBitmap?>(null, context) {
+            value = withContext(Dispatchers.IO) {
+                val source = uri?.let(Uri::parse) ?: return@withContext null
+                val localResource = source.scheme == ContentResolver.SCHEME_ANDROID_RESOURCE && source.authority == context.packageName
+                if (source.scheme != ContentResolver.SCHEME_CONTENT && !localResource) return@withContext null
+                try {
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                    if (longest <= 0) return@withContext null
+                    val options = BitmapFactory.Options().apply {
+                        while (longest / inSampleSize.coerceAtLeast(1) > 1024) inSampleSize = inSampleSize.coerceAtLeast(1) * 2
+                    }
+                    resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options)?.asImageBitmap() }
+                } catch (_: SecurityException) {
+                    null
+                } catch (_: java.io.IOException) {
+                    null
                 }
-                resolver.openInputStream(source)?.use { BitmapFactory.decodeStream(it, null, options)?.asImageBitmap() }
-            } catch (_: SecurityException) {
-                null
-            } catch (_: java.io.IOException) {
-                null
             }
         }
     }
-    bitmap?.let { Image(it, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop) }
+    val photo = bitmap
+    if (photo != null) {
+        Image(photo, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+    } else {
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+            RentoraIcon(RentoraSymbol.Image, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }

@@ -1,6 +1,9 @@
 package vn.rentora.app.navigation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -52,6 +55,8 @@ import vn.rentora.app.feature.connection.ConnectionRoute
 import vn.rentora.app.feature.connection.ConnectionScreen
 import vn.rentora.app.feature.connection.ConnectionTab
 import vn.rentora.app.feature.connection.ConnectionViewModel
+import vn.rentora.app.feature.connection.OperationsNoticeTarget
+import vn.rentora.app.feature.connection.RentalRequestHandoff
 import vn.rentora.app.feature.management.ManagementDestination
 import vn.rentora.app.feature.management.ManagementRoute
 import vn.rentora.app.feature.management.ManagementViewModel
@@ -63,11 +68,16 @@ import vn.rentora.app.feature.marketplace.presentation.ListingFiltersScreen
 import vn.rentora.app.feature.marketplace.presentation.ListingGalleryScreen
 import vn.rentora.app.feature.marketplace.presentation.MarketMessage
 import vn.rentora.app.feature.marketplace.presentation.MarketplaceViewModel
+import vn.rentora.app.feature.operations.ApprovedLeaseRequest
+import vn.rentora.app.feature.operations.LeaseStatus
+import vn.rentora.app.feature.operations.OperationsAction
 import vn.rentora.app.feature.operations.OperationsPage
 import vn.rentora.app.feature.operations.OperationsScreen
 import vn.rentora.app.feature.operations.OperationsViewModel
+import vn.rentora.app.feature.operations.visibleTo
 import vn.rentora.app.foundation.FoundationNavHost
 import vn.rentora.core.designsystem.RentoraBottomNavigation
+import vn.rentora.core.designsystem.RentoraMotion
 import vn.rentora.core.designsystem.RentoraNavigationItem
 import vn.rentora.core.designsystem.RentoraNavigationRail
 import vn.rentora.core.designsystem.RentoraSymbol
@@ -121,6 +131,52 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
         } else nav.open(connectionRoute(route))
     }
 
+    fun createRentalDraft(snapshot: RentalRequestHandoff): Boolean {
+        if (!BuildConfig.DEBUG || !app.signedIn || !app.hostMode) return false
+        val created = connections.convertRentalRequest(snapshot.requestId, mode) { current ->
+            current == snapshot && management.canCreateLeaseFor(current.propertyId, current.roomId, current.monthlyRent, current.occupants) &&
+                operations.openDraftFromRequest(
+                    ApprovedLeaseRequest(
+                        requestId = current.requestId,
+                        applicantId = current.applicantId,
+                        applicantName = current.applicantName,
+                        propertyId = current.propertyId,
+                        propertyName = current.propertyName,
+                        roomId = current.roomId,
+                        roomLabel = current.roomLabel,
+                        moveIn = current.moveIn,
+                        monthlyRent = current.monthlyRent,
+                        occupants = current.occupants,
+                    ),
+                    hostMode = app.hostMode,
+                )
+        }
+        if (created) nav.open(operationsRoute(OperationsPage.LeaseDetail.name))
+        return created
+    }
+
+    fun openOperationsNotice(target: OperationsNoticeTarget): Boolean {
+        if (!BuildConfig.DEBUG || !app.signedIn) return false
+        val scope = operations.uiState.value.visibleTo(app.hostMode)
+        val (page, action) = when (target) {
+            is OperationsNoticeTarget.Invoice -> {
+                if (scope.invoices.none { it.id == target.invoiceId }) return false
+                OperationsPage.InvoiceDetail to OperationsAction.SelectInvoice(target.invoiceId)
+            }
+            is OperationsNoticeTarget.Maintenance -> {
+                if (scope.tickets.none { it.id == target.ticketId }) return false
+                OperationsPage.MaintenanceDetail to OperationsAction.SelectTicket(target.ticketId)
+            }
+            is OperationsNoticeTarget.LeaseHandover -> {
+                if (scope.leases.none { it.id == target.leaseId && it.status == LeaseStatus.AwaitingHandover }) return false
+                OperationsPage.Handover to OperationsAction.SelectLease(target.leaseId)
+            }
+        }
+        operations.submit(action, app.hostMode)
+        nav.open(operationsRoute(page.name))
+        return true
+    }
+
     fun perform(action: ProtectedAction, id: String?, resumeAfterSignIn: Boolean = false) {
         val listing = id?.let { key -> marketState.allListings.firstOrNull { it.id == key } }
         when (action) {
@@ -150,7 +206,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
         nav.popBackStack()
     }
 
-    fun signOut() {
+    fun endMockSession(expired: Boolean = false) {
         pendingAction = null
         pendingId = null
         authCompleted = false
@@ -163,6 +219,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
         appModel.signOut()
         rootTabRoutes.filter { it != ExploreRoute }.forEach { nav.clearBackStack(it) }
         nav.navigate(AccountRoute) { popUpTo(ExploreRoute); launchSingleTop = true }
+        if (expired) nav.open(authRoute(AuthPage.SessionExpired.name))
     }
 
     LaunchedEffect(app.signedIn, authCompleted, entry?.destination?.route) {
@@ -196,6 +253,8 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
                         navController = nav,
                         startDestination = TabsGraph,
                         modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().fillMaxHeight(),
+                        enterTransition = { fadeIn(tween(RentoraMotion.mediumMillis, easing = RentoraMotion.easing)) },
+                        exitTransition = { fadeOut(tween(RentoraMotion.mediumMillis, easing = RentoraMotion.easing)) },
                     ) {
                         navigation(startDestination = ExploreRoute, route = TabsGraph) {
                             composable(ExploreRoute) {
@@ -214,7 +273,8 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
                                     onNotifications = { requireAccount(ProtectedAction.Notifications) },
                                     onFavorites = { requireAccount(ProtectedAction.Favorites) },
                                     onReports = { requireAccount(ProtectedAction.Reports) },
-                                    onSignOut = ::signOut,
+                                    onSignOut = { endMockSession() },
+                                    onSimulateSessionExpiry = if (BuildConfig.DEBUG) ({ endMockSession(expired = true) }) else null,
                                 )
                             }
                             composable(MessagesRoute) {
@@ -222,7 +282,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
                                 else AccessDenied { nav.switchTab(ExploreRoute) }
                             }
                             composable(RentingRoute) {
-                                OperationsDestinationScreen(OperationsPage.Leases, app, operations, nav)
+                                OperationsDestinationScreen(OperationsPage.Leases, app, operations, management, nav)
                             }
                             composable(DashboardRoute) {
                                 if (app.hostMode) ManagementRoute(ManagementDestination.Dashboard, management, { nav.open(managementRoute(it)) }, { nav.popBackStack() }, onConfirmViewing = { connect(ConnectionRoute.Viewing(it)) })
@@ -259,7 +319,9 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
                             ListingGalleryScreen(marketState.allListings.firstOrNull { it.id == id }, app.signedIn && id in marketState.savedIds, { nav.popBackStack() }, { requireAccount(ProtectedAction.Favorite, id) })
                         }
                         composable(FavoritesRoute) {
-                            if (app.signedIn) FavoritesScreen(marketState, { nav.popBackStack() }, ::openListing, { market.setSaved(it, false) }) else AccessDenied { nav.popBackStack() }
+                            if (app.signedIn) {
+                                FavoritesScreen(marketState, { nav.popBackStack() }, ::openListing, { market.setSaved(it, false) }, onRetry = market::refresh)
+                            } else AccessDenied { nav.popBackStack() }
                         }
                         composable(AuthPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
                             val page = AuthPage.entries.firstOrNull { it.name == backStack.argument("page") } ?: AuthPage.SignIn
@@ -277,7 +339,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
                                     onNotifications = { requireAccount(ProtectedAction.Notifications) },
                                     onFavorites = { requireAccount(ProtectedAction.Favorites) },
                                     onReports = { requireAccount(ProtectedAction.Reports) },
-                                    onSignOut = ::signOut,
+                                    onSignOut = { endMockSession() },
                                 )
                             } else AccessDenied { nav.popBackStack() }
                         }
@@ -296,12 +358,17 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
                         composable(ConnectionsPattern, arguments = pageArguments) { backStack ->
                             val route = backStack.connectionDestination()
                             if (route != null && app.signedIn) {
-                                ConnectionScreen(route, mode, BuildConfig.DEBUG, ::connect, { nav.popBackStack() }, onOpenListing = ::openListing, model = connections)
+                                ConnectionScreen(
+                                    route, mode, BuildConfig.DEBUG, ::connect, { nav.popBackStack() },
+                                    onOpenListing = ::openListing, model = connections,
+                                    onOpenRentalHandoff = ::createRentalDraft,
+                                    onOpenOperationsNotice = ::openOperationsNotice,
+                                )
                             } else AccessDenied { nav.popBackStack() }
                         }
                         composable(OperationsPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
                             val page = OperationsPage.entries.firstOrNull { it.name == backStack.argument("page") }
-                            if (page != null) OperationsDestinationScreen(page, app, operations, nav)
+                            if (page != null) OperationsDestinationScreen(page, app, operations, management, nav)
                             else AccessDenied { nav.popBackStack() }
                         }
                         if (BuildConfig.DEBUG) composable(DiagnosticsRoute) { FoundationNavHost() }
@@ -324,6 +391,7 @@ private fun AccountDestination(
     onFavorites: () -> Unit,
     onReports: () -> Unit,
     onSignOut: () -> Unit,
+    onSimulateSessionExpiry: (() -> Unit)? = null,
 ) {
     RentoraAccountScreen(
         screen = page,
@@ -348,13 +416,26 @@ private fun AccountDestination(
         savedCount = if (app.signedIn) savedCount else 0,
         onDiagnostics = if (BuildConfig.DEBUG) ({ nav.open(DiagnosticsRoute) }) else null,
         accountModel = account,
+        onVerification = if (app.hostMode) ({ nav.open(managementRoute(ManagementDestination.Verification)) }) else null,
+        onSimulateSessionExpiry = onSimulateSessionExpiry,
     )
 }
 
 @Composable
-private fun OperationsDestinationScreen(page: OperationsPage, app: AppUiState, model: OperationsViewModel, nav: NavHostController) {
+private fun OperationsDestinationScreen(
+    page: OperationsPage,
+    app: AppUiState,
+    model: OperationsViewModel,
+    management: ManagementViewModel,
+    nav: NavHostController,
+) {
     if (app.signedIn) {
-        OperationsScreen(page, app.hostMode, BuildConfig.DEBUG, model, { nav.open(operationsRoute(it.name)) }, { nav.popBackStack() })
+        OperationsScreen(
+            page, app.hostMode, BuildConfig.DEBUG, model, { nav.open(operationsRoute(it.name)) }, { nav.popBackStack() },
+            canReserveRoom = { request ->
+                management.canCreateLeaseFor(request.propertyId, request.roomId, request.monthlyRent, request.occupants)
+            },
+        )
     } else AccessDenied { nav.switchTab(ExploreRoute) }
 }
 

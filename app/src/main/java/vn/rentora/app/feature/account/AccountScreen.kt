@@ -79,6 +79,8 @@ internal fun RentoraAccountScreen(
     onMockDelete: () -> Unit = onSignOut,
     savedCount: Int = 0,
     accountModel: AccountViewModel = viewModel(),
+    onVerification: (() -> Unit)? = null,
+    onSimulateSessionExpiry: (() -> Unit)? = null,
 ) {
     val state by accountModel.uiState.collectAsStateWithLifecycle()
     val destination = when (screen) {
@@ -101,11 +103,9 @@ internal fun RentoraAccountScreen(
                     onSwitchMode = onSwitchMode,
                     onFavorites = onFavorites,
                     onReports = onReports,
+                    onVerification = onVerification,
                     savedCount = savedCount,
-                    onSignOut = {
-                        accountModel.clearMockSession()
-                        onSignOut()
-                    },
+                    onSignOut = onSignOut,
                 )
             } else {
                 GuestAccount(onSignIn, onSignUp, onScreenChange)
@@ -114,6 +114,14 @@ internal fun RentoraAccountScreen(
                 RentoraButton(
                     text = stringResource(R.string.account_diagnostics),
                     onClick = onDiagnostics,
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = RentoraButtonKind.Text,
+                )
+            }
+            if (signedIn && onSimulateSessionExpiry != null) {
+                RentoraButton(
+                    text = stringResource(R.string.account_debug_expire_session),
+                    onClick = onSimulateSessionExpiry,
                     modifier = Modifier.fillMaxWidth(),
                     kind = RentoraButtonKind.Text,
                 )
@@ -144,10 +152,7 @@ internal fun RentoraAccountScreen(
             modifier = modifier,
         )
         AccountScreen.DeleteAccount -> AccountDeletion(
-            onConfirm = {
-                accountModel.clearMockSession()
-                onMockDelete()
-            },
+            onConfirm = onMockDelete,
             onBack = onBack,
             modifier = modifier,
         )
@@ -210,6 +215,7 @@ private fun SignedInAccount(
     onSwitchMode: () -> Unit,
     onFavorites: (() -> Unit)?,
     onReports: (() -> Unit)?,
+    onVerification: (() -> Unit)?,
     savedCount: Int,
     onSignOut: () -> Unit,
 ) {
@@ -262,6 +268,14 @@ private fun SignedInAccount(
         onClick = onReports,
     )
     AccountDivider()
+    if (hostMode && onVerification != null) {
+        AccountRow(
+            title = stringResource(R.string.management_verification),
+            icon = R.drawable.account_checked,
+            onClick = onVerification,
+        )
+        AccountDivider()
+    }
     Spacer(Modifier.height(RentoraSpacing.section))
     AccountSection(R.string.account_settings)
     Spacer(Modifier.height(RentoraSpacing.small))

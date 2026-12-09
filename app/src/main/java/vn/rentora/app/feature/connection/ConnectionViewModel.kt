@@ -1,6 +1,7 @@
 package vn.rentora.app.feature.connection
 
 import androidx.annotation.DrawableRes
+import androidx.annotation.MainThread
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.LocalDate
@@ -12,12 +13,21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import vn.rentora.app.BuildConfig
 
 enum class ConnectionMode { Renter, Host }
 
 enum class ConnectionTab { Chats, Viewings, Requests }
 
-sealed interface ConnectionRoute {
+sealed interface ConnectionNoticeTarget
+
+sealed interface OperationsNoticeTarget : ConnectionNoticeTarget {
+    data class Invoice(val invoiceId: String) : OperationsNoticeTarget
+    data class Maintenance(val ticketId: String) : OperationsNoticeTarget
+    data class LeaseHandover(val leaseId: String) : OperationsNoticeTarget
+}
+
+sealed interface ConnectionRoute : ConnectionNoticeTarget {
     data class Inbox(val tab: ConnectionTab = ConnectionTab.Chats) : ConnectionRoute
     data class Chat(val id: String = "minh") : ConnectionRoute
     data class ProposeViewing(val conversationId: String = "minh", val viewingId: String? = null) : ConnectionRoute
@@ -30,13 +40,28 @@ sealed interface ConnectionRoute {
 internal enum class Delivery { Sending, Sent, Seen, Failed }
 internal enum class ConversationAccess { Open, Closed, Revoked }
 internal enum class ViewingStatus { Pending, Confirmed, Completed, Canceled, NoShow, Expired }
-internal enum class RequestStatus { Submitted, Approved, Declined, Withdrawn, Expired }
+internal enum class RequestStatus { Submitted, Approved, Declined, Withdrawn, Expired, Converted }
 internal enum class LeaseTerm { SixMonths, TwelveMonths, Flexible }
-internal enum class NoticeType { Viewing, Request, Review, Unavailable }
+internal enum class NoticeType { Viewing, Request, Review, Unavailable, Invoice, Maintenance, LeaseHandover }
 internal enum class ViewingAction { Confirm, Cancel, Complete, MarkNoShow }
 internal enum class ViewingDecision { Applied, Conflict, Unavailable }
 
 internal const val ViewingMinutes = 30L
+
+data class RentalRequestHandoff(
+    val requestId: String,
+    val applicantId: String,
+    val applicantName: String,
+    val propertyId: String,
+    val propertyName: String,
+    val roomId: String,
+    val roomLabel: String,
+    val moveIn: LocalDate,
+    val occupants: Int,
+    val monthlyRent: Long,
+)
+
+internal data class ManagedRentalRoom(val propertyId: String, val roomId: String, val monthlyRent: Long)
 
 internal data class ConnectionListing(
     val id: String,
@@ -47,6 +72,7 @@ internal data class ConnectionListing(
     val property: String,
     @DrawableRes val image: Int? = null,
     @DrawableRes val detailImage: Int? = image,
+    val managedRoom: ManagedRentalRoom? = null,
 )
 
 internal data class Conversation(
@@ -62,6 +88,7 @@ internal data class Conversation(
     @DrawableRes val avatar: Int? = null,
     val messages: List<ConnectionMessage> = emptyList(),
     val access: ConversationAccess = ConversationAccess.Open,
+    val renterAccountId: String? = null,
 ) {
     fun nameFor(mode: ConnectionMode) = if (mode == ConnectionMode.Host) renterName else hostName
 
@@ -101,6 +128,9 @@ internal data class RentalRequest(
     val createdAt: LocalDateTime,
     val status: RequestStatus = RequestStatus.Submitted,
     val decidedAt: LocalDateTime? = null,
+    val applicantAccountId: String? = null,
+    val managedRoom: ManagedRentalRoom? = null,
+    val convertedAt: LocalDateTime? = null,
 )
 
 internal data class ConnectionNotice(
@@ -109,7 +139,7 @@ internal data class ConnectionNotice(
     val title: String,
     val description: String,
     val timeLabel: String,
-    val target: ConnectionRoute?,
+    val target: ConnectionNoticeTarget?,
     val roles: Set<ConnectionMode>,
     val unread: Boolean = true,
     val today: Boolean = true,
@@ -129,11 +159,37 @@ internal data class ConnectionData(
     fun accessRevokedFor(id: String, mode: ConnectionMode) =
         conversations.any { it.id == id && mode in it.roles && it.access == ConversationAccess.Revoked }
 
+    fun noticesFor(mode: ConnectionMode) = notices.filter { mode in it.roles }
+
     fun canOpen(route: ConnectionRoute, mode: ConnectionMode): Boolean = when (route) {
         is ConnectionRoute.Viewing -> viewings.any { it.id == route.id && conversation(it.conversationId, mode) != null }
         is ConnectionRoute.RentalRequest -> requests.any { it.id == route.id && conversation(it.conversationId, mode) != null }
         is ConnectionRoute.Chat -> conversation(route.id, mode) != null
         else -> true
+    }
+
+    fun rentalHandoff(requestId: String, mode: ConnectionMode): RentalRequestHandoff? {
+        if (mode != ConnectionMode.Host) return null
+        val request = requests.find { it.id == requestId && it.status == RequestStatus.Approved } ?: return null
+        val conversation = conversation(request.conversationId, mode) ?: return null
+        val accountId = request.applicantAccountId ?: return null
+        val requestedRoom = request.managedRoom ?: return null
+        val managedRoom = conversation.listing.managedRoom ?: return null
+        if (conversation.renterAccountId != accountId || requestedRoom.propertyId != managedRoom.propertyId ||
+            requestedRoom.roomId != managedRoom.roomId || request.moveIn.isBefore(today)
+        ) return null
+        return RentalRequestHandoff(
+            requestId = request.id,
+            applicantId = accountId,
+            applicantName = request.applicant,
+            propertyId = requestedRoom.propertyId,
+            propertyName = conversation.listing.property,
+            roomId = requestedRoom.roomId,
+            roomLabel = conversation.listing.room,
+            moveIn = request.moveIn,
+            occupants = request.occupancy,
+            monthlyRent = requestedRoom.monthlyRent,
+        )
     }
 }
 
@@ -270,8 +326,10 @@ class ConnectionViewModel : ViewModel() {
         ) return null
         val id = "RQ-${UUID.randomUUID().toString().take(6).uppercase()}"
         val request = RentalRequest(
-            id, conversationId, conversation.renterName, null, moveIn, occupancy, term, note.trim(),
+            id, conversationId, conversation.renterName, conversation.listing.room, moveIn, occupancy, term, note.trim(),
             data.referenceTime,
+            applicantAccountId = conversation.renterAccountId,
+            managedRoom = conversation.listing.managedRoom,
         )
         mutableState.update { it.copy(requests = listOf(request) + it.requests) }
         return id
@@ -293,7 +351,37 @@ class ConnectionViewModel : ViewModel() {
         }
     }
 
-    internal fun readNotices(mode: ConnectionMode, id: String? = null) {
+    @MainThread
+    fun convertRentalRequest(
+        requestId: String,
+        mode: ConnectionMode,
+        createLease: (RentalRequestHandoff) -> Boolean,
+    ): Boolean {
+        if (!BuildConfig.DEBUG) return false
+        val handoff = state.value.rentalHandoff(requestId, mode) ?: return false
+        if (!createLease(handoff)) return false
+        mutableState.update { data ->
+            data.copy(requests = data.requests.map { request ->
+                if (request.id == requestId) {
+                    request.copy(status = RequestStatus.Converted, convertedAt = data.referenceTime)
+                } else request
+            })
+        }
+        return true
+    }
+
+    @MainThread
+    internal fun readNotice(id: String, mode: ConnectionMode): ConnectionNotice? {
+        val data = state.value
+        val notice = data.notices.find { it.id == id && mode in it.roles } ?: return null
+        readNotices(mode, id)
+        val target = notice.target
+        return if (target is ConnectionRoute && !data.canOpen(target, mode)) notice.copy(target = null) else notice
+    }
+
+    internal fun readNotices(mode: ConnectionMode) = readNotices(mode, id = null)
+
+    private fun readNotices(mode: ConnectionMode, id: String?) {
         mutableState.update { data ->
             data.copy(notices = data.notices.map { notice ->
                 if (mode in notice.roles && (id == null || notice.id == id)) notice.copy(unread = false) else notice

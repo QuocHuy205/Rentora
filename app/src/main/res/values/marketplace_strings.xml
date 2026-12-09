@@ -33,6 +33,9 @@
     <string name="market_loading">Đang tải phòng</string>
     <string name="market_load_error">Chưa tải được danh sách phòng</string>
     <string name="market_load_error_help">Kiểm tra kết nối rồi thử lại.</string>
+    <string name="market_offline">Đang ngoại tuyến</string>
+    <string name="market_refresh_error">Chưa thể cập nhật danh sách</string>
+    <string name="market_snapshot_help">Đang hiển thị dữ liệu từ lần tải gần nhất.</string>
     <string name="market_retry">Thử lại</string>
     <string name="market_empty_title">Không tìm thấy phòng phù hợp</string>
     <string name="market_empty_body">Thử mở rộng khu vực, khoảng giá hoặc loại phòng để tìm thêm tin đăng.</string>
@@ -101,6 +104,8 @@
     <string name="market_occupant_count">Số người ở</string>
     <string name="market_listing_unavailable">Tin không còn khả dụng</string>
     <string name="market_listing_unavailable_help">Chủ trọ đã tạm ẩn hoặc tin đã hết hạn.</string>
+    <string name="market_favorites_loading">Đang tải phòng đã lưu</string>
+    <string name="market_favorites_load_error">Chưa tải được phòng đã lưu</string>
     <string name="market_empty_favorites">Chưa có phòng nào được lưu</string>
     <string name="market_empty_favorites_help">Nhấn biểu tượng trái tim trên tin đăng để lưu lại và so sánh chi phí trước khi đặt lịch xem.</string>
     <string name="market_explore">Khám phá phòng ngay</string>

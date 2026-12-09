@@ -19,6 +19,7 @@ internal fun initialConnectionData(): ConnectionData {
         property = "Nhà trọ Kim Hoa",
         image = R.drawable.rentora_room_bach_khoa,
         detailImage = R.drawable.connection_room_bach_khoa_details,
+        managedRoom = ManagedRentalRoom("kim-hoa", "P.301", 4_200_000),
     )
     val note = "Em là sinh viên năm 4 ĐH Bách Khoa, sinh hoạt gọn gàng và muốn thuê ở lâu dài."
     val minh = Conversation(
@@ -32,6 +33,7 @@ internal fun initialConnectionData(): ConnectionData {
         roles = participants,
         unread = 2,
         avatar = R.drawable.connection_portrait_minh,
+        renterAccountId = "demo-account-minh",
         messages = listOf(
             ConnectionMessage(
                 "1", ConnectionMode.Renter,
@@ -94,13 +96,23 @@ internal fun initialConnectionData(): ConnectionData {
     )
     val bao = Conversation(
         id = "bao",
-        listing = studio.copy(room = "P.302"),
+        listing = studio.copy(room = "P.302", managedRoom = ManagedRentalRoom("kim-hoa", "P.302", 3_800_000)),
         hostName = "Chú Minh",
         renterName = "Trần Quốc Bảo",
         preview = note,
         timeLabel = "09:40",
         subtitle = "Studio ban công thoáng · P.302",
         roles = hosts,
+        renterAccountId = "demo-account-bao",
+    )
+    val linh = bao.copy(
+        id = "linh",
+        listing = studio.copy(id = "listing-204", room = "P.204", managedRoom = ManagedRentalRoom("kim-hoa", "P.204", 4_200_000)),
+        renterName = "Ngô Hải Linh",
+        preview = "",
+        timeLabel = "",
+        subtitle = "",
+        renterAccountId = "demo-account-linh",
     )
     val proposedAt = LocalDateTime.of(today, LocalTime.of(14, 30))
     val reservedAt = LocalDateTime.of(today, LocalTime.of(18, 30))
@@ -109,7 +121,7 @@ internal fun initialConnectionData(): ConnectionData {
     val revoked = minh.copy(id = "access-revoked", preview = "", unread = 0, messages = emptyList(), access = ConversationAccess.Revoked)
     return ConnectionData(
         today = today,
-        conversations = listOf(minh, hoa, tuan, bao, minhKhai, revoked),
+        conversations = listOf(minh, hoa, tuan, bao, minhKhai, revoked, linh),
         viewings = listOf(
             ViewingAppointment(
                 "LX-2048", minh.id, ConnectionMode.Renter, proposedAt,
@@ -147,6 +159,14 @@ internal fun initialConnectionData(): ConnectionData {
             RentalRequest(
                 "RQ-2048", bao.id, bao.renterName, "P.302", today.plusDays(8), 1, LeaseTerm.SixMonths,
                 note, LocalDateTime.of(today, LocalTime.of(9, 40)),
+                applicantAccountId = bao.renterAccountId,
+                managedRoom = bao.listing.managedRoom,
+            ),
+            RentalRequest(
+                "RQ-2046", linh.id, linh.renterName, "P.204", today.plusDays(10), 2, LeaseTerm.SixMonths,
+                "", today.atTime(8, 30), RequestStatus.Approved, today.atTime(9, 0),
+                applicantAccountId = linh.renterAccountId,
+                managedRoom = linh.listing.managedRoom,
             ),
             RentalRequest(
                 "RQ-2047", minh.id, minh.renterName, "P.301", today.plusDays(10), 1, LeaseTerm.SixMonths,
@@ -155,9 +175,29 @@ internal fun initialConnectionData(): ConnectionData {
         ),
         notices = listOf(
             ConnectionNotice(
+                "invoice-issued", NoticeType.Invoice, "Hóa đơn tháng 12 đã phát hành",
+                "Hóa đơn tháng 12/2026 của P.301 đã sẵn sàng để xem.", "5 phút trước",
+                OperationsNoticeTarget.Invoice("inv-301-12"), renters,
+            ),
+            ConnectionNotice(
+                "maintenance-in-progress", NoticeType.Maintenance, "Đang xử lý yêu cầu bảo trì",
+                "Yêu cầu sửa máy lạnh của P.301 đang được xử lý.", "10 phút trước",
+                OperationsNoticeTarget.Maintenance("ticket-301"), renters,
+            ),
+            ConnectionNotice(
                 "viewing-confirmed", NoticeType.Viewing, "Lịch xem phòng đã xác nhận",
                 "Chú Minh xác nhận lịch xem P.301 lúc 18:30 hôm nay.", "15 phút trước",
                 ConnectionRoute.Viewing("LX-2047"), participants,
+            ),
+            ConnectionNotice(
+                "invoice-transfer-reported", NoticeType.Invoice, "Có báo chuyển khoản cho P.302",
+                "Người thuê đã báo chuyển khoản cho hóa đơn tháng 12/2026.", "30 phút trước",
+                OperationsNoticeTarget.Invoice("inv-302-12"), hosts,
+            ),
+            ConnectionNotice(
+                "lease-awaiting-handover", NoticeType.LeaseHandover, "P.301 đang chờ bàn giao",
+                "Xem hồ sơ bàn giao P.301 để theo dõi tiến độ.", "45 phút trước",
+                OperationsNoticeTarget.LeaseHandover("lease-301"), renters,
             ),
             ConnectionNotice(
                 "request-submitted", NoticeType.Request, "Yêu cầu thuê mới cho P.302",

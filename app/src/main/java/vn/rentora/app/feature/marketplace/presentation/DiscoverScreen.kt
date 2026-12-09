@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,7 +25,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,7 +50,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -67,8 +69,12 @@ import vn.rentora.app.feature.marketplace.domain.ListingFeed
 import vn.rentora.app.feature.marketplace.domain.ListingFilters
 import vn.rentora.app.feature.marketplace.domain.ListingSort
 import vn.rentora.app.feature.marketplace.domain.RoomType
+import vn.rentora.core.designsystem.RentoraFeedback
 import vn.rentora.core.designsystem.RentoraIcon
+import vn.rentora.core.designsystem.RentoraShapes
+import vn.rentora.core.designsystem.RentoraSpacing
 import vn.rentora.core.designsystem.RentoraSymbol
+import vn.rentora.core.designsystem.RentoraTone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,6 +90,7 @@ internal fun DiscoverScreen(
     onListing: (String) -> Unit,
     onFavorite: (String) -> Unit,
 ) {
+    val feed = state.feed
     val matches = state.matches
     val hasQuery = state.query.isNotBlank()
     val hasFilters = state.filters.copy(sort = ListingSort.Newest) != ListingFilters()
@@ -101,14 +108,12 @@ internal fun DiscoverScreen(
             onNotifications = onNotifications,
         )
         PullToRefreshBox(
-            isRefreshing = state.feed is ListingFeed.Loading,
+            isRefreshing = (feed as? ListingFeed.Available)?.status == ListingFeed.Status.Refreshing,
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize(),
         ) {
-            when (state.feed) {
-                ListingFeed.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(28.dp))
-                }
+            when (feed) {
+                ListingFeed.Loading -> DiscoverLoading()
                 ListingFeed.Unavailable -> MarketMessage(
                     icon = RentoraSymbol.Search,
                     title = stringResource(R.string.market_load_error),
@@ -116,7 +121,8 @@ internal fun DiscoverScreen(
                     action = stringResource(R.string.market_retry),
                     onAction = onRefresh,
                 )
-                is ListingFeed.Available -> {
+                is ListingFeed.Available -> Column(Modifier.fillMaxSize()) {
+                    MarketFeedStatus(feed.status, onRefresh)
                     if (matches.isEmpty()) {
                         MarketMessage(
                             icon = RentoraSymbol.Search,
@@ -159,6 +165,48 @@ internal fun DiscoverScreen(
             }
         }
     }
+}
+
+@Composable
+private fun DiscoverLoading() {
+    val placeholder = MaterialTheme.colorScheme.surfaceVariant
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = RentoraSpacing.page),
+        verticalArrangement = Arrangement.spacedBy(RentoraSpacing.content),
+    ) {
+        item {
+            Text(
+                stringResource(R.string.market_loading),
+                modifier = Modifier.padding(top = RentoraSpacing.content).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        items(2) {
+            Column(verticalArrangement = Arrangement.spacedBy(RentoraSpacing.small)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(1.64f).background(placeholder, RentoraShapes.image))
+                Box(Modifier.fillMaxWidth(0.7f).height(16.dp).background(placeholder, RentoraShapes.control))
+                Box(Modifier.fillMaxWidth(0.45f).height(12.dp).background(placeholder, RentoraShapes.control))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun MarketFeedStatus(status: ListingFeed.Status, onRetry: () -> Unit) {
+    val title = when (status) {
+        ListingFeed.Status.Offline -> R.string.market_offline
+        ListingFeed.Status.RefreshFailed -> R.string.market_refresh_error
+        ListingFeed.Status.Current, ListingFeed.Status.Refreshing -> return
+    }
+    RentoraFeedback(
+        title = stringResource(title),
+        message = stringResource(R.string.market_snapshot_help),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = RentoraSpacing.page, vertical = RentoraSpacing.small),
+        tone = RentoraTone.Warning,
+        actionLabel = stringResource(R.string.market_retry),
+        onAction = onRetry,
+    )
 }
 
 @Composable

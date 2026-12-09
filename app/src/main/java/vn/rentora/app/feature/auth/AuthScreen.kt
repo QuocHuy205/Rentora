@@ -83,7 +83,9 @@ fun AuthScreen(
             onMockSignedIn()
         }
     }
-    BackHandler(enabled = state.page != AuthPage.SignIn) { goToSignIn() }
+    BackHandler(enabled = state.visiblePage != AuthPage.SignIn) {
+        if (state.work != null) model.cancelWork() else goToSignIn()
+    }
 
     AuthCanvas(modifier) {
         key(state.page) {
@@ -96,7 +98,7 @@ fun AuthScreen(
                 password = it
                 model.clearPasswordError()
             }
-            when (state.page) {
+            when (state.visiblePage) {
                 AuthPage.SignIn, AuthPage.SignUp -> CredentialPage(
                     state = state,
                     password = password,
@@ -128,6 +130,7 @@ fun AuthScreen(
                 else -> AuthOutcomePage(
                     state = state,
                     canSubmit = model.canSimulate,
+                    onCancelWork = model::cancelWork,
                     onResend = model::resend,
                     onSignIn = goToSignIn,
                     onClose = onClose,
@@ -135,11 +138,11 @@ fun AuthScreen(
             }
         }
     }
-    if (state.showEmailPreview) {
+    if (model.canSimulate && state.showEmailPreview) {
         MockEmailDialog(
             state = state,
             onFollow = model::followEmailLink,
-            onExpired = { model.navigateTo(AuthPage.LinkExpired) },
+            onExpired = model::expireEmailLink,
             onDismiss = model::dismissEmailPreview,
         )
     }
@@ -316,7 +319,7 @@ private fun RecoveryPage(
             }
 
             AuthPage.CheckEmail -> {
-                val email = state.email.trim().ifEmpty { stringResource(R.string.auth_preview_email) }
+                val email = state.email.trim()
                 val description = stringResource(state.emailPurpose.description, email)
                 AuthRecoveryHero(R.drawable.auth_mail_icon, R.string.auth_check_email, description, emphasized = email)
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -324,7 +327,11 @@ private fun RecoveryPage(
                     AuthButton(R.string.auth_resend_email, onResend, canSubmit, outlined = true)
                 }
                 Text(
-                    text = stringResource(if (state.showResendNotice) R.string.auth_resend_notice else R.string.auth_spam_folder),
+                    text = stringResource(when (state.emailNotice) {
+                        AuthEmailNotice.Resent -> R.string.auth_resend_notice
+                        AuthEmailNotice.VerificationRequired -> R.string.auth_verification_required
+                        null -> R.string.auth_spam_folder
+                    }),
                     style = MaterialTheme.typography.bodySmall.copy(lineHeight = AuthCaptionLineHeight),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -374,14 +381,13 @@ private fun RecoveryPage(
 private fun AuthOutcomePage(
     state: AuthUiState,
     canSubmit: Boolean,
+    onCancelWork: () -> Unit,
     onResend: () -> Unit,
     onSignIn: () -> Unit,
     onClose: () -> Unit,
 ) {
-    val status = when (state.page) {
-        AuthPage.Authenticating -> AuthOutcome(
-            R.drawable.auth_loading_icon, R.string.auth_authenticating, R.string.auth_authenticating_description,
-        )
+    val status = when (state.visiblePage) {
+        AuthPage.Authenticating -> authProgressOutcome(state.work ?: return)
         AuthPage.LinkExpired -> AuthOutcome(
             R.drawable.auth_expired_link_icon, R.string.auth_link_expired,
             if (state.emailPurpose == AuthEmailPurpose.Recovery) R.string.auth_recovery_link_expired_description
@@ -402,7 +408,7 @@ private fun AuthOutcomePage(
             asset = status.asset,
             neutral = status.neutral,
             round = true,
-            loading = state.page == AuthPage.Authenticating,
+            loading = state.work != null,
         )
         Column(
             modifier = Modifier.widthIn(max = 300.dp),
@@ -413,14 +419,21 @@ private fun AuthOutcomePage(
             AuthDescription(stringResource(status.description))
         }
         val minHeight = RentoraSizes.touchTarget
-        when (state.page) {
-            AuthPage.Authenticating -> AuthLink(R.string.auth_cancel_sign_in, onSignIn)
+        when (state.visiblePage) {
+            AuthPage.Authenticating -> AuthLink(R.string.auth_cancel, onCancelWork)
             AuthPage.LinkExpired -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AuthButton(R.string.auth_resend_link, onResend, canSubmit, minHeight = minHeight)
                 AuthButton(R.string.auth_back_to_sign_in, onSignIn, outlined = true, minHeight = minHeight)
             }
             AuthPage.SessionExpired -> AuthButton(R.string.auth_sign_in_again, onSignIn, minHeight = minHeight)
-            AuthPage.EmailVerified -> AuthButton(R.string.auth_start_exploring, onClose, minHeight = minHeight)
+            AuthPage.EmailVerified -> Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AuthButton(R.string.auth_sign_in_now, onSignIn, minHeight = minHeight)
+                AuthLink(R.string.auth_start_exploring, onClose, neutral = true)
+            }
+            else -> Unit
         }
     }
 }
@@ -432,6 +445,16 @@ private data class AuthOutcome(
     val neutral: Boolean = false,
 )
 
+private fun authProgressOutcome(work: AuthWork): AuthOutcome {
+    val (title, description) = when (work) {
+        AuthWork.SigningIn -> R.string.auth_authenticating to R.string.auth_authenticating_description
+        AuthWork.SendingEmail -> R.string.auth_sending_email to R.string.auth_sending_email_description
+        AuthWork.CheckingLink -> R.string.auth_checking_link to R.string.auth_checking_link_description
+        AuthWork.ChangingPassword -> R.string.auth_changing_password to R.string.auth_changing_password_description
+    }
+    return AuthOutcome(R.drawable.auth_loading_icon, title, description)
+}
+
 @Composable
 private fun MockEmailDialog(
     state: AuthUiState,
@@ -439,7 +462,7 @@ private fun MockEmailDialog(
     onExpired: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val email = state.email.trim().ifEmpty { stringResource(R.string.auth_preview_email) }
+    val email = state.email.trim()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.auth_preview_title)) },

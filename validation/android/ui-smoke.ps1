@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('launch','market','account','connection','operations','widths','deepLinks','adaptivity','keyboard')]
+    [ValidateSet('launch','market','offline','notices','account','management','verification','connection','viewingStates','handoff','moveIn','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','keyboard','reducedMotion')]
     [string] $Phase = 'launch',
 
     [string] $AndroidSdk = $env:ANDROID_HOME,
@@ -48,19 +48,20 @@ function Get-Tree {
     throw 'AVD UI tree could not be dumped after launch'
 }
 
-function Get-Visible([string] $Label, [switch] $Contains) {
+function Get-Visible([string] $Label, [switch] $Contains, [switch] $Tappable) {
     $tree = Get-Tree
     $nodes = $tree.SelectNodes('//node')
-    if ($Contains) {
-        $nodes | Where-Object { $_.GetAttribute('text').Contains($Label) -or $_.GetAttribute('content-desc').Contains($Label) } | Select-Object -First 1
+    $matchingNodes = if ($Contains) {
+        $nodes | Where-Object { $_.GetAttribute('text').Contains($Label) -or $_.GetAttribute('content-desc').Contains($Label) }
     } else {
-        $nodes | Where-Object { $_.GetAttribute('text') -ceq $Label -or $_.GetAttribute('content-desc') -ceq $Label } | Select-Object -First 1
+        $nodes | Where-Object { $_.GetAttribute('text') -ceq $Label -or $_.GetAttribute('content-desc') -ceq $Label }
     }
+    $matchingNodes | Where-Object { $_ -and (!$Tappable -or $_.SelectSingleNode('ancestor-or-self::node[@clickable="true" and @enabled="true"]')) } | Select-Object -First 1
 }
 
-function Ensure-Visible([string] $Label, [switch] $Contains) {
-    $node = Get-Visible $Label -Contains:$Contains
-    if ($null -eq $node) { $node = Get-Visible $Label -Contains:$Contains }
+function Ensure-Visible([string] $Label, [switch] $Contains, [switch] $Tappable) {
+    $node = Get-Visible $Label -Contains:$Contains -Tappable:$Tappable
+    if ($null -eq $node) { $node = Get-Visible $Label -Contains:$Contains -Tappable:$Tappable }
     if ($null -eq $node) {
         $tree = Get-Tree
         $labels = @($tree.SelectNodes('//node') | ForEach-Object { $_.GetAttribute('text'); $_.GetAttribute('content-desc') } | Where-Object { $_ } | Select-Object -Unique -First 25)
@@ -69,8 +70,12 @@ function Ensure-Visible([string] $Label, [switch] $Contains) {
     return $node
 }
 
-function Tap-Label([string] $Label, [switch] $Contains) {
-    $node = Ensure-Visible $Label -Contains:$Contains
+function Ensure-Hidden([string] $Label, [switch] $Contains) {
+    if ($null -ne (Get-Visible $Label -Contains:$Contains)) { throw "Unexpected visible control '$Label'" }
+}
+
+function Tap-Label([string] $Label, [switch] $Contains, [switch] $Tappable) {
+    $node = Ensure-Visible $Label -Contains:$Contains -Tappable:$Tappable
     $box = [regex]::Matches($node.GetAttribute('bounds'), '\d+') | ForEach-Object { [int]$_.Value }
     if (@($box).Count -ne 4) { throw "Bad bounds for $Label" }
     $x = [int](($box[0] + $box[2]) / 2)
@@ -143,8 +148,37 @@ switch ($Phase) {
         $null = Ensure-Visible 'Bỏ lưu'
         'PASS filter, details and protected favorite resume after mock sign-in'
     }
+    'offline' {
+        $wifi = (Invoke-Adb @('shell','settings','get','global','wifi_on') | Select-Object -First 1).Trim()
+        $mobile = (Invoke-Adb @('shell','settings','get','global','mobile_data') | Select-Object -First 1).Trim()
+        if ($wifi -ne '1' -or $mobile -notin @('0','1')) { throw 'Offline check needs a connected AVD with readable network settings' }
+        Invoke-Adb @('shell','am','force-stop',$package) | Out-Null
+        Invoke-Adb @('shell','am','start','-W','-n',$activity) | Out-Null
+        $null = Ensure-Visible 'Phòng mới đăng'
+        try {
+            Invoke-Adb @('shell','svc','wifi','disable') | Out-Null
+            Invoke-Adb @('shell','svc','data','disable') | Out-Null
+            for ($attempt = 0; $attempt -lt 3; $attempt++) {
+                Invoke-Adb @('shell','input','swipe','525','730','525','1580','550') | Out-Null
+                if ($null -ne (Get-Visible 'Đang ngoại tuyến')) { break }
+            }
+            $null = Ensure-Visible 'Đang ngoại tuyến'
+            $null = Ensure-Visible 'Phòng mới đăng'
+            Capture 'S01-cached-offline-393dp'
+        } finally {
+            Invoke-Adb @('shell','svc','wifi','enable') | Out-Null
+            if ($mobile -eq '1') { Invoke-Adb @('shell','svc','data','enable') | Out-Null }
+        }
+        for ($attempt = 0; $attempt -lt 3; $attempt++) {
+            Tap-Label 'Thử lại'
+            if ($null -eq (Get-Visible 'Đang ngoại tuyến')) { break }
+        }
+        Ensure-Hidden 'Đang ngoại tuyến'
+        $null = Ensure-Visible 'Phòng mới đăng'
+        'PASS refresh preserves cached listings while offline and reconnects on retry'
+    }
     'account' {
-        Back
+        if ($null -ne (Get-Visible 'Chi tiết phòng')) { Back }
         Tap-Label 'Tài khoản'
         $null = Ensure-Visible 'Nguyễn Minh Anh'
         Capture 'S05-account-393dp'
@@ -170,6 +204,93 @@ switch ($Phase) {
         Capture 'S10-host-requests-dark-393dp'
         'PASS Connection hub changes tab while preserving main navigation'
     }
+    'management' {
+        Tap-Label 'Nhà và phòng'
+        $null = Ensure-Visible 'Nhà & phòng'
+        $null = Ensure-Visible 'Danh sách phòng' -Contains
+        Capture 'S08-host-properties-393dp'
+        Scroll-To 'P.204 · Studio' -Contains
+        Tap-Label 'P.204 · Studio' -Contains
+        $null = Ensure-Visible 'Chi tiết phòng'
+        Capture 'S08-host-room-393dp'
+        Back
+        Tap-Label 'Tổng quan'
+        Scroll-To 'Quản lý tin'
+        Tap-Label 'Quản lý tin'
+        $null = Ensure-Visible 'Quản lý tin đăng'
+        Capture 'S09-host-listings-393dp'
+        Tap-Label 'Tạo tin'
+        $null = Ensure-Visible 'Soạn tin đăng'
+        Tap-Label 'Xem trước'
+        $null = Ensure-Visible 'Bản xem trước · Chỉ người quản lý có thể xem'
+        Back
+        $null = Ensure-Visible 'Soạn tin đăng'
+        Back
+        Back
+        'PASS host house/room and listing management, including system Back from preview to the editor'
+    }
+    'verification' {
+        Tap-Label 'Tài khoản'
+        Scroll-To 'Xác minh chủ trọ'
+        Tap-Label 'Xác minh chủ trọ'
+        $null = Ensure-Visible 'Chưa gửi hồ sơ'
+        $null = Ensure-Visible 'Chọn chứng từ'
+        Capture 'S21-host-verification-393dp'
+        Back
+        Tap-Label 'Tổng quan'
+        'PASS host can open the S21 verification editor from Account'
+    }
+    'handoff' {
+        Tap-Label 'Tin nhắn'
+        Tap-Label 'Yêu cầu'
+        Scroll-To 'Ngô Hải Linh' -Contains
+        Tap-Label 'Ngô Hải Linh' -Contains
+        Scroll-To 'Tạo hồ sơ thuê'
+        Tap-Label 'Tạo hồ sơ thuê'
+        Tap-Label 'Xác nhận tạo hồ sơ'
+        $null = Ensure-Visible 'Chi tiết kỳ thuê'
+        $null = Ensure-Visible 'Hồ sơ nháp'
+        $null = Ensure-Visible 'Chưa giữ phòng' -Contains
+        Capture 'S13-S14-request-draft-393dp'
+        Scroll-To 'Điều khoản'
+        Tap-Label 'Điều khoản'
+        $null = Ensure-Visible 'Điều khoản & Bàn giao'
+        $null = Ensure-Visible 'Chưa giữ P.204'
+        Tap-Label 'Giữ phòng trong 24 giờ'
+        $null = Ensure-Visible 'Đang giữ P.204'
+        $null = Ensure-Visible 'Giữ đến' -Contains
+        Capture 'S15-request-room-held-393dp'
+        Back
+        Back
+        $null = Ensure-Visible 'Đã tạo hồ sơ' -Contains
+        Back
+        'PASS approved request creates a scoped draft, with a 24-hour hold only after the host starts it'
+    }
+    'viewingStates' {
+        Tap-Label 'Tin nhắn'
+        Tap-Label 'Lịch xem'
+        Scroll-To '18:45' -Contains
+        Tap-Label '18:45' -Contains
+        $null = Ensure-Visible 'Mã lịch #LX-2042'
+        Scroll-To 'Xác nhận lịch xem'
+        Tap-Label 'Xác nhận lịch xem'
+        $null = Ensure-Visible 'Phòng đã có lịch xem trùng giờ. Hãy đề xuất giờ khác.'
+        $null = Ensure-Visible 'Xác nhận lịch xem'
+        Capture 'S12-viewing-conflict-393dp'
+        Back
+        Invoke-Adb @('shell','input','swipe','525','680','525','1560','450') | Out-Null
+        Scroll-To '14:30 · 06/12' -Contains
+        Tap-Label '14:30 · 06/12' -Contains
+        $null = Ensure-Visible 'Mã lịch #LX-2046'
+        Scroll-To 'Ghi nhận vắng mặt'
+        Tap-Label 'Ghi nhận vắng mặt'
+        Tap-Label 'Xác nhận vắng mặt'
+        $null = Ensure-Visible 'Vắng mặt'
+        Ensure-Hidden 'Ghi nhận vắng mặt'
+        Capture 'S12-viewing-no-show-393dp'
+        Back
+        'PASS viewing conflict preserves the proposal and no-show removes terminal actions'
+    }
     'operations' {
         Tap-Label 'Tổng quan'
         Scroll-To 'Hồ sơ thuê'
@@ -183,6 +304,115 @@ switch ($Phase) {
         $null=Ensure-Visible 'Hóa đơn' -Contains
         Capture 'S17-host-invoices-dark-393dp'
         'PASS host dashboard to lease detail and invoices'
+    }
+    'moveIn' {
+        if ($null -ne (Get-Visible 'Chi tiết phòng')) { Back }
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Mở thông báo'
+        Scroll-To 'P.301 đang chờ bàn giao' -Contains
+        Tap-Label 'P.301 đang chờ bàn giao' -Contains
+        $null = Ensure-Visible 'Điều kiện bàn giao'
+        Scroll-To 'Xác nhận đã bàn giao chìa khóa và tiền cọc'
+        Tap-Label 'Xác nhận đã bàn giao chìa khóa và tiền cọc'
+        Tap-Label 'Xác nhận đã nhận bàn giao'
+        $null = Ensure-Visible 'Người thuê đã xác nhận bàn giao'
+        Capture 'S15-renter-acknowledged-393dp'
+        Back
+        Back
+        Tap-Label 'Chuyển'
+        $null = Ensure-Visible 'Tổng quan'
+        Scroll-To 'Hồ sơ thuê'
+        Tap-Label 'Hồ sơ thuê'
+        Scroll-To 'Nguyễn Minh Anh · P.301' -Contains
+        Tap-Label 'Nguyễn Minh Anh · P.301' -Contains
+        $null = Ensure-Visible 'Chi tiết kỳ thuê'
+        Tap-Label 'Bàn giao'
+        $null = Ensure-Visible 'Người thuê đã xác nhận bàn giao'
+        $null = Ensure-Visible 'Đã ghi nhận chỉ số điện, nước ban đầu'
+        $null = Ensure-Visible 'Chưa đủ điều kiện bàn giao'
+        Scroll-To 'Xác nhận đã bàn giao chìa khóa và tiền cọc'
+        Tap-Label 'Xác nhận đã bàn giao chìa khóa và tiền cọc'
+        Tap-Label 'Xác nhận bàn giao'
+        $null = Ensure-Visible 'Kỳ thuê đã kích hoạt'
+        Capture 'S15-host-handover-complete-393dp'
+        'PASS both parties confirm P.301 handover and the host activates the same lease'
+    }
+    'notices' {
+        if ($null -ne (Get-Visible 'Chi tiết phòng')) { Back }
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Mở thông báo'
+        foreach ($entry in @(
+            @{ Notice = 'Hóa đơn tháng 12 đã phát hành'; Target = 'Chi tiết hóa đơn'; Asset = 'invoice' },
+            @{ Notice = 'Đang xử lý yêu cầu bảo trì'; Target = 'Chi tiết bảo trì'; Asset = 'maintenance' },
+            @{ Notice = 'P.301 đang chờ bàn giao'; Target = 'Điều kiện bàn giao'; Asset = 'handover' }
+        )) {
+            Scroll-To $entry.Notice -Contains
+            Tap-Label $entry.Notice -Contains
+            $null = Ensure-Visible $entry.Target
+            Capture "S20-$($entry.Asset)-notice-393dp"
+            Back
+            $null = Ensure-Visible 'Thông báo'
+        }
+        Back
+        'PASS renter notices open their assigned invoice, maintenance and handover details'
+    }
+    'sessionExpiry' {
+        Tap-Label 'Tài khoản'
+        Scroll-To 'Mô phỏng phiên hết hạn'
+        Tap-Label 'Mô phỏng phiên hết hạn'
+        $null = Ensure-Visible 'Phiên đăng nhập đã hết hạn'
+        Capture 'S04-mock-session-expired-393dp'
+        Tap-Label 'Đăng nhập lại'
+        $null = Ensure-Visible 'Chào mừng trở lại'
+        Tap-Label 'Tiếp tục với Google'
+        $null = Ensure-Visible 'Nguyễn Minh Anh'
+        Ensure-Hidden 'Đang ở chế độ Cho thuê'
+        'PASS Debug session expiry clears host mode and allows mock sign-in again'
+    }
+    'mockEmail' {
+        $email = 'ui-fixture@example.com'
+        $samplePassword = 'Rentora1' + (Get-Random -Minimum 100000 -Maximum 999999)
+        Invoke-Adb @('shell','am','force-stop',$package) | Out-Null
+        Invoke-Adb @('shell','am','start','-W','-n',$activity) | Out-Null
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Tạo tài khoản mới'
+        $null = Ensure-Visible 'Tạo tài khoản'
+        Tap-Label 'ten@example.com' -Contains
+        Invoke-Adb @('shell','input','text',$email) | Out-Null
+        Back
+        Tap-Label 'Nhập mật khẩu' -Contains
+        Invoke-Adb @('shell','input','text',$samplePassword) | Out-Null
+        Back
+        Tap-Label 'Tạo tài khoản' -Tappable
+        $null = Ensure-Visible 'Kiểm tra hộp thư'
+        Tap-Label 'Mở ứng dụng email'
+        Tap-Label 'Xác minh email'
+        $null = Ensure-Visible 'Xác minh email thành công'
+        Capture 'S04-mock-email-verified-393dp'
+        Tap-Label 'Đăng nhập ngay'
+        Tap-Label 'Quên mật khẩu?'
+        if ($null -eq (Get-Visible $email -Contains)) {
+            Tap-Label 'ten@example.com' -Contains
+            Invoke-Adb @('shell','input','text',$email) | Out-Null
+            Back
+        }
+        Tap-Label 'Gửi liên kết'
+        Tap-Label 'Mở ứng dụng email'
+        Tap-Label 'Xem liên kết hết hạn'
+        $null = Ensure-Visible 'Liên kết đã hết hạn'
+        Tap-Label 'Gửi lại liên kết mới'
+        Tap-Label 'Mở ứng dụng email'
+        Tap-Label 'Mở liên kết đặt lại'
+        $null = Ensure-Visible 'Mật khẩu mới'
+        Tap-Label 'Nhập mật khẩu mới' -Contains
+        Invoke-Adb @('shell','input','text',$samplePassword) | Out-Null
+        Back
+        Tap-Label 'Lưu mật khẩu'
+        $null = Ensure-Visible 'Đã lưu mật khẩu mới'
+        Capture 'S04-mock-password-reset-393dp'
+        Tap-Label 'Đăng nhập ngay'
+        $null = Ensure-Visible 'Chào mừng trở lại'
+        'PASS Debug signup, verification, expired recovery link, resend and password reset'
     }
     'widths' {
         $originalSize = Get-WindowOverride 'size'
@@ -238,5 +468,30 @@ switch ($Phase) {
         $null = Ensure-Visible '1 phòng phù hợp'
         $null = Ensure-Visible 'Studio ban công thoáng' -Contains
         'PASS keyboard submits a room keyword search'
+    }
+    'reducedMotion' {
+        $keys = @('window_animation_scale','transition_animation_scale','animator_duration_scale')
+        $previous = @{}
+        foreach ($key in $keys) {
+            $previous[$key] = (Invoke-Adb @('shell','settings','get','global',$key) | Select-Object -First 1).Trim()
+        }
+        try {
+            foreach ($key in $keys) { Invoke-Adb @('shell','settings','put','global',$key,'0') | Out-Null }
+            Invoke-Adb @('shell','am','force-stop',$package) | Out-Null
+            Invoke-Adb @('shell','am','start','-W','-n',$activity) | Out-Null
+            Tap-Label 'Bộ lọc tìm kiếm'
+            $null = Ensure-Visible 'Giá thuê hàng tháng'
+            Back
+            $null = Ensure-Visible 'Phòng mới đăng'
+            Tap-Label 'Tài khoản'
+            $null = Ensure-Visible 'Đăng nhập Rentora'
+            Capture 'S05-reduced-motion-393dp'
+        } finally {
+            foreach ($key in $keys) {
+                if ($previous[$key] -eq 'null') { Invoke-Adb @('shell','settings','delete','global',$key) | Out-Null }
+                else { Invoke-Adb @('shell','settings','put','global',$key,$previous[$key]) | Out-Null }
+            }
+        }
+        'PASS core navigation works with system animation scales set to zero'
     }
 }

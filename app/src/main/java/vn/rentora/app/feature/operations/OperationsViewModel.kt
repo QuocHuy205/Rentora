@@ -1,37 +1,73 @@
 package vn.rentora.app.feature.operations
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.UUID
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
 import vn.rentora.app.BuildConfig
 
 class OperationsViewModel : ViewModel() {
-    private val state = MutableStateFlow(createOperationsState())
+    private val clockStart = Instant.now()
+    private val elapsedStart = SystemClock.elapsedRealtime()
+    private fun mockNow() = clockStart.plusMillis(SystemClock.elapsedRealtime() - elapsedStart)
+
+    private val state = MutableStateFlow(createOperationsState(clockStart))
     val uiState = state.asStateFlow()
 
-    fun submit(action: OperationsAction, hostMode: Boolean) {
-        if (BuildConfig.DEBUG) state.update { reduceOperations(it, action, hostMode) }
+    init {
+        if (BuildConfig.DEBUG) viewModelScope.launch {
+            state.map { current ->
+                current.leaseHolds.filter { it.status == LeaseHoldStatus.Held }.minOfOrNull(OperationLeaseHold::expiresAt)
+            }.distinctUntilChanged().collectLatest { deadline ->
+                if (deadline != null) {
+                    delay(Duration.between(mockNow(), deadline).toMillis().coerceAtLeast(0) + 1)
+                    state.update { it.expireLeaseHolds(mockNow()) }
+                }
+            }
+        }
+    }
+
+    fun submit(action: OperationsAction, hostMode: Boolean, canReserveRoom: (ApprovedLeaseRequest) -> Boolean = { true }) {
+        if (BuildConfig.DEBUG) state.update { reduceOperations(it, action, hostMode, mockNow(), canReserveRoom) }
     }
 
     fun resetMockState() {
-        if (BuildConfig.DEBUG) state.value = createOperationsState()
+        if (BuildConfig.DEBUG) state.value = createOperationsState(mockNow())
+    }
+
+    internal fun openDraftFromRequest(request: ApprovedLeaseRequest, hostMode: Boolean): Boolean {
+        if (!BuildConfig.DEBUG) return false
+        val result = state.updateAndGet { it.expireLeaseHolds(mockNow()).createDraftFromRequest(request, hostMode) }
+        return result.feedback == OperationFeedback.Saved && result.lease?.requestOrigin == request
     }
 }
 
 internal const val ParticipantLeaseId = "lease-301"
+private const val ParticipantAccountId = "demo-account-minh"
 
 internal fun OperationsUiState.visibleTo(host: Boolean): OperationsUiState {
     if (host) return this
-    val mine = leases.filter { it.id == ParticipantLeaseId && it.linked }
+    val mine = leases.filter { it.linked && (it.id == ParticipantLeaseId || it.requestOrigin?.applicantId == ParticipantAccountId) }
     val leaseIds = mine.map(OperationLease::id).toSet()
     val visibleInvoices = invoices.filter { it.leaseId in leaseIds && it.status != InvoiceStatus.Draft }
     val visibleTickets = tickets.filter { it.leaseId in leaseIds }
     return copy(
         leases = mine,
         agreements = agreements.filter { it.leaseId in leaseIds && it.status != AgreementStatus.Draft },
+        leaseHolds = leaseHolds.filter { it.leaseId in leaseIds },
         meters = emptyList(),
         invoices = visibleInvoices,
         payments = emptyList(),
@@ -49,7 +85,14 @@ internal fun OperationsUiState.visibleTo(host: Boolean): OperationsUiState {
     )
 }
 
-internal fun reduceOperations(state: OperationsUiState, action: OperationsAction, host: Boolean): OperationsUiState {
+internal fun reduceOperations(
+    initial: OperationsUiState,
+    action: OperationsAction,
+    host: Boolean,
+    now: Instant = Instant.EPOCH,
+    canReserveRoom: (ApprovedLeaseRequest) -> Boolean = { true },
+): OperationsUiState {
+    val state = initial.expireLeaseHolds(now)
     val scope = state.visibleTo(host)
     if (!host && action.hostOnly()) return state.failure(OperationFeedback.AccessDenied)
     return when (action) {
@@ -69,9 +112,16 @@ internal fun reduceOperations(state: OperationsUiState, action: OperationsAction
                 state.failure(OperationFeedback.Unavailable)
             } else state.copy(invitationCode = null).saved()
         }
-        is OperationsAction.ProposeAgreement -> state.proposeAgreement(action)
-        is OperationsAction.DecideAgreement -> state.decideAgreement(scope.agreement, action, host)
-        is OperationsAction.ConfirmHandover -> state.confirmHandover(action.checklistComplete)
+        is OperationsAction.StartLeaseHold -> state.startLeaseHold(action.leaseId, now, canReserveRoom)
+        is OperationsAction.ReleaseLeaseHold -> state.releaseLeaseHold(action)
+        is OperationsAction.ProposeAgreement -> state.proposeLeaseAgreement(action)
+        is OperationsAction.DecideAgreement -> if (host) state.failure(OperationFeedback.AccessDenied)
+        else state.decideHeldAgreement(scope.lease, scope.agreement, action.version, action.accept)
+        is OperationsAction.RecordExternalAcceptance -> state.recordExternalAcceptance(action)
+        is OperationsAction.RecordInitialMeters -> state.recordInitialMeters(action)
+        is OperationsAction.AcknowledgeHandover -> if (host) state.failure(OperationFeedback.AccessDenied)
+        else state.acknowledgeHandover(action, scope.lease)
+        is OperationsAction.ConfirmHandover -> state.confirmHandover(action)
         is OperationsAction.StoreReading -> state.storeReading(action)
         is OperationsAction.DraftInvoice -> state.draftInvoice(action)
         OperationsAction.IssueInvoice -> state.updateInvoice(scope.invoice, InvoiceStatus.Draft, InvoiceStatus.Issued)
@@ -105,6 +155,8 @@ private const val MaxMoney = 100_000_000_000_000L
 
 private fun OperationsAction.hostOnly() = when (this) {
     is OperationsAction.AddLease, is OperationsAction.SendInvite, is OperationsAction.ProposeAgreement,
+    is OperationsAction.StartLeaseHold, is OperationsAction.ReleaseLeaseHold, is OperationsAction.RecordExternalAcceptance,
+    is OperationsAction.RecordInitialMeters,
     is OperationsAction.ConfirmHandover, is OperationsAction.StoreReading, is OperationsAction.DraftInvoice,
     OperationsAction.IssueInvoice, OperationsAction.RejectTransferReport, is OperationsAction.RecordPayment, is OperationsAction.ReversePayment,
     is OperationsAction.RecordDeposit, is OperationsAction.UpdateTicket, is OperationsAction.ProposeRenewal,
@@ -112,9 +164,36 @@ private fun OperationsAction.hostOnly() = when (this) {
     else -> false
 }
 
-private fun OperationsUiState.saved() = copy(feedback = OperationFeedback.Saved)
-private fun OperationsUiState.failure(feedback: OperationFeedback) = copy(feedback = feedback)
-private fun operationId() = UUID.randomUUID().toString()
+internal fun OperationsUiState.saved() = copy(feedback = OperationFeedback.Saved)
+internal fun OperationsUiState.failure(feedback: OperationFeedback) = copy(feedback = feedback)
+internal fun operationId() = UUID.randomUUID().toString()
+
+internal fun OperationsUiState.createDraftFromRequest(request: ApprovedLeaseRequest, host: Boolean): OperationsUiState {
+    if (!host) return failure(OperationFeedback.AccessDenied)
+    if (request.requestId.isBlank() || request.applicantId.isBlank() || request.applicantName.isBlank() ||
+        request.propertyId.isBlank() || request.roomId.isBlank() || request.monthlyRent !in 1..MaxMoney || request.occupants <= 0
+    ) return failure(OperationFeedback.Invalid)
+
+    val existing = leases.firstOrNull { it.requestOrigin?.requestId == request.requestId }
+    if (existing != null) {
+        return if (existing.requestOrigin == request && existing.status == LeaseStatus.Draft) {
+            copy(selectedLeaseId = existing.id).saved()
+        } else failure(OperationFeedback.Conflict)
+    }
+
+    val lease = OperationLease(
+        id = operationId(),
+        occupant = request.applicantName,
+        property = request.propertyName,
+        room = request.roomLabel,
+        since = request.moveIn.format(DateTimeFormatter.ofPattern("dd/MM/yyyy")),
+        rent = request.monthlyRent,
+        status = LeaseStatus.Draft,
+        requestOrigin = request,
+    )
+    if (roomReservedForAnotherLease(lease)) return failure(OperationFeedback.Conflict)
+    return copy(leases = leases + lease, selectedLeaseId = lease.id).saved()
+}
 
 private fun OperationsUiState.addLease(action: OperationsAction.AddLease): OperationsUiState {
     if (action.occupant.isBlank() || action.property.isBlank() || action.room.isBlank() || action.date.isBlank() || action.rent <= 0) {
@@ -125,39 +204,8 @@ private fun OperationsUiState.addLease(action: OperationsAction.AddLease): Opera
     if (leases.any { it.room.equals(room, true) && it.property.equals(property, true) && it.status != LeaseStatus.Ended }) {
         return failure(OperationFeedback.Conflict)
     }
-    val lease = OperationLease(operationId(), action.occupant.trim(), property, room, action.date.trim(), action.rent, LeaseStatus.AwaitingHandover, action.linked)
+    val lease = OperationLease(operationId(), action.occupant.trim(), property, room, action.date.trim(), action.rent, LeaseStatus.Draft, action.linked)
     return copy(leases = leases + lease, selectedLeaseId = lease.id).saved()
-}
-
-private fun OperationsUiState.proposeAgreement(action: OperationsAction.ProposeAgreement): OperationsUiState {
-    val lease = lease ?: return failure(OperationFeedback.Unavailable)
-    if (lease.status == LeaseStatus.Ended || action.rent <= 0 || action.deposit < 0 || action.term.isBlank()) {
-        return failure(OperationFeedback.Invalid)
-    }
-    if (agreement?.status == AgreementStatus.Proposed) return failure(OperationFeedback.Conflict)
-    val version = (agreement?.version ?: 0) + 1
-    return copy(agreements = agreements + OperationAgreement(lease.id, version, action.rent, action.deposit, action.term.trim(), AgreementStatus.Proposed)).saved()
-}
-
-private fun OperationsUiState.decideAgreement(current: OperationAgreement?, action: OperationsAction.DecideAgreement, host: Boolean): OperationsUiState {
-    if (host) return failure(OperationFeedback.AccessDenied)
-    if (current?.status != AgreementStatus.Proposed || current.version != action.version) return failure(OperationFeedback.Conflict)
-    val next = if (action.accept) AgreementStatus.Accepted else AgreementStatus.Declined
-    return copy(agreements = agreements.map { if (it == current) it.copy(status = next) else it }).saved()
-}
-
-private fun OperationsUiState.confirmHandover(complete: Boolean): OperationsUiState {
-    val lease = lease ?: return failure(OperationFeedback.Unavailable)
-    if (!complete || lease.status != LeaseStatus.AwaitingHandover || agreement?.status != AgreementStatus.Accepted) {
-        return failure(OperationFeedback.Conflict)
-    }
-    if (leases.any {
-            it.id != lease.id && it.property.equals(lease.property, true) && it.room.equals(lease.room, true) && it.status == LeaseStatus.Active
-        } || meters.filter { it.leaseId == lease.id }.map(OperationMeter::kind).toSet().size != MeterKind.entries.size
-    ) {
-        return failure(OperationFeedback.Conflict)
-    }
-    return copy(leases = leases.map { if (it.id == lease.id) it.copy(status = LeaseStatus.Active) else it }).saved()
 }
 
 private fun OperationsUiState.storeReading(action: OperationsAction.StoreReading): OperationsUiState {
@@ -285,6 +333,9 @@ private fun OperationsUiState.finishOccupancy(complete: Boolean): OperationsUiSt
     return copy(
         leases = leases.map { if (it.id == lease.id) it.copy(status = LeaseStatus.Ended) else it },
         checkouts = checkouts + (lease.id to pending.copy(status = CheckoutStatus.OccupancyEnded)),
+        leaseHolds = leaseHolds.map {
+            if (it.leaseId == lease.id && it.status == LeaseHoldStatus.Confirmed) it.copy(status = LeaseHoldStatus.Released) else it
+        },
     ).saved()
 }
 

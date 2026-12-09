@@ -66,6 +66,16 @@ class ManagementViewModel(private val repository: ManagementRepository) : ViewMo
         }
     }
 
+    internal fun canCreateLeaseFor(propertyId: String, roomId: String, rent: Long, occupants: Int): Boolean {
+        val current = repository.state.value
+        if (current.offline || !current.hostAccess) return false
+        if (current.houses.none { it.id == propertyId && !it.archived && it.canManageRooms }) return false
+        return current.rooms.any { room ->
+            room.id == roomId && room.houseId == propertyId && room.status == ManagementRoomStatus.Available &&
+                room.rent == rent && occupants in 1..room.capacity
+        }
+    }
+
     private fun refresh() {
         if (operation.value.busy || operation.value.refreshing) return
         operation.value = Operation(refreshing = true)

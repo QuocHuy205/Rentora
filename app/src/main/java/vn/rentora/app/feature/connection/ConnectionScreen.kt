@@ -70,6 +70,8 @@ fun ConnectionScreen(
     modifier: Modifier = Modifier,
     onOpenListing: (String) -> Unit = {},
     model: ConnectionViewModel = viewModel(),
+    onOpenRentalHandoff: ((RentalRequestHandoff) -> Boolean)? = null,
+    onOpenOperationsNotice: ((OperationsNoticeTarget) -> Boolean)? = null,
 ) {
     val enabled = BuildConfig.DEBUG && mockEnabled
     val state by model.state.collectAsStateWithLifecycle()
@@ -117,7 +119,7 @@ fun ConnectionScreen(
                             ViewingDetailPage(
                                 appointment, conversation, mode, data.referenceTime, onBack, onOpenListing,
                                 onReschedule = { onNavigate(ConnectionRoute.ProposeViewing(conversation.id, appointment.id)) },
-                                onAction = { model.updateViewing(appointment.id, mode, it, expectedProposal = appointment.proposal) },
+                                onAction = { action, slot -> model.updateViewing(appointment.id, mode, action, expectedProposal = slot) },
                             )
                         }
                     }
@@ -139,10 +141,19 @@ fun ConnectionScreen(
                         if (request == null || conversation == null) {
                             ConnectionUnavailable(onBack)
                         } else {
-                            RentalRequestDetailPage(request, conversation, mode, onBack) { model.decideRequest(request.id, mode, it) }
+                            val handoff = data.rentalHandoff(request.id, mode)
+                            RentalRequestDetailPage(
+                                request, conversation, mode, onBack,
+                                onDecision = { model.decideRequest(request.id, mode, it) },
+                                onCreateLease = if (handoff != null && onOpenRentalHandoff != null) {
+                                    { onOpenRentalHandoff(handoff) }
+                                } else null,
+                            )
                         }
                     }
-                    ConnectionRoute.Notifications -> ConnectionNotificationsPage(data, mode, model, onNavigate, onBack)
+                    ConnectionRoute.Notifications -> ConnectionNotificationsPage(
+                        data, mode, model, onNavigate, onBack, onOpenOperationsNotice,
+                    )
                 }
             }
         }
@@ -263,12 +274,18 @@ private fun ConnectionUnavailable(onBack: () -> Unit, accessRevoked: Boolean = f
 }
 
 @Composable
-internal fun ConnectionConfirmDialog(@StringRes title: Int, @StringRes message: Int, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+internal fun ConnectionConfirmDialog(
+    @StringRes title: Int,
+    @StringRes message: Int,
+    onDismiss: () -> Unit,
+    @StringRes confirmLabel: Int = title,
+    onConfirm: () -> Unit,
+) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },
         text = { Text(stringResource(message)) },
-        confirmButton = { ConnectionTextButton(title, onConfirm) },
+        confirmButton = { ConnectionTextButton(confirmLabel, onConfirm) },
         dismissButton = { ConnectionTextButton(R.string.connection_dismiss, onDismiss) },
     )
 }
@@ -322,6 +339,7 @@ internal val RequestStatus.label: Int get() = when (this) {
     RequestStatus.Declined -> R.string.connection_request_declined
     RequestStatus.Withdrawn -> R.string.connection_request_withdrawn
     RequestStatus.Expired -> R.string.connection_request_expired
+    RequestStatus.Converted -> R.string.connection_request_converted
 }
 
 @get:StringRes

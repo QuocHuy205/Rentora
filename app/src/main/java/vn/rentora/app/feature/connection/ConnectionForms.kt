@@ -37,7 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -162,47 +165,61 @@ internal fun ViewingDetailPage(
     onBack: () -> Unit,
     onOpenListing: (String) -> Unit,
     onReschedule: () -> Unit,
-    onAction: (ViewingAction) -> ViewingDecision,
+    onAction: (ViewingAction, LocalDateTime) -> ViewingDecision,
 ) {
     val colors = MaterialTheme.colorScheme
     val listing = conversation.listing
     val canConfirm = appointment.canConfirm(mode, now)
     val canReschedule = appointment.canReschedule(now)
     val canResolve = appointment.canResolve(mode, now)
-    var pendingDecision by rememberSaveable { mutableStateOf<ViewingAction?>(null) }
+    var pendingDecision by rememberSaveable { mutableStateOf<Pair<ViewingAction, LocalDateTime>?>(null) }
     var decisionError by rememberSaveable { mutableStateOf<ViewingDecision?>(null) }
-    val applyDecision: (ViewingAction) -> Unit = { action ->
-        decisionError = onAction(action).takeUnless { it == ViewingDecision.Applied }
+    fun applyDecision(action: ViewingAction, slot: LocalDateTime) {
+        decisionError = onAction(action, slot).takeUnless { it == ViewingDecision.Applied }
+    }
+    val errorLabel = when (decisionError) {
+        ViewingDecision.Conflict -> if (appointment.confirmedAt == null) R.string.connection_viewing_conflict
+            else R.string.connection_viewing_conflict_keep_slot
+        ViewingDecision.Unavailable -> R.string.connection_viewing_unavailable_action
+        else -> null
     }
     ConnectionFormLayout(
         title = R.string.connection_viewing_details,
         onBack = onBack,
-        bottom = if (canResolve || canReschedule) ({
+        bottom = if (canResolve || canReschedule || errorLabel != null) ({
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (errorLabel != null) {
+                    Text(
+                        stringResource(errorLabel),
+                        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                        color = colors.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
                 if (canResolve) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ConnectionOutlinedButton(
                             R.string.connection_mark_no_show,
-                            { pendingDecision = ViewingAction.MarkNoShow },
+                            { pendingDecision = ViewingAction.MarkNoShow to appointment.proposal },
                             Modifier.weight(1f),
                         )
                         RentoraButton(
                             text = stringResource(R.string.connection_mark_completed),
-                            onClick = { pendingDecision = ViewingAction.Complete },
+                            onClick = { pendingDecision = ViewingAction.Complete to appointment.proposal },
                             modifier = Modifier.weight(1f),
                         )
                     }
-                } else {
+                } else if (canReschedule) {
                     if (canConfirm) RentoraButton(
                         text = stringResource(R.string.connection_confirm_viewing),
-                        onClick = { applyDecision(ViewingAction.Confirm) },
+                        onClick = { applyDecision(ViewingAction.Confirm, appointment.proposal) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ConnectionOutlinedButton(R.string.connection_adjust_viewing, onReschedule, Modifier.weight(1f))
                         ConnectionOutlinedButton(
                             R.string.connection_cancel_viewing,
-                            { pendingDecision = ViewingAction.Cancel },
+                            { pendingDecision = ViewingAction.Cancel to appointment.proposal },
                             Modifier.weight(1f),
                             destructive = true,
                         )
@@ -227,12 +244,6 @@ internal fun ViewingDetailPage(
                     color = colors.primary,
                 )
             }
-        }
-        decisionError?.let { error ->
-            ConnectionInfoNotice(
-                if (error == ViewingDecision.Conflict) R.string.connection_viewing_conflict
-                else R.string.connection_viewing_unavailable_action,
-            )
         }
         ConnectionListingCard(listing, detail = true, onClick = { onOpenListing(listing.id) })
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -259,16 +270,17 @@ internal fun ViewingDetailPage(
             }
         }
     }
-    pendingDecision?.let { action ->
+    pendingDecision?.let { (action, slot) ->
         val prompt = when (action) {
             ViewingAction.Cancel -> R.string.connection_cancel_viewing to R.string.connection_cancel_viewing_confirm
             ViewingAction.Complete -> R.string.connection_mark_completed to R.string.connection_mark_completed_confirm
             ViewingAction.MarkNoShow -> R.string.connection_mark_no_show to R.string.connection_mark_no_show_confirm
             ViewingAction.Confirm -> return@let
         }
-        ConnectionConfirmDialog(prompt.first, prompt.second, { pendingDecision = null }) {
+        val confirmLabel = if (action == ViewingAction.MarkNoShow) R.string.connection_confirm_no_show else prompt.first
+        ConnectionConfirmDialog(prompt.first, prompt.second, { pendingDecision = null }, confirmLabel = confirmLabel) {
             pendingDecision = null
-            applyDecision(action)
+            applyDecision(action, slot)
         }
     }
 }
@@ -350,29 +362,42 @@ internal fun RentalRequestDetailPage(
     mode: ConnectionMode,
     onBack: () -> Unit,
     onDecision: (RequestStatus) -> Unit,
+    onCreateLease: (() -> Boolean)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val listing = conversation.listing
     val host = mode == ConnectionMode.Host
     val canDecide = request.status == RequestStatus.Submitted || (!host && request.status == RequestStatus.Approved)
     var prompt by rememberSaveable { mutableStateOf(false) }
+    var confirmHandoff by rememberSaveable(request.id) { mutableStateOf(false) }
+    var handoffFailed by rememberSaveable(request.id) { mutableStateOf(false) }
     ConnectionFormLayout(
         title = R.string.connection_request_details,
         onBack = onBack,
-        bottom = if (!canDecide) null else ({
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (host) {
-                    ConnectionOutlinedButton(R.string.connection_decline, { prompt = true }, destructive = true)
-                    RentoraButton(
-                        text = stringResource(R.string.connection_approve),
-                        onClick = { onDecision(RequestStatus.Approved) },
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    ConnectionOutlinedButton(R.string.connection_withdraw, { prompt = true }, Modifier.fillMaxWidth(), destructive = true)
+        bottom = when {
+            onCreateLease != null -> ({
+                RentoraButton(
+                    text = stringResource(R.string.connection_create_lease),
+                    onClick = { confirmHandoff = true },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            })
+            canDecide -> ({
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (host) {
+                        ConnectionOutlinedButton(R.string.connection_decline, { prompt = true }, destructive = true)
+                        RentoraButton(
+                            text = stringResource(R.string.connection_approve),
+                            onClick = { onDecision(RequestStatus.Approved) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        ConnectionOutlinedButton(R.string.connection_withdraw, { prompt = true }, Modifier.fillMaxWidth(), destructive = true)
+                    }
                 }
-            }
-        }),
+            })
+            else -> null
+        },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ConnectionBadge(request.status.label)
@@ -394,12 +419,29 @@ internal fun RentalRequestDetailPage(
         }
         ConnectionInfoNotice(when {
             request.status == RequestStatus.Expired -> R.string.connection_request_expired_notice
+            request.status == RequestStatus.Converted -> R.string.connection_request_converted_notice
             host -> R.string.connection_approval_notice
             else -> R.string.connection_request_notice
         })
+        if (handoffFailed && onCreateLease != null) {
+            Text(stringResource(R.string.connection_create_lease_failed), color = colors.error, style = MaterialTheme.typography.bodyMedium)
+        }
         ConnectionHistory {
             HistoryLine(stringResource(R.string.connection_request_created), request.createdAt)
-            request.decidedAt?.let { HistoryLine(stringResource(request.status.label), it) }
+            val decision = if (request.status == RequestStatus.Converted) RequestStatus.Approved else request.status
+            request.decidedAt?.let { HistoryLine(stringResource(decision.label), it) }
+            request.convertedAt?.let { HistoryLine(stringResource(R.string.connection_request_converted), it) }
+        }
+    }
+    if (confirmHandoff && onCreateLease != null) {
+        ConnectionConfirmDialog(
+            R.string.connection_create_lease,
+            R.string.connection_create_lease_confirm,
+            onDismiss = { confirmHandoff = false },
+            confirmLabel = R.string.connection_confirm_create_lease,
+        ) {
+            confirmHandoff = false
+            handoffFailed = !onCreateLease()
         }
     }
     if (prompt) {

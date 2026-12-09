@@ -24,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -44,8 +45,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.domain.Listing
+import vn.rentora.app.feature.marketplace.domain.ListingFeed
 import vn.rentora.app.feature.marketplace.domain.PhotoCategory
 import vn.rentora.core.designsystem.RentoraIcon
+import vn.rentora.core.designsystem.RentoraLoading
 import vn.rentora.core.designsystem.RentoraSymbol
 import vn.rentora.core.designsystem.RentoraTopAppBar
 
@@ -312,6 +315,7 @@ internal fun FavoritesScreen(
     onBack: () -> Unit,
     onListing: (String) -> Unit,
     onRemove: (String) -> Unit,
+    onRetry: () -> Unit,
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -321,45 +325,72 @@ internal fun FavoritesScreen(
             RentoraTopAppBar(title, onBack = onBack)
         },
     ) { padding ->
-        if (feed.savedIds.isEmpty()) {
-            Box(Modifier.padding(padding)) {
-                MarketMessage(RentoraSymbol.Heart, stringResource(R.string.market_empty_favorites), stringResource(R.string.market_empty_favorites_help), stringResource(R.string.market_explore), onBack)
-            }
-        } else {
-            val listingsById = feed.allListings.associateBy(Listing::id)
-            LazyColumn(Modifier.fillMaxSize().padding(padding)) {
-                items(feed.savedIds.toList(), key = { it }) { id ->
-                    val item = listingsById[id]
-                    if (item == null) {
-                        Surface(
-                            Modifier.fillMaxWidth().padding(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(stringResource(R.string.market_listing_unavailable), style = MaterialTheme.typography.titleMedium)
-                                    Text(stringResource(R.string.market_listing_unavailable_help), style = MaterialTheme.typography.bodySmall)
-                                }
-                                OutlinedButton(onClick = { onRemove(id) }) { Text(stringResource(R.string.market_unsave)) }
-                            }
-                        }
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (val listingFeed = feed.feed) {
+                ListingFeed.Loading -> RentoraLoading(Modifier.fillMaxSize(), stringResource(R.string.market_favorites_loading))
+                ListingFeed.Unavailable -> MarketMessage(
+                    icon = RentoraSymbol.Heart,
+                    title = stringResource(R.string.market_favorites_load_error),
+                    message = stringResource(R.string.market_load_error_help),
+                    action = stringResource(R.string.market_retry),
+                    onAction = onRetry,
+                )
+                is ListingFeed.Available -> Column(Modifier.fillMaxSize()) {
+                    if (listingFeed.status == ListingFeed.Status.Refreshing) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                    MarketFeedStatus(listingFeed.status, onRetry)
+                    if (listingFeed.savedIds.isEmpty()) {
+                        MarketMessage(
+                            icon = RentoraSymbol.Heart,
+                            title = stringResource(R.string.market_empty_favorites),
+                            message = stringResource(R.string.market_empty_favorites_help),
+                            action = stringResource(R.string.market_explore),
+                            onAction = onBack,
+                        )
                     } else {
-                        Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { onListing(id) }.padding(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            MarketPhoto(item.photos.firstOrNull()?.key, item.title, Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)))
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(item.title, style = MaterialTheme.typography.titleMedium)
-                                Text(districtLabel(item.district) + " · " + availability(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(stringResource(R.string.market_price_month, formatNumber(item.rent)), style = MaterialTheme.typography.titleMedium)
-                            }
-                            FavoriteButton(true, { onRemove(id) })
-                        }
-                        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline)
+                        FavoritesList(listingFeed, onListing, onRemove)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoritesList(feed: ListingFeed.Available, onListing: (String) -> Unit, onRemove: (String) -> Unit) {
+    val listingsById = feed.listings.associateBy(Listing::id)
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(feed.savedIds.toList(), key = { it }) { id ->
+            val item = listingsById[id]
+            if (item == null) {
+                Surface(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.market_listing_unavailable), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.market_listing_unavailable_help), style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedButton(onClick = { onRemove(id) }) { Text(stringResource(R.string.market_unsave)) }
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onListing(id) }.padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    MarketPhoto(item.photos.firstOrNull()?.key, item.title, Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(item.title, style = MaterialTheme.typography.titleMedium)
+                        Text(districtLabel(item.district) + " · " + availability(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.market_price_month, formatNumber(item.rent)), style = MaterialTheme.typography.titleMedium)
+                    }
+                    FavoriteButton(true, { onRemove(id) })
+                }
+                HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline)
             }
         }
     }

@@ -1,3 +1,5 @@
 package vn.rentora.app.feature.operations
 
-internal fun createOperationsState() = OperationsUiState()
+import java.time.Instant
+
+internal fun createOperationsState(@Suppress("UNUSED_PARAMETER") now: Instant) = OperationsUiState()

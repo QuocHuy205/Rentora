@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import vn.rentora.app.BuildConfig
+import vn.rentora.app.R
 
 fun managementRepository(
     enableConnections: Boolean = false,
@@ -221,7 +223,12 @@ private fun demoState(enableConnections: Boolean, enableOperations: Boolean): Ma
         ManagementRoom("P.202", "cau-giay", "P.202", 2, ManagementRoomType.MiniApartment, 28, 3, 4_800_000, 4_800_000, ManagementRoomStatus.Occupied),
     ) + (5..10).map { demoOccupiedRoom("kim-hoa", "P.20${it}") } + (3..6).map { demoOccupiedRoom("cau-giay", "P.10${it}") },
     listings = listOf(
-        ManagementListing("listing-301", "P.301", "Studio ban công, ĐH Bách Khoa", 4_200_000, 4_200_000, ManagementListingStatus.Published, electricity = 3_800, water = 100_000, serviceFee = 150_000, views = 148, requests = 4),
+        ManagementListing(
+            "listing-301", "P.301", "Studio ban công, ĐH Bách Khoa", 4_200_000, 4_200_000,
+            ManagementListingStatus.Published, electricity = 3_800, water = 100_000, serviceFee = 150_000,
+            photoUris = listOf("android.resource://${BuildConfig.APPLICATION_ID}/${R.drawable.rentora_room_bach_khoa}"),
+            views = 148, requests = 4,
+        ),
         ManagementListing("listing-204", "P.204", "Studio cửa sổ lớn tầng 2", 4_200_000, 4_200_000, ManagementListingStatus.Pending, electricity = 3_800, water = 100_000, serviceFee = 150_000, submittedLabel = "08:15 hôm nay"),
         ManagementListing("listing-102", "P.102", "Phòng khép kín ngõ 68 Cầu Giấy", 3_200_000, 3_200_000, ManagementListingStatus.Draft),
         ManagementListing("listing-202", "P.202", "Căn hộ mini gần Công viên Cầu Giấy", 4_800_000, 4_800_000, ManagementListingStatus.Published, electricity = 3_800, water = 100_000),

@@ -31,6 +31,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +62,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import vn.rentora.app.R
 import vn.rentora.app.feature.account.rememberAccountAvatar
@@ -163,9 +166,11 @@ private fun LeaseList(
 @Composable
 private fun LeaseListCard(lease: OperationLease, host: Boolean, onOpen: (OperationsPage) -> Unit) {
     val waiting = lease.status == LeaseStatus.AwaitingHandover
+    val pendingTerms = lease.status == LeaseStatus.PendingTerms
     val active = lease.status == LeaseStatus.Active
     val summary = when {
-        waiting -> stringResource(R.string.ops_lease_reserved_date, lease.since)
+        lease.status == LeaseStatus.Draft -> stringResource(R.string.ops_lease_draft_date, lease.since)
+        waiting || pendingTerms -> stringResource(R.string.ops_lease_reserved_date, lease.since)
         !lease.linked -> stringResource(R.string.ops_lease_external_hint)
         else -> stringResource(R.string.ops_lease_started_at, lease.property, lease.since)
     }
@@ -196,6 +201,7 @@ private fun LeaseListCard(lease: OperationLease, host: Boolean, onOpen: (Operati
             }
             val (label, destination) = when {
                 waiting -> R.string.ops_lease_handover to OperationsPage.Handover
+                pendingTerms -> R.string.ops_lease_agreement to OperationsPage.Agreement
                 !lease.linked && host -> R.string.ops_lease_invite_link to OperationsPage.Invite
                 active && host -> R.string.ops_lease_agreement to OperationsPage.Agreement
                 else -> R.string.ops_lease_details to OperationsPage.LeaseDetail
@@ -226,8 +232,13 @@ private fun LeaseDetails(
                 LeaseStateLabel(lease.status)
             }
             LeaseDivider()
-            LeaseData(R.string.ops_lease_start_date, lease.since)
+            val startLabel = if (lease.status == LeaseStatus.Active || lease.status == LeaseStatus.Ended) R.string.ops_lease_start_date
+            else R.string.ops_lease_expected_start
+            LeaseData(startLabel, lease.since)
             LeaseData(R.string.ops_lease_monthly_rent_label, leaseMoney(lease.rent))
+        }
+        if (lease.status == LeaseStatus.Draft) {
+            LeaseSecondary(stringResource(R.string.ops_lease_draft_no_hold))
         }
         LeaseAction(R.string.ops_lease_agreement, kind = RentoraButtonKind.Outlined) {
             onNavigate(OperationsPage.Agreement)
@@ -373,13 +384,27 @@ private fun LeaseAgreement(
     onBack: () -> Unit,
 ) {
     val lease = state.lease
-    val agreement = state.agreement
+    val latest = state.agreement
+    val hold = state.leaseHold
+    var showRelease by rememberSaveable(hold?.id) { mutableStateOf(false) }
+    var showRecordAcceptance by rememberSaveable(hold?.id, latest?.version) { mutableStateOf(false) }
     LeaseFrame(R.string.ops_lease_agreement_title, onBack) {
         if (lease == null) {
             LeaseUnavailable()
             return@LeaseFrame
         }
-        if (lease.status == LeaseStatus.AwaitingHandover) LeaseHoldBanner(lease, agreement)
+        val agreement = latest?.takeUnless {
+            it.status == AgreementStatus.Accepted && hold != null &&
+                (hold.status == LeaseHoldStatus.Released || hold.agreementVersion != it.version)
+        }
+        val canRespond = hold?.status == LeaseHoldStatus.Held && agreement?.status == AgreementStatus.Proposed &&
+            hold.agreementVersion == agreement.version
+        if (lease.status != LeaseStatus.Active && lease.status != LeaseStatus.Ended) LeaseHoldBanner(lease, hold)
+        if (host && lease.status == LeaseStatus.Draft) {
+            LeaseAction(if (hold == null) R.string.ops_lease_hold_start else R.string.ops_lease_hold_restart) {
+                onAction(OperationsAction.StartLeaseHold(lease.id))
+            }
+        }
         if (agreement == null) {
             RentoraFeedback(
                 title = stringResource(R.string.ops_lease_no_agreement),
@@ -389,7 +414,7 @@ private fun LeaseAgreement(
         } else {
             AgreementSummary(agreement)
             RentoraStatusLabel(stringResource(agreement.status.label), agreement.status.tone)
-            if (!host && agreement.status == AgreementStatus.Proposed) {
+            if (!host && canRespond) {
                 LeaseAction(R.string.ops_lease_accept_agreement) {
                     onAction(OperationsAction.DecideAgreement(agreement.version, true))
                 }
@@ -397,16 +422,35 @@ private fun LeaseAgreement(
                     onAction(OperationsAction.DecideAgreement(agreement.version, false))
                 }
             }
+            if (host && !lease.linked && canRespond) {
+                LeaseAction(R.string.ops_lease_record_external_acceptance) { showRecordAcceptance = true }
+            }
+        }
+        if (latest != null) {
             LeaseAction(R.string.ops_lease_history, kind = RentoraButtonKind.Outlined) {
                 onNavigate(OperationsPage.AgreementHistory)
             }
         }
-        if (host && lease.status != LeaseStatus.Ended) {
+        if (host && lease.status == LeaseStatus.PendingTerms && hold?.status == LeaseHoldStatus.Held && agreement?.status != AgreementStatus.Proposed) {
             LeaseAction(R.string.ops_lease_create_agreement) { onNavigate(OperationsPage.CreateAgreement) }
         }
-        if (lease.status == LeaseStatus.AwaitingHandover) {
-            LeaseAction(R.string.ops_lease_handover, kind = RentoraButtonKind.Outlined) {
+        if (lease.status == LeaseStatus.AwaitingHandover || (host && lease.status == LeaseStatus.PendingTerms)) {
+            val actionLabel = if (lease.status == LeaseStatus.AwaitingHandover) R.string.ops_lease_handover else R.string.ops_lease_prepare_handover
+            LeaseAction(actionLabel, kind = RentoraButtonKind.Outlined) {
                 onNavigate(OperationsPage.Handover)
+            }
+        }
+        if (host && hold != null && (lease.status == LeaseStatus.PendingTerms || lease.status == LeaseStatus.AwaitingHandover)) {
+            LeaseAction(R.string.ops_lease_hold_release, kind = RentoraButtonKind.Outlined) { showRelease = true }
+            if (showRelease) LeaseNoteDialog(R.string.ops_lease_hold_release, R.string.ops_lease_hold_release_reason, { showRelease = false }) { reason ->
+                showRelease = false
+                onAction(OperationsAction.ReleaseLeaseHold(lease.id, hold.id, reason))
+            }
+        }
+        if (showRecordAcceptance && canRespond) {
+            LeaseNoteDialog(R.string.ops_lease_record_external_acceptance, R.string.ops_lease_external_acceptance_note, { showRecordAcceptance = false }) { note ->
+                showRecordAcceptance = false
+                onAction(OperationsAction.RecordExternalAcceptance(lease.id, agreement.version, note))
             }
         }
     }
@@ -438,12 +482,14 @@ private fun CreateAgreement(
     var submitted by remember { mutableStateOf(false) }
     val rentAmount = rent.toLongOrNull()
     val depositAmount = deposit.toLongOrNull()
+    val canOffer = host && lease?.status == LeaseStatus.PendingTerms && state.leaseHold?.status == LeaseHoldStatus.Held &&
+        state.agreement?.status != AgreementStatus.Proposed
     LeaseReturnAfterSave(submitted, state.feedback, onBack)
     LeaseFrame(
         title = R.string.ops_lease_create_agreement,
         onBack = onBack,
         footer = {
-            if (host && lease != null && lease.status != LeaseStatus.Ended) {
+            if (canOffer) {
                 LeaseAction(
                     R.string.ops_lease_propose_agreement,
                     enabled = rentAmount != null && rentAmount > 0 && depositAmount != null && term.isNotBlank(),
@@ -456,7 +502,7 @@ private fun CreateAgreement(
             }
         },
     ) {
-        if (!host || lease == null || lease.status == LeaseStatus.Ended) {
+        if (!canOffer) {
             LeaseUnavailable()
             return@LeaseFrame
         }
@@ -475,19 +521,30 @@ private fun LeaseHandover(
 ) {
     val lease = state.lease
     val agreement = state.agreement
-    val accepted = agreement?.status == AgreementStatus.Accepted
-    val metersRecorded = lease != null && state.meters.filter { it.leaseId == lease.id }.map { it.kind }.distinct().size == 2
-    var keysAccepted by rememberSaveable(lease?.id, agreement?.version) { mutableStateOf(false) }
-    val ready = accepted && metersRecorded && keysAccepted
+    val hold = state.leaseHold
+    val accepted = hold?.status == LeaseHoldStatus.Confirmed && agreement?.status == AgreementStatus.Accepted &&
+        hold.agreementVersion == agreement.version
+    val metersRecorded = lease != null && state.hasInitialMeters(lease.id)
+    var keysAccepted by rememberSaveable(hold?.id, host) { mutableStateOf(false) }
+    var externalNote by rememberSaveable(hold?.id) { mutableStateOf("") }
+    val acknowledged = hold?.renterAcknowledged == true
+    val keysChecked = lease?.status == LeaseStatus.Active || keysAccepted || (!host && acknowledged)
+    val ready = accepted && metersRecorded && keysAccepted && if (lease.linked) acknowledged else externalNote.isNotBlank()
     LeaseFrame(
         title = R.string.ops_lease_agreement_title,
         onBack = onBack,
         footer = {
-            if (lease?.status == LeaseStatus.AwaitingHandover && host) {
-                LeaseAction(
-                    if (ready) R.string.ops_lease_confirm_handover else R.string.ops_lease_not_ready,
-                    enabled = ready,
-                ) { onAction(OperationsAction.ConfirmHandover(ready)) }
+            if (lease?.status == LeaseStatus.AwaitingHandover && hold != null) {
+                if (host) {
+                    LeaseAction(
+                        if (ready) R.string.ops_lease_confirm_handover else R.string.ops_lease_not_ready,
+                        enabled = ready,
+                    ) { onAction(OperationsAction.ConfirmHandover(lease.id, hold.id, keysAccepted, externalNote)) }
+                } else if (!acknowledged) {
+                    LeaseAction(R.string.ops_lease_acknowledge_handover, enabled = accepted && keysAccepted) {
+                        onAction(OperationsAction.AcknowledgeHandover(lease.id, hold.id, keysAccepted))
+                    }
+                }
             }
         },
     ) {
@@ -495,8 +552,8 @@ private fun LeaseHandover(
             LeaseUnavailable()
             return@LeaseFrame
         }
-        LeaseHoldBanner(lease, agreement)
-        if (agreement != null) AgreementSummary(agreement)
+        LeaseHoldBanner(lease, hold)
+        if (agreement != null && (accepted || agreement.status == AgreementStatus.Proposed)) AgreementSummary(agreement)
         LeaseDivider(Modifier.padding(vertical = RentoraSpacing.content))
         LeaseHeading(stringResource(R.string.ops_lease_handover_checklist))
         LeaseCheck(
@@ -504,15 +561,29 @@ private fun LeaseHandover(
             else stringResource(R.string.ops_lease_terms_pending),
             checked = accepted,
         )
+        if (host) {
+            LeaseCheck(
+                text = stringResource(if (metersRecorded) R.string.ops_lease_meters_recorded else R.string.ops_lease_meters_pending),
+                checked = metersRecorded,
+            )
+            if (!metersRecorded && (lease.status == LeaseStatus.PendingTerms || lease.status == LeaseStatus.AwaitingHandover)) {
+                LeaseInitialMeters(lease, onAction)
+            }
+        }
         LeaseCheck(
-            text = stringResource(if (metersRecorded) R.string.ops_lease_meters_recorded else R.string.ops_lease_meters_pending),
-            checked = metersRecorded,
+            text = stringResource(if (keysChecked) R.string.ops_lease_keys_confirmed else R.string.ops_lease_keys_toggle),
+            checked = keysChecked,
+            onToggle = if (accepted && lease.status == LeaseStatus.AwaitingHandover && (host || !acknowledged)) ({ keysAccepted = it }) else null,
         )
-        LeaseCheck(
-            text = stringResource(if (keysAccepted) R.string.ops_lease_keys_confirmed else R.string.ops_lease_keys_pending),
-            checked = keysAccepted,
-            onToggle = if (host && lease.status == LeaseStatus.AwaitingHandover) ({ keysAccepted = it }) else null,
-        )
+        if (lease.linked && lease.status == LeaseStatus.AwaitingHandover) {
+            LeaseCheck(
+                text = stringResource(if (acknowledged) R.string.ops_lease_renter_handover_confirmed else R.string.ops_lease_renter_handover_pending),
+                checked = acknowledged,
+            )
+        }
+        if (host && !lease.linked && lease.status == LeaseStatus.AwaitingHandover) {
+            LeaseInput(R.string.ops_lease_external_handover_note, externalNote, multiline = true) { externalNote = it.take(160) }
+        }
         if (lease.status == LeaseStatus.Active) {
             RentoraStatusLabel(stringResource(R.string.ops_lease_handover_completed), RentoraTone.Success)
         }
@@ -520,9 +591,39 @@ private fun LeaseHandover(
 }
 
 @Composable
-private fun LeaseHoldBanner(lease: OperationLease, agreement: OperationAgreement?) {
+private fun LeaseInitialMeters(lease: OperationLease, onAction: (OperationsAction) -> Unit) {
+    var electricity by rememberSaveable(lease.id) { mutableStateOf("") }
+    var water by rememberSaveable(lease.id) { mutableStateOf("") }
+    val electricityValue = electricity.toIntOrNull()
+    val waterValue = water.toIntOrNull()
+    LeaseInput(R.string.ops_lease_initial_electricity, electricity, numeric = true) { electricity = it.filter(Char::isDigit).take(9) }
+    LeaseInput(R.string.ops_lease_initial_water, water, numeric = true) { water = it.filter(Char::isDigit).take(9) }
+    LeaseAction(R.string.ops_lease_record_initial_meters, enabled = electricityValue != null && waterValue != null, kind = RentoraButtonKind.Outlined) {
+        if (electricityValue != null && waterValue != null) {
+            onAction(OperationsAction.RecordInitialMeters(lease.id, electricityValue, waterValue))
+        }
+    }
+}
+
+@Composable
+private fun LeaseNoteDialog(title: Int, label: Int, onDismiss: () -> Unit, onSubmit: (String) -> Unit) {
+    var note by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(title)) },
+        text = { LeaseInput(label, note, multiline = true) { note = it.take(160) } },
+        confirmButton = {
+            TextButton(onClick = { onSubmit(note) }, enabled = note.isNotBlank()) { Text(stringResource(R.string.operations_confirm)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.market_close)) } },
+    )
+}
+
+private val HoldDeadlineDisplay = DateTimeFormatter.ofPattern("HH:mm · dd/MM/uuuu").withZone(ZoneId.of("Asia/Ho_Chi_Minh"))
+
+@Composable
+private fun LeaseHoldBanner(lease: OperationLease, hold: OperationLeaseHold?) {
     val colors = MaterialTheme.colorScheme
-    val ready = agreement?.status == AgreementStatus.Accepted
     Surface(
         color = colors.primaryContainer,
         contentColor = colors.onPrimaryContainer,
@@ -540,14 +641,19 @@ private fun LeaseHoldBanner(lease: OperationLease, agreement: OperationAgreement
                     text = stringResource(
                         when {
                             lease.status == LeaseStatus.Active -> R.string.ops_lease_hold_complete
-                            ready -> R.string.ops_lease_hold_confirmed
-                            else -> R.string.ops_lease_hold_pending
+                            hold?.status == LeaseHoldStatus.Confirmed -> R.string.ops_lease_hold_confirmed
+                            hold?.status == LeaseHoldStatus.Held -> R.string.ops_lease_hold_pending
+                            hold?.status == LeaseHoldStatus.Released -> R.string.ops_lease_hold_released
+                            hold?.status == LeaseHoldStatus.Expired -> R.string.ops_lease_hold_expired
+                            else -> R.string.ops_lease_hold_missing
                         },
                         lease.room,
                     ),
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (ready) colors.onSurface else colors.onPrimaryContainer,
                 )
+                if (hold?.status == LeaseHoldStatus.Held) {
+                    Text(stringResource(R.string.ops_lease_hold_deadline, HoldDeadlineDisplay.format(hold.expiresAt)), style = MaterialTheme.typography.bodySmall)
+                }
                 if (lease.status == LeaseStatus.AwaitingHandover) {
                     Text(stringResource(R.string.ops_lease_hold_planned, lease.since), style = MaterialTheme.typography.bodySmall)
                 }
@@ -580,14 +686,16 @@ private val AgreementStatus.label: Int
         AgreementStatus.Proposed -> R.string.ops_lease_agreement_proposed
         AgreementStatus.Accepted -> R.string.ops_lease_agreement_accepted
         AgreementStatus.Declined -> R.string.ops_lease_agreement_declined
+        AgreementStatus.Superseded -> R.string.ops_lease_agreement_superseded
+        AgreementStatus.Expired -> R.string.ops_lease_agreement_expired
     }
 
 private val AgreementStatus.tone: RentoraTone
     get() = when (this) {
-        AgreementStatus.Draft -> RentoraTone.Neutral
+        AgreementStatus.Draft, AgreementStatus.Superseded -> RentoraTone.Neutral
         AgreementStatus.Proposed -> RentoraTone.Information
         AgreementStatus.Accepted -> RentoraTone.Success
-        AgreementStatus.Declined -> RentoraTone.Error
+        AgreementStatus.Declined, AgreementStatus.Expired -> RentoraTone.Error
     }
 
 @Composable
@@ -1170,6 +1278,8 @@ private fun LeaseUnavailable() {
 @Composable
 private fun LeaseStateLabel(status: LeaseStatus) {
     val (label, tone) = when (status) {
+        LeaseStatus.Draft -> R.string.ops_lease_draft to RentoraTone.Neutral
+        LeaseStatus.PendingTerms -> R.string.ops_lease_waiting_terms to RentoraTone.Information
         LeaseStatus.AwaitingHandover -> R.string.ops_lease_waiting to RentoraTone.Information
         LeaseStatus.Active -> R.string.ops_lease_active to RentoraTone.Success
         LeaseStatus.Ended -> R.string.ops_lease_ended to RentoraTone.Neutral

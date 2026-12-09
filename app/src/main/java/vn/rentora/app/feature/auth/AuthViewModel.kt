@@ -26,6 +26,8 @@ enum class AuthPage {
 }
 
 internal enum class AuthEmailPurpose { Verification, Recovery }
+internal enum class AuthEmailNotice { Resent, VerificationRequired }
+internal enum class AuthWork { SigningIn, SendingEmail, CheckingLink, ChangingPassword }
 
 internal enum class AuthFieldError { EmailRequired, InvalidEmail, PasswordRequired, WeakPassword }
 
@@ -36,9 +38,12 @@ internal data class AuthUiState(
     val emailError: AuthFieldError? = null,
     val passwordError: AuthFieldError? = null,
     val showEmailPreview: Boolean = false,
-    val showResendNotice: Boolean = false,
+    val emailNotice: AuthEmailNotice? = null,
+    val work: AuthWork? = null,
     val signedIn: Boolean = false,
-)
+) {
+    val visiblePage: AuthPage get() = if (work == null) page else AuthPage.Authenticating
+}
 
 internal class AuthViewModel(
     initialPage: AuthPage,
@@ -46,12 +51,16 @@ internal class AuthViewModel(
     private val savedState: SavedStateHandle,
 ) : ViewModel() {
     val canSimulate = BuildConfig.DEBUG && mockEnabled
+    private val restoredEmail = savedState.get<String>("auth_email").orEmpty()
+    private val restoredPurpose = AuthEmailPurpose.entries.firstOrNull { it.name == savedState.get<String>("auth_email_purpose") }
+        ?: AuthEmailPurpose.Verification
+    private val restoredPage = AuthPage.entries.firstOrNull { it.name == savedState.get<String>("auth_page") }
+        ?: initialPage
     private val mutableState = MutableStateFlow(
         AuthUiState(
-            page = savedState.get<String>("auth_page")?.let(AuthPage::valueOf) ?: initialPage,
-            email = savedState.get<String>("auth_email").orEmpty(),
-            emailPurpose = savedState.get<String>("auth_email_purpose")?.let(AuthEmailPurpose::valueOf)
-                ?: AuthEmailPurpose.Verification,
+            page = restoreAuthPage(restoredPage, canSimulate, restoredEmail, restoredPurpose),
+            email = restoredEmail,
+            emailPurpose = restoredPurpose,
         ),
     )
     val state = mutableState.asStateFlow()
@@ -60,7 +69,7 @@ internal class AuthViewModel(
 
     fun editEmail(value: String) {
         savedState["auth_email"] = value
-        mutableState.update { it.copy(email = value, emailError = null, showResendNotice = false) }
+        mutableState.update { it.copy(email = value, emailError = null, emailNotice = null) }
     }
 
     fun clearPasswordError() {
@@ -68,20 +77,28 @@ internal class AuthViewModel(
     }
 
     fun navigateTo(page: AuthPage) {
-        pendingSimulation?.cancel()
-        savedState["auth_page"] = page.name
+        if (!page.isEntryPage) return
+        cancelWork()
         showPage(page)
     }
 
-    private fun showPage(page: AuthPage) {
+    fun cancelWork() {
+        pendingSimulation?.cancel()
+        pendingSimulation = null
+        mutableState.update { it.copy(work = null) }
+    }
+
+    private fun showPage(page: AuthPage, emailNotice: AuthEmailNotice? = null, signedIn: Boolean = false) {
+        savedState["auth_page"] = page.name
         mutableState.update {
             it.copy(
                 page = page,
                 emailError = null,
                 passwordError = null,
                 showEmailPreview = false,
-                showResendNotice = false,
-                signedIn = false,
+                emailNotice = emailNotice,
+                work = null,
+                signedIn = signedIn,
             )
         }
     }
@@ -89,39 +106,44 @@ internal class AuthViewModel(
     fun submit(password: String) {
         if (!canSimulate) return
         val current = state.value
+        if (current.work != null || (!current.page.isEntryPage && current.page != AuthPage.NewPassword)) return
+        val email = current.email.trim()
         val emailError = when {
             current.page == AuthPage.NewPassword -> null
-            current.email.isBlank() -> AuthFieldError.EmailRequired
-            !Patterns.EMAIL_ADDRESS.matcher(current.email.trim()).matches() -> AuthFieldError.InvalidEmail
+            email.isEmpty() -> AuthFieldError.EmailRequired
+            !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> AuthFieldError.InvalidEmail
             else -> null
         }
-        val passwordError = when (current.page) {
-            AuthPage.SignIn -> AuthFieldError.PasswordRequired.takeIf { password.isBlank() }
-            AuthPage.SignUp, AuthPage.NewPassword -> AuthFieldError.WeakPassword.takeUnless {
-                password.length >= 8 && password.any(Char::isLetter) && password.any(Char::isDigit)
-            }
-            else -> null
-        }
+        val passwordError = authPasswordError(current.page, password)
         if (emailError != null || passwordError != null) {
             mutableState.update { it.copy(emailError = emailError, passwordError = passwordError) }
             return
         }
 
+        editEmail(email)
         when (current.page) {
-            AuthPage.SignIn -> signIn()
+            AuthPage.SignIn -> {
+                if (verificationPending(email)) {
+                    setEmailPurpose(AuthEmailPurpose.Verification)
+                    showPage(AuthPage.CheckEmail, emailNotice = AuthEmailNotice.VerificationRequired)
+                } else signIn()
+            }
             AuthPage.SignUp -> checkEmail(AuthEmailPurpose.Verification)
             AuthPage.ForgotPassword -> checkEmail(AuthEmailPurpose.Recovery)
-            AuthPage.NewPassword -> simulateThen(AuthPage.PasswordChanged)
+            AuthPage.NewPassword -> simulate(AuthWork.ChangingPassword) { showPage(AuthPage.PasswordChanged) }
             else -> Unit
         }
     }
 
     fun signInWithGoogle() {
-        if (canSimulate) signIn()
+        if (canSimulate && (state.value.page == AuthPage.SignIn || state.value.page == AuthPage.SignUp)) signIn()
     }
 
     fun openEmailPreview() {
-        if (canSimulate) mutableState.update { it.copy(showEmailPreview = true) }
+        val current = state.value
+        if (canSimulate && current.page == AuthPage.CheckEmail && current.work == null) {
+            mutableState.update { it.copy(showEmailPreview = true) }
+        }
     }
 
     fun dismissEmailPreview() {
@@ -129,27 +151,36 @@ internal class AuthViewModel(
     }
 
     fun followEmailLink() {
-        if (!canSimulate) return
-        val destination = when (state.value.emailPurpose) {
-            AuthEmailPurpose.Verification -> AuthPage.EmailVerified
-            AuthEmailPurpose.Recovery -> AuthPage.NewPassword
+        val current = state.value
+        if (!canSimulate || current.page != AuthPage.CheckEmail || !current.showEmailPreview) return
+        simulate(AuthWork.CheckingLink) {
+            when (current.emailPurpose) {
+                AuthEmailPurpose.Verification -> {
+                    if (verificationPending(current.email)) savedState.remove<String>("auth_verification_pending")
+                    showPage(AuthPage.EmailVerified)
+                }
+                AuthEmailPurpose.Recovery -> showPage(AuthPage.NewPassword)
+            }
         }
-        simulateThen(destination)
+    }
+
+    fun expireEmailLink() {
+        val current = state.value
+        if (canSimulate && current.page == AuthPage.CheckEmail && current.showEmailPreview) {
+            showPage(AuthPage.LinkExpired)
+        }
     }
 
     fun resend() {
-        if (!canSimulate) return
-        val purpose = state.value.emailPurpose
-        if (state.value.page == AuthPage.LinkExpired) {
-            if (state.value.email.isBlank()) {
-                navigateTo(
-                    if (purpose == AuthEmailPurpose.Recovery) AuthPage.ForgotPassword else AuthPage.SignUp,
-                )
-                return
-            }
-            navigateTo(AuthPage.CheckEmail)
+        val current = state.value
+        if (!canSimulate || (current.page != AuthPage.CheckEmail && current.page != AuthPage.LinkExpired)) return
+        if (current.email.isBlank()) {
+            navigateTo(current.emailPurpose.entryPage)
+            return
         }
-        mutableState.update { it.copy(showResendNotice = true) }
+        simulate(AuthWork.SendingEmail) {
+            showPage(AuthPage.CheckEmail, emailNotice = AuthEmailNotice.Resent)
+        }
     }
 
     fun consumeSignedIn() {
@@ -157,24 +188,55 @@ internal class AuthViewModel(
     }
 
     private fun checkEmail(purpose: AuthEmailPurpose) {
-        savedState["auth_email_purpose"] = purpose.name
-        mutableState.update { it.copy(emailPurpose = purpose) }
-        simulateThen(AuthPage.CheckEmail)
+        simulate(AuthWork.SendingEmail) {
+            setEmailPurpose(purpose)
+            if (purpose == AuthEmailPurpose.Verification) {
+                savedState["auth_verification_pending"] = state.value.email
+            }
+            showPage(AuthPage.CheckEmail)
+        }
     }
 
-    private fun signIn() = simulateThen(destination = null)
+    private fun setEmailPurpose(purpose: AuthEmailPurpose) {
+        savedState["auth_email_purpose"] = purpose.name
+        mutableState.update { it.copy(emailPurpose = purpose) }
+    }
 
-    private fun simulateThen(destination: AuthPage?) {
-        pendingSimulation?.cancel()
-        showPage(AuthPage.Authenticating)
+    private fun verificationPending(email: String): Boolean =
+        email.equals(savedState.get<String>("auth_verification_pending"), ignoreCase = true)
+
+    private fun signIn() = simulate(AuthWork.SigningIn) { showPage(state.value.page, signedIn = true) }
+
+    private fun simulate(work: AuthWork, onComplete: () -> Unit) {
+        if (state.value.work != null) return
+        mutableState.update { it.copy(work = work, showEmailPreview = false, emailNotice = null) }
         pendingSimulation = viewModelScope.launch {
             delay(800)
             pendingSimulation = null
-            if (destination == null) {
-                mutableState.update { it.copy(signedIn = true) }
-            } else {
-                navigateTo(destination)
-            }
+            onComplete()
         }
     }
+}
+
+private val AuthPage.isEntryPage: Boolean
+    get() = this == AuthPage.SignIn || this == AuthPage.SignUp || this == AuthPage.ForgotPassword
+
+private val AuthEmailPurpose.entryPage: AuthPage
+    get() = if (this == AuthEmailPurpose.Verification) AuthPage.SignUp else AuthPage.ForgotPassword
+
+internal fun restoreAuthPage(page: AuthPage, canSimulate: Boolean, email: String, purpose: AuthEmailPurpose): AuthPage = when {
+    !canSimulate && !page.isEntryPage -> AuthPage.SignIn
+    page == AuthPage.Authenticating -> AuthPage.SignIn
+    page == AuthPage.NewPassword && purpose != AuthEmailPurpose.Recovery -> purpose.entryPage
+    (page == AuthPage.CheckEmail || page == AuthPage.NewPassword) && email.isBlank() -> purpose.entryPage
+    else -> page
+}
+
+internal fun authPasswordError(page: AuthPage, password: String): AuthFieldError? = when (page) {
+    AuthPage.SignIn, AuthPage.SignUp, AuthPage.NewPassword -> when {
+        password.isBlank() -> AuthFieldError.PasswordRequired
+        page != AuthPage.SignIn && (password.length < 8 || password.none(Char::isLetter) || password.none(Char::isDigit)) -> AuthFieldError.WeakPassword
+        else -> null
+    }
+    else -> null
 }
