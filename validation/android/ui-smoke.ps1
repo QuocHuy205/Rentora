@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('launch','market','savedRooms','offline','notices','account','management','previewCosts','verification','report','connection','chat','viewingStates','requestReview','handoff','moveIn','invite','renewal','checkout','externalCheckout','relet','meterCycle','maintenance','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','opsAdaptivity','keyboard','reducedMotion')]
+    [ValidateSet('launch','market','savedRooms','savedFromAccount','offline','notices','revokedNotice','account','management','previewCosts','listingReview','listingPause','verification','verificationSubmission','report','connection','chat','viewingStates','requestReview','handoff','moveIn','invite','renewal','checkout','externalCheckout','relet','meterCycle','transferEvidence','maintenance','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','opsAdaptivity','keyboard','reducedMotion')]
     [string] $Phase = 'launch',
 
     [string] $AndroidSdk = $env:ANDROID_HOME,
@@ -79,7 +79,11 @@ function Ensure-Hidden([string] $Label, [switch] $Contains, [switch] $Tappable) 
 
 function Tap-Label([string] $Label, [switch] $Contains, [switch] $Tappable) {
     $node = Ensure-Visible $Label -Contains:$Contains -Tappable:$Tappable
-    $box = [regex]::Matches($node.GetAttribute('bounds'), '\d+') | ForEach-Object { [int]$_.Value }
+    Tap-Node $node $Label
+}
+
+function Tap-Node($Node, [string] $Label) {
+    $box = [regex]::Matches($Node.GetAttribute('bounds'), '\d+') | ForEach-Object { [int]$_.Value }
     if (@($box).Count -ne 4) { throw "Bad bounds for $Label" }
     $x = [int](($box[0] + $box[2]) / 2)
     $y = [int](($box[1] + $box[3]) / 2)
@@ -115,6 +119,79 @@ function Complete-CheckoutChecklist {
         Scroll-To $label
         Tap-Label $label
     }
+}
+
+function Tap-FieldBelowLabel([string] $Label) {
+    Scroll-To $Label
+    $nodes = (Get-Tree).SelectNodes('//node')
+    $heading = $nodes | Where-Object { $_.GetAttribute('text') -ceq $Label } | Select-Object -First 1
+    if (!$heading) { throw "Missing field label '$Label'" }
+    $labelBounds = [regex]::Matches($heading.GetAttribute('bounds'), '\d+') | ForEach-Object { [int]$_.Value }
+    $field = $nodes | Where-Object {
+        if ($_.GetAttribute('class') -ne 'android.widget.EditText') { return $false }
+        $bounds = [regex]::Matches($_.GetAttribute('bounds'), '\d+') | ForEach-Object { [int]$_.Value }
+        return $bounds[1] -ge $labelBounds[3] -and $bounds[1] -le $labelBounds[3] + 48
+    } | Select-Object -First 1
+    if (!$field) { throw "Missing input below '$Label'" }
+    Tap-Node $field $Label
+}
+
+function Select-ListingFilter([string] $Label) {
+    foreach ($towardStart in @($false,$true)) {
+        for ($attempt = 0; $attempt -lt 3; $attempt++) {
+            if ($null -ne (Get-Visible $Label)) { Tap-Label $Label; return }
+            $row = (Get-Tree).SelectSingleNode('//node[@class="android.widget.HorizontalScrollView" and @scrollable="true"]')
+            if (!$row) { throw 'Missing horizontal listing filters' }
+            $bounds = [regex]::Matches($row.GetAttribute('bounds'), '\d+') | ForEach-Object { [int]$_.Value }
+            $left = $bounds[0] + 48
+            $right = $bounds[2] - 48
+            $middle = [int](($bounds[1] + $bounds[3]) / 2)
+            $start, $end = if ($towardStart) { $left, $right } else { $right, $left }
+            Invoke-Adb @('shell','input','swipe',"$start","$middle","$end","$middle",'420') | Out-Null
+        }
+    }
+    Tap-Label $Label
+}
+
+function Use-DocumentFixture([scriptblock] $Check) {
+    $source = Join-Path $artifact 'S01-discover-393dp.png'
+    if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw 'Run launch to capture the synthetic discovery image first' }
+    $file = 'Rentora-UI-' + [Guid]::NewGuid().ToString('N').Substring(0,8) + '.png'
+    $devicePath = '/sdcard/Download/' + $file
+    Invoke-Adb @('push',$source,$devicePath) | Out-Null
+    try {
+        Invoke-Adb @('shell','am','broadcast','-a','android.intent.action.MEDIA_SCANNER_SCAN_FILE','-d',"file://$devicePath") | Out-Null
+        & $Check $file
+    } finally {
+        Invoke-Adb @('shell','rm','-f',$devicePath) | Out-Null
+    }
+}
+
+function Select-DeviceDocument([string] $Label, [string] $FileName) {
+    Tap-Label $Label
+    if ($null -eq (Get-Visible $FileName)) {
+        Tap-Label 'Show roots'
+        Tap-Label 'Downloads'
+    }
+    Tap-Label $FileName
+}
+
+function Test-PaymentReversal([string] $Outstanding) {
+    Scroll-To 'Đảo bút toán'
+    Tap-Label 'Đảo bút toán'
+    $null = Ensure-Visible 'Đảo khoản thu này?'
+    Ensure-Hidden 'Xác nhận' -Tappable
+    $field = (Get-Tree).SelectSingleNode('//node[@class="android.widget.EditText" and @enabled="true"]')
+    if (!$field) { throw 'Missing reversal reason field' }
+    Tap-Node $field 'Lý do đảo khoản thu'
+    Invoke-Adb @('shell','input','text','QA%sdoi%schieu') | Out-Null
+    Back
+    Tap-Label 'Xác nhận' -Tappable
+    Scroll-To 'Đã đảo bút toán'
+    $null = Ensure-Visible 'Lý do đảo khoản thu: QA doi chieu'
+    Capture 'S17-payment-reversed-393dp'
+    Scroll-To 'Chưa thanh toán' -TowardStart
+    $null = Ensure-Visible $Outstanding
 }
 
 function Capture([string] $Name) {
@@ -187,6 +264,25 @@ switch ($Phase) {
         Tap-Label 'Khám phá phòng ngay'
         $null = Ensure-Visible 'Phòng mới đăng'
         'PASS saved listings preserve an unavailable entry and show the true empty state after removal'
+    }
+    'savedFromAccount' {
+        $null = Ensure-Visible 'Phòng mới đăng'
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        $null = Ensure-Visible 'Tổng quan'
+        Tap-Label 'Tài khoản'
+        Scroll-To 'Phòng đã lưu' -Contains
+        Tap-Label 'Phòng đã lưu' -Contains
+        $null = Ensure-Visible 'Chưa có phòng nào được lưu'
+        Back
+        $null = Ensure-Visible 'Tổng quan'
+        Tap-Label 'Phòng đã lưu' -Contains
+        Tap-Label 'Khám phá phòng ngay'
+        $null = Ensure-Visible 'Phòng mới đăng'
+        $null = Ensure-Visible 'Đang thuê'
+        Ensure-Hidden 'Tổng quan'
+        Capture 'S06-empty-to-renter-explore-393dp'
+        'PASS Back preserves the host Account and Explore opens the renter navigation'
     }
     'offline' {
         $wifi = (Invoke-Adb @('shell','settings','get','global','wifi_on') | Select-Object -First 1).Trim()
@@ -304,6 +400,30 @@ switch ($Phase) {
         Tap-Label 'Tổng quan'
         'PASS host can open the S21 verification editor from Account'
     }
+    'verificationSubmission' {
+        Tap-Label 'Tài khoản'
+        Scroll-To 'Xác minh chủ trọ'
+        Tap-Label 'Xác minh chủ trọ'
+        $null = Ensure-Visible 'Chưa gửi hồ sơ'
+        Ensure-Hidden 'Gửi hồ sơ xác minh' -Tappable
+        Tap-Label 'Chọn chứng từ'
+        $null = Ensure-Visible 'Show roots'
+        Back
+        $null = Ensure-Visible 'Chọn chứng từ'
+        Ensure-Hidden 'Gửi hồ sơ xác minh' -Tappable
+        Use-DocumentFixture {
+            param($file)
+            Select-DeviceDocument 'Chọn chứng từ' $file
+            $null = Ensure-Visible 'Đã chọn chứng từ'
+            Tap-Label 'Gửi hồ sơ xác minh' -Tappable
+            $null = Ensure-Visible 'Chờ xem xét'
+            Ensure-Hidden 'Gửi hồ sơ xác minh'
+            Capture 'S21-verification-submitted-393dp'
+        }
+        Back
+        Tap-Label 'Tổng quan'
+        'PASS cancelling the file picker preserves the form, and a synthetic document lets the host submit for review'
+    }
     'previewCosts' {
         $null = Ensure-Visible 'Chi tiết phòng'
         Back
@@ -339,6 +459,72 @@ switch ($Phase) {
         $null = Ensure-Visible 'Quản lý tin đăng'
         Back
         'PASS S09 and S03 share the estimate, incomplete draft shows missing fees, and Back restores listing stack'
+    }
+    'listingReview' {
+        $null = Ensure-Visible 'Tổng quan'
+        Scroll-To 'Quản lý tin'
+        Tap-Label 'Quản lý tin'
+        $null = Ensure-Visible 'Quản lý tin đăng'
+        Select-ListingFilter 'Bị từ chối (1)'
+        $null = Ensure-Visible 'Phòng tầng 2 gần ĐH Bách Khoa'
+        $null = Ensure-Visible 'Bổ sung quy định sinh hoạt trước khi gửi duyệt lại.'
+        Capture 'S09-listing-rejected-393dp'
+        Tap-Label 'Chỉnh sửa'
+        $null = Ensure-Visible 'Soạn tin đăng'
+        Tap-FieldBelowLabel 'Quy định'
+        Invoke-Adb @('shell','input','text','QA%sgiu%syen%stinh%sban%sdem') | Out-Null
+        Back
+        Tap-Label 'Gửi duyệt đăng tin'
+        $null = Ensure-Visible 'Quản lý tin đăng'
+        Select-ListingFilter 'Chờ duyệt (2)'
+        Scroll-To 'Phòng tầng 2 gần ĐH Bách Khoa'
+        $null = Ensure-Visible 'Chờ duyệt'
+        Capture 'S09-listing-resubmitted-393dp'
+        Back
+        'PASS host edits a rejected fixture and resubmits it to review without publishing'
+    }
+    'listingPause' {
+        $null = Ensure-Visible 'Tổng quan'
+        Scroll-To 'Quản lý tin'
+        Tap-Label 'Quản lý tin'
+        Select-ListingFilter 'Đang đăng (2)'
+        $null = Ensure-Visible 'Studio ban công, ĐH Bách Khoa' -Contains
+        Tap-Label 'Tùy chọn tin đăng'
+        Tap-Label 'Tạm ẩn'
+        Select-ListingFilter 'Tạm ẩn (1)'
+        $null = Ensure-Visible 'Studio ban công, ĐH Bách Khoa' -Contains
+        $null = Ensure-Visible 'Tạm ẩn'
+        Capture 'S09-host-listing-paused-393dp'
+        Back
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        if ($null -ne (Get-Visible '1 phòng phù hợp' -Contains)) { Tap-Label 'Quay lại' }
+        $null = Ensure-Visible 'Phòng mới đăng'
+        Ensure-Hidden 'Studio ban công thoáng, gần ĐH Bách Khoa' -Contains
+        $null = Ensure-Visible 'Phòng trọ khép kín yên tĩnh' -Contains
+        Tap-Label 'Phòng đã lưu'
+        $null = Ensure-Visible 'Phòng đã lưu (3)'
+        $withdrawnRows = @((Get-Tree).SelectNodes('//node') | Where-Object { $_.GetAttribute('text') -ceq 'Tin không còn khả dụng' })
+        if ($withdrawnRows.Count -ne 2) { throw 'Favorites did not preserve both unavailable listings' }
+        $null = Ensure-Visible 'Phòng trọ khép kín yên tĩnh' -Contains
+        Capture 'S06-paused-listing-still-saved-393dp'
+        Back
+        Tap-Label 'Tin nhắn'
+        Tap-Label 'Hội thoại'
+        Tap-Label 'Chú Minh' -Contains
+        $null = Ensure-Visible 'Tin không còn khả dụng'
+        $null = Ensure-Visible 'Lịch xem phòng đã xác nhận'
+        Ensure-Hidden 'Xem tin'
+        Ensure-Hidden 'Đề xuất lịch xem phòng'
+        Ensure-Hidden 'Tùy chọn cuộc trò chuyện'
+        Tap-Label 'Nhắn tin cho Chú Minh' -Contains
+        Invoke-Adb @('shell','input','text','QA%shoi%sthoai%scu') | Out-Null
+        Back
+        Tap-Label 'Gửi tin nhắn'
+        $null = Ensure-Visible 'QA hoi thoai cu'
+        Capture 'S11-paused-listing-existing-conversation-393dp'
+        Back
+        'PASS pausing hides public intake, keeps saved IDs and leaves an existing conversation usable'
     }
     'report' {
         $null = Ensure-Visible 'Chi tiết phòng'
@@ -808,19 +994,85 @@ switch ($Phase) {
         $null = Ensure-Visible 'Đã thanh toán một phần'
         Scroll-To '1.000.000 đ'
         Capture 'S17-partial-payment-393dp'
-        Scroll-To 'Đảo bút toán'
-        Tap-Label 'Đảo bút toán'
-        $null = Ensure-Visible 'Đảo khoản thu này?'
-        Tap-Label 'Xác nhận' -Tappable
-        Scroll-To 'Đã đảo bút toán'
-        Capture 'S17-payment-reversed-393dp'
-        Scroll-To 'Chưa thanh toán' -TowardStart
-        $null = Ensure-Visible '4.276.000 đ'
+        Test-PaymentReversal '4.276.000 đ'
         Back
         Back
         Scroll-To 'Kỳ trước: 1.360 kWh'
         Capture 'S16-baseline-after-issue-393dp'
         'PASS metered invoice keeps readings, shows partial payment and reversal, and advances the billing baseline on issue'
+    }
+    'transferEvidence' {
+        if ($null -eq (Get-Visible 'Tổng quan')) {
+            if ($null -ne (Get-Visible 'Chi tiết phòng')) { Back }
+            if ($null -eq (Get-Visible 'Thông báo')) {
+                Tap-Label 'Tài khoản'
+                Tap-Label 'Mở thông báo'
+            }
+            Scroll-To 'Hóa đơn tháng 12 đã phát hành' -Contains
+            Tap-Label 'Hóa đơn tháng 12 đã phát hành' -Contains
+            $null = Ensure-Visible 'Chi tiết hóa đơn'
+            $null = Ensure-Visible 'HĐ #inv-301-12'
+            Scroll-To 'Báo đã chuyển tiền'
+            Tap-Label 'Báo đã chuyển tiền'
+            $null = Ensure-Visible 'Bạn đã chuyển tiền ngoài ứng dụng?'
+            Ensure-Hidden 'Gửi báo đã chuyển tiền' -Tappable
+            Tap-Label 'Chọn chứng từ'
+            $null = Ensure-Visible 'Show roots'
+            Back
+            $null = Ensure-Visible 'Chọn chứng từ'
+            Ensure-Hidden 'Gửi báo đã chuyển tiền' -Tappable
+            Use-DocumentFixture {
+                param($file)
+                Select-DeviceDocument 'Chọn chứng từ' $file
+                $null = Ensure-Visible 'Chứng từ chuyển tiền: Ảnh'
+                Tap-Label 'Gửi báo đã chuyển tiền' -Tappable
+            }
+            Scroll-To 'Đã báo chuyển tiền. Đang chờ chủ trọ đối chiếu.'
+            $null = Ensure-Visible '0 đ'
+            $null = Ensure-Visible '4.540.000 đ'
+            Ensure-Hidden 'Báo đã chuyển tiền' -Tappable
+            Capture 'S17-transfer-reported-393dp'
+            Back
+            Back
+            Tap-Label 'Chuyển'
+        }
+        $null = Ensure-Visible 'Tổng quan'
+        Scroll-To 'Hồ sơ thuê' -TowardStart
+        Tap-Label 'Hồ sơ thuê'
+        Scroll-To 'Lê Văn Hùng' -Contains
+        Tap-Label 'Lê Văn Hùng' -Contains
+        $null = Ensure-Visible 'Chi tiết kỳ thuê'
+        Scroll-To 'Hóa đơn'
+        Tap-Label 'Hóa đơn'
+        Scroll-To 'HĐ #inv-301-12'
+        Tap-Label 'HĐ #inv-301-12'
+        $null = Ensure-Visible 'Chi tiết hóa đơn'
+        $null = Ensure-Visible 'Chờ xác nhận'
+        Scroll-To 'Chứng từ chuyển tiền: Ảnh'
+        Scroll-To 'Ghi nhận thu ngoài app'
+        Tap-Label 'Ghi nhận thu ngoài app'
+        $null = Ensure-Visible 'Khoản thu thực tế'
+        $null = Ensure-Visible 'Chứng từ chuyển tiền: Ảnh'
+        Capture 'S17-host-transfer-review-393dp'
+        Tap-Label '4.540.000'
+        Invoke-Adb @('shell','input','keyevent','123','67','67','67','67','67','67','67','67','67') | Out-Null
+        Invoke-Adb @('shell','input','text','1000000') | Out-Null
+        Back
+        Tap-Label 'Xác nhận thực nhận'
+        $null = Ensure-Visible '3.540.000 đ'
+        Back
+        Scroll-To 'Đã thanh toán một phần' -TowardStart
+        Ensure-Hidden 'Chờ xác nhận'
+        Scroll-To '1.000.000 đ'
+        Capture 'S17-transfer-actual-receipt-393dp'
+        'PASS transfer evidence stays pending with no money posted until the host records actual receipt'
+        Test-PaymentReversal '4.540.000 đ'
+        Back
+        Back
+        Back
+        Back
+        $null = Ensure-Visible 'Tổng quan'
+        'PASS reversal requires a reason and restores the outstanding balance with that reason in history'
     }
     'maintenance' {
         if ($null -ne (Get-Visible 'Điện nước & Kỳ thu')) { Back }
@@ -887,6 +1139,21 @@ switch ($Phase) {
         }
         Back
         'PASS renter notices open their assigned invoice, maintenance and handover details'
+    }
+    'revokedNotice' {
+        if ($null -ne (Get-Visible 'Chi tiết phòng')) { Back }
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Mở thông báo'
+        Scroll-To 'Quyền truy cập hội thoại đã thay đổi' -Contains
+        Tap-Label 'Quyền truy cập hội thoại đã thay đổi' -Contains
+        $null = Ensure-Visible 'Bạn không còn quyền mở hội thoại này.'
+        Ensure-Hidden 'Gửi tin nhắn'
+        Ensure-Hidden 'Đề xuất lịch xem phòng'
+        Capture 'S20-conversation-access-revoked-393dp'
+        Tap-Label 'Đóng'
+        $null = Ensure-Visible 'Thông báo'
+        Back
+        'PASS an earlier notification cannot expose a conversation after access is revoked'
     }
     'sessionExpiry' {
         Tap-Label 'Tài khoản'

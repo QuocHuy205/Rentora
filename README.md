@@ -37,6 +37,10 @@ Chuỗi `launch`, `market`, `moveIn`, `meterCycle`, `maintenance`, `opsAdaptivit
 
 Chuỗi `launch`, `market`, `moveIn`, `checkout`, `relet` kiểm xác nhận trả phòng của hai bên, đối soát hai số dư riêng, cập nhật Tổng quan và tạo hồ sơ nháp mới cho đúng phòng đã trả. `externalCheckout` kiểm căn cứ bàn giao và căn cứ xác nhận đối soát của khách ngoài từ chế độ chủ trọ hoặc ngay sau `checkout`.
 
+Chuỗi `launch`, `savedRooms`, `savedFromAccount`, `revokedNotice` kiểm trạng thái rỗng, chuyển từ Tài khoản chủ trọ sang Khám phá và chặn mở hội thoại đã mất quyền. Từ Tổng quan chủ trọ, `listingReview` kiểm gửi lại tin bị từ chối, còn `listingPause` kiểm việc tạm ẩn và hành vi của phòng đã lưu cùng hội thoại cũ.
+
+Chạy tiếp `transferEvidence` từ phiên người thuê để kiểm chọn ảnh, chờ đối chiếu, chủ trọ ghi nhận thực nhận và đảo khoản có lý do. Sau đó chạy `verificationSubmission` từ Tổng quan chủ trọ để kiểm gửi hồ sơ xác minh. Cả hai pha dùng ảnh tổng hợp của lần `launch` và xóa bản sao trên AVD sau khi chọn.
+
 ## Supabase local
 
 Cần Docker Desktop Linux engine hoạt động và Node.js 20 trở lên khi cài CLI qua npm. CLI pin ở **3.5.0**. Cài cục bộ vào thư mục đã được Git ignore.
