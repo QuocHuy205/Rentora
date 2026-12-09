@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -61,6 +62,7 @@ import vn.rentora.app.feature.management.ManagementDestination
 import vn.rentora.app.feature.management.ManagementRoute
 import vn.rentora.app.feature.management.ManagementViewModel
 import vn.rentora.app.feature.management.managementRepository
+import vn.rentora.app.feature.management.unpublishedManagedListingIds
 import vn.rentora.app.feature.marketplace.presentation.DiscoverScreen
 import vn.rentora.app.feature.marketplace.presentation.FavoritesScreen
 import vn.rentora.app.feature.marketplace.presentation.ListingDetailsScreen
@@ -68,6 +70,7 @@ import vn.rentora.app.feature.marketplace.presentation.ListingFiltersScreen
 import vn.rentora.app.feature.marketplace.presentation.ListingGalleryScreen
 import vn.rentora.app.feature.marketplace.presentation.MarketMessage
 import vn.rentora.app.feature.marketplace.presentation.MarketplaceViewModel
+import vn.rentora.app.feature.marketplace.presentation.withoutPublicListings
 import vn.rentora.app.feature.operations.ApprovedLeaseRequest
 import vn.rentora.app.feature.operations.LeaseStatus
 import vn.rentora.app.feature.operations.OperationsAction
@@ -107,11 +110,17 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val market: MarketplaceViewModel = viewModel()
-    val marketState by market.uiState.collectAsStateWithLifecycle()
+    val marketFeed by market.uiState.collectAsStateWithLifecycle()
     val operations: OperationsViewModel = viewModel()
     val management: ManagementViewModel = viewModel {
         ManagementViewModel(managementRepository(enableConnections = true, enableOperations = true, leaseState = operations.uiState))
     }
+    val currentUnpublishedListingIds = if (BuildConfig.DEBUG) {
+        val currentManagement by management.state.collectAsStateWithLifecycle()
+        unpublishedManagedListingIds(currentManagement)
+    } else emptySet()
+    val unpublishedListingIds by rememberUpdatedState(currentUnpublishedListingIds)
+    val marketState by rememberUpdatedState(marketFeed.withoutPublicListings(currentUnpublishedListingIds))
     val account: AccountViewModel = viewModel()
     val connections: ConnectionViewModel = viewModel()
     val mode = if (app.hostMode) ConnectionMode.Host else ConnectionMode.Renter
@@ -320,7 +329,18 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
                         }
                         composable(FavoritesRoute) {
                             if (app.signedIn) {
-                                FavoritesScreen(marketState, { nav.popBackStack() }, ::openListing, { market.setSaved(it, false) }, onRetry = market::refresh)
+                                FavoritesScreen(
+                                    feed = marketState,
+                                    onBack = { nav.popBackStack() },
+                                    onExplore = {
+                                        nav.popBackStack()
+                                        if (app.hostMode) appModel.switchMode()
+                                        nav.switchTab(ExploreRoute)
+                                    },
+                                    onListing = ::openListing,
+                                    onRemove = { market.setSaved(it, false) },
+                                    onRetry = market::refresh,
+                                )
                             } else AccessDenied { nav.popBackStack() }
                         }
                         composable(AuthPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
@@ -363,6 +383,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel) {
                                     onOpenListing = ::openListing, model = connections,
                                     onOpenRentalHandoff = ::createRentalDraft,
                                     onOpenOperationsNotice = ::openOperationsNotice,
+                                    unpublishedListingIds = unpublishedListingIds,
                                 )
                             } else AccessDenied { nav.popBackStack() }
                         }

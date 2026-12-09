@@ -55,6 +55,7 @@ internal fun ConnectionChatPage(
     onNavigate: (ConnectionRoute) -> Unit,
     onBack: () -> Unit,
     onOpenListing: (String) -> Unit,
+    listingIsPublic: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     var draft by rememberSaveable(conversation.id, mode) { mutableStateOf("") }
@@ -71,7 +72,7 @@ internal fun ConnectionChatPage(
         if (messages.size > 3) listState.animateScrollToItem(messages.size + if (featured == null) 0 else 1)
     }
     Column(Modifier.fillMaxSize().imePadding()) {
-        ChatHeader(conversation, mode, onBack, onNavigate)
+        ChatHeader(conversation, mode, onBack, onNavigate, listingIsPublic)
         Surface(color = colors.background) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 8.dp),
@@ -91,8 +92,13 @@ internal fun ConnectionChatPage(
                         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 16.sp),
                         color = colors.onSurfaceVariant,
                     )
+                    if (!listingIsPublic) {
+                        Text(stringResource(R.string.market_listing_unavailable), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    }
                 }
-                ConnectionTextButton(R.string.connection_view_listing, onClick = { onOpenListing(conversation.listing.id) })
+                if (listingIsPublic) {
+                    ConnectionTextButton(R.string.connection_view_listing, onClick = { onOpenListing(conversation.listing.id) })
+                }
             }
         }
         HorizontalDivider(color = colors.outline)
@@ -143,7 +149,7 @@ internal fun ConnectionChatPage(
                 onEdit = { draft = it.take(1_000) },
                 conversation = conversation,
                 mode = mode,
-                onCalendar = { onNavigate(ConnectionRoute.ProposeViewing(conversation.id)) },
+                onCalendar = if (listingIsPublic) ({ onNavigate(ConnectionRoute.ProposeViewing(conversation.id)) }) else null,
                 onSend = { if (model.send(conversation.id, mode, draft)) draft = "" },
             )
         } else {
@@ -155,7 +161,7 @@ internal fun ConnectionChatPage(
 }
 
 @Composable
-private fun ChatHeader(conversation: Conversation, mode: ConnectionMode, onBack: () -> Unit, onNavigate: (ConnectionRoute) -> Unit) {
+private fun ChatHeader(conversation: Conversation, mode: ConnectionMode, onBack: () -> Unit, onNavigate: (ConnectionRoute) -> Unit, listingIsPublic: Boolean) {
     var showMore by rememberSaveable { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Row(
@@ -176,26 +182,28 @@ private fun ChatHeader(conversation: Conversation, mode: ConnectionMode, onBack:
                 color = colors.onSurfaceVariant,
             )
         }
-        Box {
-            IconButton(onClick = { showMore = true }, enabled = conversation.access == ConversationAccess.Open) {
-                ConnectionIcon(R.drawable.connection_more, stringResource(R.string.connection_more), 22.dp, tintInDark = true)
-            }
-            DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.connection_propose)) },
-                    onClick = {
-                        showMore = false
-                        onNavigate(ConnectionRoute.ProposeViewing(conversation.id))
-                    },
-                )
-                if (mode == ConnectionMode.Renter) {
+        if (listingIsPublic) {
+            Box {
+                IconButton(onClick = { showMore = true }, enabled = conversation.access == ConversationAccess.Open) {
+                    ConnectionIcon(R.drawable.connection_more, stringResource(R.string.connection_more), 22.dp, tintInDark = true)
+                }
+                DropdownMenu(expanded = showMore, onDismissRequest = { showMore = false }) {
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.connection_request)) },
+                        text = { Text(stringResource(R.string.connection_propose)) },
                         onClick = {
                             showMore = false
-                            onNavigate(ConnectionRoute.CreateRentalRequest(conversation.id))
+                            onNavigate(ConnectionRoute.ProposeViewing(conversation.id))
                         },
                     )
+                    if (mode == ConnectionMode.Renter) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.connection_request)) },
+                            onClick = {
+                                showMore = false
+                                onNavigate(ConnectionRoute.CreateRentalRequest(conversation.id))
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -279,7 +287,7 @@ private fun ViewingChatCard(appointment: ViewingAppointment, listing: Connection
 }
 
 @Composable
-private fun ChatComposer(value: String, onEdit: (String) -> Unit, conversation: Conversation, mode: ConnectionMode, onCalendar: () -> Unit, onSend: () -> Unit) {
+private fun ChatComposer(value: String, onEdit: (String) -> Unit, conversation: Conversation, mode: ConnectionMode, onCalendar: (() -> Unit)?, onSend: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val placeholder = stringResource(R.string.connection_message_hint, conversation.nameFor(mode))
     Row(
@@ -287,7 +295,9 @@ private fun ChatComposer(value: String, onEdit: (String) -> Unit, conversation: 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ChatIconButton(R.drawable.connection_calendar, stringResource(R.string.connection_propose), onCalendar)
+        if (onCalendar != null) {
+            ChatIconButton(R.drawable.connection_calendar, stringResource(R.string.connection_propose), onCalendar)
+        }
         Surface(
             modifier = Modifier.weight(1f),
             color = colors.background,

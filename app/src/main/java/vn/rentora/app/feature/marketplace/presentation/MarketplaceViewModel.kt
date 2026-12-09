@@ -31,6 +31,12 @@ data class MarketplaceUiState(
     val matches: List<Listing> get() = filterListings(allListings, query, filters)
 }
 
+internal fun MarketplaceUiState.withoutPublicListings(unpublishedIds: Set<String>): MarketplaceUiState {
+    val available = feed as? ListingFeed.Available ?: return this
+    if (unpublishedIds.isEmpty()) return this
+    return copy(feed = available.copy(listings = available.listings.filterNot { it.id in unpublishedIds }))
+}
+
 @HiltViewModel
 class MarketplaceViewModel @Inject constructor(
     private val repository: MarketplaceRepository,

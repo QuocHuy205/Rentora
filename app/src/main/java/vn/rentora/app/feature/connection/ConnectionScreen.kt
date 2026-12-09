@@ -31,6 +31,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,9 +73,11 @@ fun ConnectionScreen(
     model: ConnectionViewModel = viewModel(),
     onOpenRentalHandoff: ((RentalRequestHandoff) -> Boolean)? = null,
     onOpenOperationsNotice: ((OperationsNoticeTarget) -> Boolean)? = null,
+    unpublishedListingIds: Set<String> = emptySet(),
 ) {
     val enabled = BuildConfig.DEBUG && mockEnabled
     val state by model.state.collectAsStateWithLifecycle()
+    val latestUnpublishedListingIds by rememberUpdatedState(unpublishedListingIds)
     val data = if (enabled) state else ConnectionData(today = state.today)
     Box(
         modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
@@ -89,13 +92,17 @@ fun ConnectionScreen(
                         if (conversation == null) {
                             ConnectionUnavailable(onBack, accessRevoked = data.accessRevokedFor(route.id, mode))
                         } else {
-                            ConnectionChatPage(conversation, mode, data, model, onNavigate, onBack, onOpenListing)
+                            ConnectionChatPage(
+                                conversation, mode, data, model, onNavigate, onBack, onOpenListing,
+                                listingIsPublic = conversation.listing.id !in unpublishedListingIds,
+                            )
                         }
                     }
                     is ConnectionRoute.ProposeViewing -> {
                         val conversation = data.conversation(route.conversationId, mode)
                         val current = data.viewings.find { it.id == route.viewingId && it.conversationId == route.conversationId }
-                        if (conversation == null || (route.viewingId == null && conversation.access != ConversationAccess.Open) ||
+                        if (conversation == null ||
+                            (route.viewingId == null && (conversation.access != ConversationAccess.Open || conversation.listing.id in unpublishedListingIds)) ||
                             (route.viewingId != null && current?.canReschedule(data.referenceTime) != true)
                         ) {
                             ConnectionUnavailable(onBack)
@@ -103,7 +110,8 @@ fun ConnectionScreen(
                             ProposeViewingPage(
                                 conversation, current, mode, data.referenceTime, onBack,
                                 onSubmit = { dateTime, note ->
-                                    model.propose(route.conversationId, route.viewingId, mode, dateTime, note)?.also {
+                                    if (route.viewingId == null && conversation.listing.id in latestUnpublishedListingIds) false
+                                    else model.propose(route.conversationId, route.viewingId, mode, dateTime, note)?.also {
                                         onNavigate(ConnectionRoute.Viewing(it))
                                     } != null
                                 },
@@ -125,11 +133,14 @@ fun ConnectionScreen(
                     }
                     is ConnectionRoute.CreateRentalRequest -> {
                         val conversation = data.conversation(route.conversationId, mode)
-                        if (conversation == null || conversation.access != ConversationAccess.Open || mode != ConnectionMode.Renter) {
+                        if (conversation == null || conversation.access != ConversationAccess.Open ||
+                            mode != ConnectionMode.Renter || conversation.listing.id in unpublishedListingIds
+                        ) {
                             ConnectionUnavailable(onBack)
                         } else {
                             CreateRentalRequestPage(conversation, data.today, onBack) { date, occupancy, term, note ->
-                                model.createRequest(conversation.id, mode, date, occupancy, term, note)?.also {
+                                if (conversation.listing.id in latestUnpublishedListingIds) false
+                                else model.createRequest(conversation.id, mode, date, occupancy, term, note)?.also {
                                     onNavigate(ConnectionRoute.RentalRequest(it))
                                 } != null
                             }

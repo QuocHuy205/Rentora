@@ -339,6 +339,7 @@ private fun photoCategory(category: PhotoCategory): String = stringResource(when
 internal fun FavoritesScreen(
     feed: MarketplaceUiState,
     onBack: () -> Unit,
+    onExplore: () -> Unit,
     onListing: (String) -> Unit,
     onRemove: (String) -> Unit,
     onRetry: () -> Unit,
@@ -372,7 +373,7 @@ internal fun FavoritesScreen(
                             title = stringResource(R.string.market_empty_favorites),
                             message = stringResource(R.string.market_empty_favorites_help),
                             action = stringResource(R.string.market_explore),
-                            onAction = onBack,
+                            onAction = onExplore,
                         )
                     } else {
                         FavoritesList(listingFeed, onListing, onRemove)

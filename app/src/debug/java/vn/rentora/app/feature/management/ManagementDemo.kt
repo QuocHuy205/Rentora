@@ -265,6 +265,12 @@ private fun demoState(enableConnections: Boolean, enableOperations: Boolean): Ma
         ManagementListing("listing-204", "P.204", "Studio cửa sổ lớn tầng 2", 4_200_000, 4_200_000, ManagementListingStatus.Pending, electricity = 3_800, water = 100_000, serviceFee = 150_000, submittedLabel = "08:15 hôm nay"),
         ManagementListing("listing-102", "P.102", "Phòng khép kín ngõ 68 Cầu Giấy", 3_200_000, 3_200_000, ManagementListingStatus.Draft),
         ManagementListing("listing-202", "P.202", "Căn hộ mini gần Công viên Cầu Giấy", 4_800_000, 4_800_000, ManagementListingStatus.Published, electricity = 3_800, water = 100_000),
+        ManagementListing(
+            "listing-208", "kim-hoa-P.208", "Phòng tầng 2 gần ĐH Bách Khoa", 3_800_000, 3_800_000,
+            ManagementListingStatus.Rejected, electricity = 3_800, water = 100_000, serviceFee = 120_000,
+            photoUris = listOf("android.resource://${BuildConfig.APPLICATION_ID}/${R.drawable.rentora_room_bach_khoa}"),
+            rejectionReason = "Bổ sung quy định sinh hoạt trước khi gửi duyệt lại.",
+        ),
     ),
     tasks = if (enableConnections) listOf(
         ManagementTask("LX-2048", "kim-hoa", ManagementTaskKind.Viewing, "P.301", "Nguyễn Minh Anh · 14:30 hôm nay"),
