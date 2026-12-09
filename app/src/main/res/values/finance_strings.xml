@@ -90,8 +90,16 @@
     <string name="finance_invoice_issue_body">Các dòng tiền của hóa đơn này sẽ được cố định sau khi phát hành.</string>
     <string name="finance_invoice_report_transfer">Báo đã chuyển tiền</string>
     <string name="finance_invoice_report_title">Bạn đã chuyển tiền ngoài ứng dụng?</string>
-    <string name="finance_invoice_report_body">Chủ trọ sẽ đối chiếu và xác nhận khoản thực nhận.</string>
+    <string name="finance_invoice_report_body">Chọn ảnh hoặc tệp PDF để chủ trọ đối chiếu khoản thực nhận.</string>
     <string name="finance_invoice_report_pending">Đã báo chuyển tiền. Đang chờ chủ trọ đối chiếu.</string>
+    <string name="finance_invoice_evidence_select">Chọn chứng từ</string>
+    <string name="finance_invoice_evidence_replace">Đổi chứng từ</string>
+    <string name="finance_invoice_evidence_image">Ảnh</string>
+    <string name="finance_invoice_evidence_pdf">Tệp PDF</string>
+    <string name="finance_invoice_evidence_label">Chứng từ chuyển tiền: %1$s</string>
+    <string name="finance_invoice_evidence_checking">Đang kiểm tra chứng từ…</string>
+    <string name="finance_invoice_evidence_error">Không đọc được chứng từ. Hãy chọn ảnh hoặc tệp PDF khác.</string>
+    <string name="finance_invoice_evidence_submit">Gửi báo đã chuyển tiền</string>
     <string name="finance_invoice_confirm_recorded">Xác nhận thực nhận</string>
     <string name="finance_payment_title">Khoản thu thực tế</string>
     <string name="finance_payment_no_history">Chưa ghi nhận khoản thu.</string>
@@ -101,6 +109,8 @@
     <string name="finance_payment_reverse">Đảo bút toán</string>
     <string name="finance_payment_reverse_title">Đảo khoản thu này?</string>
     <string name="finance_payment_reverse_body">Số dư hóa đơn sẽ được cập nhật và giữ lại lịch sử của khoản thu.</string>
+    <string name="finance_payment_reversal_reason">Lý do đảo khoản thu</string>
+    <string name="finance_payment_reversal_reason_history">Lý do đảo khoản thu: %1$s</string>
     <string name="finance_payment_cash">Tiền mặt</string>
     <string name="finance_payment_bank">Chuyển khoản</string>
     <string name="finance_payment_channel">Phương thức thực nhận</string>

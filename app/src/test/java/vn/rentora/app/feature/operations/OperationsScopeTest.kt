@@ -66,6 +66,90 @@ class OperationsScopeTest {
     }
 
     @Test
+    fun transferEvidenceRequiresTheSelectedRenterInvoiceAndDoesNotPostMoney() {
+        val initial = fixture()
+        val report = OperationsAction.ReportTransfer("own-invoice", 0, OperationTransferEvidence.Pdf)
+        val reported = reduceOperations(initial, report, host = false)
+
+        assertEquals(OperationFeedback.Saved, reported.feedback)
+        assertEquals(InvoiceStatus.TransferReported, reported.invoice?.status)
+        assertEquals(OperationTransferEvidence.Pdf, reported.visibleTo(host = false).invoice?.pendingTransferEvidence)
+        assertEquals(OperationTransferEvidence.Pdf, reported.visibleTo(host = true).invoice?.pendingTransferEvidence)
+        assertEquals(initial.invoice?.received, reported.invoice?.received)
+        assertEquals(initial.payments, reported.payments)
+        assertEquals(initial.deposits, reported.deposits)
+        assertEquals(initial.invoices[1], reported.invoices[1])
+        assertNull(reported.visibleTo(host = false, renter = null).invoice)
+
+        val mismatched = reduceOperations(initial, report.copy(invoiceId = "other-invoice"), host = false)
+        assertEquals(OperationFeedback.AccessDenied, mismatched.feedback)
+        assertEquals(initial.invoices, mismatched.invoices)
+        assertEquals(OperationFeedback.AccessDenied, reduceOperations(initial, report, host = true).feedback)
+        assertEquals(OperationFeedback.Conflict, reduceOperations(initial, report.copy(expectedReceived = 1), host = false).feedback)
+        assertEquals(OperationFeedback.Conflict, reduceOperations(reported, report, host = false).feedback)
+    }
+
+    @Test
+    fun hostCanResolveEvidenceOrLegacyReportsThroughSeparateActions() {
+        val initial = fixture()
+        val report = OperationsAction.ReportTransfer("own-invoice", 0, OperationTransferEvidence.Image)
+        val reported = reduceOperations(initial, report, host = false)
+        val reject = OperationsAction.RejectTransferReport(report.invoiceId)
+        val performPayment = OperationsAction.RecordPayment(report.invoiceId, "actual-receipt", 0, 30, OperationPaymentMethod.BankTransfer)
+
+        assertEquals(OperationFeedback.AccessDenied, reduceOperations(reported, reject, host = false).feedback)
+        assertEquals(OperationFeedback.AccessDenied, reduceOperations(reported, performPayment, host = false).feedback)
+
+        for (state in listOf(reported, reported.copy(invoices = reported.invoices.map { it.copy(pendingTransferEvidence = null) }))) {
+            val rejected = reduceOperations(state, reject, host = true)
+            assertEquals(InvoiceStatus.Issued, rejected.invoice?.status)
+            assertNull(rejected.invoice?.pendingTransferEvidence)
+            assertEquals(initial.payments, rejected.payments)
+            val paid = reduceOperations(state, performPayment, host = true)
+            assertEquals(30L, paid.invoice?.received)
+            assertEquals(1, paid.payments.size)
+            assertNull(paid.invoice?.pendingTransferEvidence)
+
+            val reportedAgain = reduceOperations(paid, report.copy(expectedReceived = 30), host = false)
+            val reversal = OperationsAction.ReversePayment(performPayment.submissionId, "Previous receipt correction")
+            val reversed = reduceOperations(reportedAgain, reversal, host = true)
+            assertEquals(InvoiceStatus.TransferReported, reversed.invoice?.status)
+            assertEquals(OperationTransferEvidence.Image, reversed.invoice?.pendingTransferEvidence)
+            assertEquals(0L, reversed.invoice?.received)
+        }
+    }
+
+    @Test
+    fun reversingPaymentRequiresReasonAndPreservesTheOriginalReceiptAndDeposit() {
+        val payment = OperationsAction.RecordPayment("own-invoice", "receipt", 0, 30, OperationPaymentMethod.Cash)
+        val paid = reduceOperations(fixture(), payment, host = true)
+        val reversal = OperationsAction.ReversePayment("receipt", "Correction")
+
+        for (invalid in listOf("   ", "x".repeat(PaymentReversalReasonLimit + 1))) {
+            val rejected = reduceOperations(paid, reversal.copy(reason = invalid), host = true)
+            assertEquals(OperationFeedback.Invalid, rejected.feedback)
+            assertEquals(paid.invoices, rejected.invoices)
+            assertEquals(paid.payments, rejected.payments)
+            assertEquals(emptyMap<String, OperationPaymentReversal>(), rejected.paymentReversals)
+        }
+        assertEquals(OperationFeedback.AccessDenied, reduceOperations(paid, reversal, host = false).feedback)
+
+        val reversed = reduceOperations(paid, reversal.copy(reason = "  Correction  "), host = true)
+        assertEquals(OperationFeedback.Saved, reversed.feedback)
+        assertEquals(paid.payments, reversed.payments)
+        assertEquals(paid.deposits, reversed.deposits)
+        assertEquals(100L, reversed.invoice?.outstanding)
+        assertEquals(mapOf("receipt" to OperationPaymentReversal("Correction", Instant.EPOCH)), reversed.paymentReversals)
+        assertEquals(emptyMap<String, OperationPaymentReversal>(), reversed.visibleTo(host = false).paymentReversals)
+
+        val replayed = reduceOperations(reversed, reversal, host = true, now = Instant.EPOCH.plusSeconds(60))
+        assertEquals(reversed, replayed)
+        val conflict = reduceOperations(replayed, reversal.copy(reason = "Other reason"), host = true)
+        assertEquals(OperationFeedback.Conflict, conflict.feedback)
+        assertEquals(reversed, conflict.copy(feedback = reversed.feedback))
+    }
+
+    @Test
     fun switchingLeasePreservesTheExistingProposalAndPreventsCrossLeaseCheckout() {
         val initial = fixture()
         val renewed = reduceOperations(initial, OperationsAction.ProposeRenewal(ParticipantLeaseId, 1, LocalDate.of(2027, 1, 15), 100), host = true)
@@ -96,7 +180,7 @@ class OperationsScopeTest {
 
         val payment = OperationsAction.RecordPayment("own-invoice", "receipt", 0, 30, OperationPaymentMethod.BankTransfer)
         val paid = reduceOperations(prepared, payment, host = true)
-        val reversed = reduceOperations(paid, OperationsAction.ReversePayment("receipt"), host = true)
+        val reversed = reduceOperations(paid, OperationsAction.ReversePayment("receipt", "Correction"), host = true)
         assertEquals(100L, reversed.invoice?.outstanding)
         val originalConfirmation = OperationsAction.ConfirmSettlement(ParticipantLeaseId, prepared.settlement!!)
         val staleConfirmation = reduceOperations(reversed, originalConfirmation, host = false)

@@ -1,5 +1,12 @@
 package vn.rentora.app.feature.operations
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ContentResolver
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -37,29 +44,38 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import java.util.UUID
+import java.io.IOException
 import java.text.NumberFormat
 import java.time.YearMonth
 import java.time.ZoneId
 import java.util.Locale
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.rentora.app.R
 import vn.rentora.core.designsystem.RentoraButton
 import vn.rentora.core.designsystem.RentoraButtonKind
 import vn.rentora.core.designsystem.RentoraShapes
 import vn.rentora.core.designsystem.RentoraSizes
+import vn.rentora.core.designsystem.RentoraSpacing
 import vn.rentora.core.designsystem.RentoraTextField
 import vn.rentora.core.designsystem.RentoraTheme
 
@@ -370,8 +386,7 @@ private fun InvoicesPage(state: OperationsUiState, host: Boolean, onNavigate: (O
                 onNavigate(page)
             }
             InvoiceCard(invoice, lease?.occupant, host, open) {
-                onAction(OperationsAction.SelectInvoice(invoice.id))
-                onAction(OperationsAction.RejectTransferReport)
+                onAction(OperationsAction.RejectTransferReport(invoice.id))
             }
         }
         item { FinanceDivider() }
@@ -440,7 +455,8 @@ private fun InvoicePage(state: OperationsUiState, host: Boolean, onNavigate: (Op
     val invoice = state.invoice ?: return FinanceUnavailable(onBack)
     if (!host && invoice.status == InvoiceStatus.Draft) return FinanceUnavailable(onBack)
     val lease = state.leases.firstOrNull { it.id == invoice.leaseId }
-    var confirmation by remember(invoice.id) { mutableStateOf<OperationInvoice?>(null) }
+    var pendingIssue by remember(invoice.id) { mutableStateOf<OperationInvoice?>(null) }
+    var reportingTransfer by rememberSaveable(invoice.id, invoice.received) { mutableStateOf(false) }
     FinanceHeader(R.string.finance_invoice_detail, onBack)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(stringResource(R.string.finance_invoice_id, invoice.displayReference), style = MaterialTheme.typography.headlineMedium)
@@ -450,31 +466,139 @@ private fun InvoicePage(state: OperationsUiState, host: Boolean, onNavigate: (Op
         FinanceCard {
             FinanceLine(stringResource(R.string.finance_invoice_received), price(invoice.received))
             FinanceLine(stringResource(R.string.finance_outstanding), price(invoice.outstanding.coerceAtLeast(0)))
+            invoice.pendingTransferEvidence?.let { TransferEvidenceLine(it) }
         }
         when (invoice.status) {
             InvoiceStatus.Draft -> if (host) {
                 if (lease != null) FinanceAction(R.string.finance_invoice_edit, { onAction(OperationsAction.SelectLease(lease.id)); onNavigate(OperationsPage.UtilityCycle) }, Modifier.fillMaxWidth(), RentoraButtonKind.Outlined)
-                FinanceAction(R.string.finance_invoice_issue, { confirmation = invoice }, Modifier.fillMaxWidth())
+                FinanceAction(R.string.finance_invoice_issue, { pendingIssue = invoice }, Modifier.fillMaxWidth())
             }
             InvoiceStatus.Issued, InvoiceStatus.TransferReported -> if (host) {
                 FinanceAction(R.string.finance_invoice_record, { onNavigate(OperationsPage.PaymentRecord) }, Modifier.fillMaxWidth())
             } else if (invoice.status == InvoiceStatus.Issued) {
-                FinanceAction(R.string.finance_invoice_report_transfer, { confirmation = invoice }, Modifier.fillMaxWidth())
+                FinanceAction(R.string.finance_invoice_report_transfer, { reportingTransfer = true }, Modifier.fillMaxWidth())
             } else {
                 FinanceMuted(stringResource(R.string.finance_invoice_report_pending))
             }
             InvoiceStatus.Paid -> Unit
         }
-        PaymentHistory(state.payments.filter { it.invoiceId == invoice.id }, host, onAction)
+        PaymentHistory(state.payments.filter { it.invoiceId == invoice.id }, state.paymentReversals, host, onAction)
     }
-    confirmation?.let { pending ->
-        val issue = host && pending.status == InvoiceStatus.Draft
+    pendingIssue?.takeIf { host && invoice.status == InvoiceStatus.Draft }?.let { pending ->
         FinanceConfirm(
-            if (issue) R.string.finance_invoice_issue_title else R.string.finance_invoice_report_title,
-            if (issue) R.string.finance_invoice_issue_body else R.string.finance_invoice_report_body,
-            { confirmation = null },
-        ) { onAction(if (issue) OperationsAction.IssueInvoice(pending) else OperationsAction.ReportTransfer) }
+            R.string.finance_invoice_issue_title,
+            R.string.finance_invoice_issue_body,
+            { pendingIssue = null },
+        ) { onAction(OperationsAction.IssueInvoice(pending)) }
     }
+    if (reportingTransfer && !host && invoice.status == InvoiceStatus.Issued) {
+        TransferReportDialog(invoice, { reportingTransfer = false }) { evidence ->
+            reportingTransfer = false
+            onAction(OperationsAction.ReportTransfer(invoice.id, invoice.received, evidence))
+        }
+    }
+}
+
+@Composable
+private fun TransferReportDialog(
+    invoice: OperationInvoice,
+    onDismiss: () -> Unit,
+    onSubmit: (OperationTransferEvidence) -> Unit,
+) {
+    val resolver = LocalContext.current.contentResolver
+    val scope = rememberCoroutineScope()
+    var evidence by rememberSaveable { mutableStateOf<OperationTransferEvidence?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    var invalid by remember { mutableStateOf(false) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val uri = result.data?.data
+            evidence = null
+            invalid = false
+            checking = true
+            scope.launch {
+                evidence = withContext(Dispatchers.IO) { uri?.let { readTransferEvidence(resolver, it) } }
+                invalid = evidence == null
+                checking = false
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.finance_invoice_report_title)) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(RentoraSpacing.medium),
+            ) {
+                Text(stringResource(R.string.finance_invoice_id, invoice.displayReference))
+                Text(stringResource(R.string.finance_invoice_report_body))
+                FinanceAction(
+                    if (evidence == null) R.string.finance_invoice_evidence_select else R.string.finance_invoice_evidence_replace,
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                            .setType("*/*")
+                            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "application/pdf"))
+                            .putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                        try {
+                            picker.launch(intent)
+                        } catch (_: ActivityNotFoundException) {
+                            invalid = true
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    kind = RentoraButtonKind.Outlined,
+                    enabled = !checking,
+                )
+                evidence?.let { TransferEvidenceLine(it) }
+                if (checking || invalid) {
+                    Text(
+                        stringResource(if (invalid) R.string.finance_invoice_evidence_error else R.string.finance_invoice_evidence_checking),
+                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        color = if (invalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.finance_cancel)) } },
+        confirmButton = {
+            TextButton(onClick = { evidence?.let(onSubmit) }, enabled = evidence != null && !checking) {
+                Text(stringResource(R.string.finance_invoice_evidence_submit))
+            }
+        },
+    )
+}
+
+private fun readTransferEvidence(resolver: ContentResolver, uri: Uri): OperationTransferEvidence? {
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+    return try {
+        val mimeType = resolver.getType(uri) ?: return null
+        val kind = when {
+            mimeType.startsWith("image/", ignoreCase = true) -> OperationTransferEvidence.Image
+            mimeType.equals("application/pdf", ignoreCase = true) -> OperationTransferEvidence.Pdf
+            else -> return null
+        }
+        resolver.openAssetFileDescriptor(uri, "r")?.use { descriptor ->
+            if (descriptor.length == 0L) null else kind
+        }
+    } catch (_: IOException) {
+        null
+    } catch (_: SecurityException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+}
+
+@Composable
+private fun TransferEvidenceLine(evidence: OperationTransferEvidence) {
+    val type = when (evidence) {
+        OperationTransferEvidence.Image -> R.string.finance_invoice_evidence_image
+        OperationTransferEvidence.Pdf -> R.string.finance_invoice_evidence_pdf
+    }
+    FinanceMuted(stringResource(R.string.finance_invoice_evidence_label, stringResource(type)))
 }
 
 @Composable
@@ -530,6 +654,7 @@ private fun PaymentPage(state: OperationsUiState, onAction: (OperationsAction) -
         FinanceCard {
             Text(stringResource(R.string.finance_invoice_id, invoice.displayReference), style = MaterialTheme.typography.titleMedium)
             FinanceLine(stringResource(R.string.finance_outstanding), price(invoice.outstanding.coerceAtLeast(0)))
+            invoice.pendingTransferEvidence?.let { TransferEvidenceLine(it) }
         }
         if (invoice.outstanding > 0) {
             FinanceMuted(stringResource(R.string.finance_payment_note))
@@ -541,29 +666,57 @@ private fun PaymentPage(state: OperationsUiState, onAction: (OperationsAction) -
                 }
             }
         }
-        PaymentHistory(state.payments.filter { it.invoiceId == invoice.id }, true, onAction)
+        PaymentHistory(state.payments.filter { it.invoiceId == invoice.id }, state.paymentReversals, true, onAction)
     }
 }
 
 @Composable
-private fun PaymentHistory(payments: List<OperationPayment>, canReverse: Boolean, onAction: (OperationsAction) -> Unit) {
+private fun PaymentHistory(
+    payments: List<OperationPayment>,
+    reversals: Map<String, OperationPaymentReversal>,
+    canReverse: Boolean,
+    onAction: (OperationsAction) -> Unit,
+) {
     var reversingId by rememberSaveable { mutableStateOf<String?>(null) }
     FinanceSection(R.string.finance_payment_title)
     if (payments.isEmpty()) FinanceMuted(stringResource(R.string.finance_payment_no_history))
     payments.forEach { payment ->
         FinanceCard {
             FinanceLine(stringResource(payment.method.label), price(payment.amount))
-            if (payment.reversed) {
+            val reversal = reversals[payment.id]
+            if (reversal != null) {
                 FinanceBadge(R.string.finance_payment_reversed)
+                FinanceMuted(stringResource(R.string.finance_payment_reversal_reason_history, reversal.reason))
             } else if (canReverse) {
                 FinanceAction(R.string.finance_payment_reverse, { reversingId = payment.id }, Modifier.fillMaxWidth(), RentoraButtonKind.Outlined)
             }
         }
     }
-    reversingId?.let { id ->
-        FinanceConfirm(R.string.finance_payment_reverse_title, R.string.finance_payment_reverse_body, { reversingId = null }) {
-            onAction(OperationsAction.ReversePayment(id))
-        }
+    reversingId?.takeIf { id -> canReverse && id !in reversals && payments.any { it.id == id } }?.let { id ->
+        var reason by rememberSaveable(id) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { reversingId = null },
+            title = { Text(stringResource(R.string.finance_payment_reverse_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(RentoraSpacing.medium)) {
+                    Text(stringResource(R.string.finance_payment_reverse_body))
+                    RentoraTextField(
+                        reason, { reason = it.take(PaymentReversalReasonLimit) },
+                        stringResource(R.string.finance_payment_reversal_reason), Modifier.fillMaxWidth(), singleLine = false,
+                    )
+                }
+            },
+            dismissButton = { TextButton({ reversingId = null }) { Text(stringResource(R.string.finance_cancel)) } },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        reversingId = null
+                        onAction(OperationsAction.ReversePayment(id, reason))
+                    },
+                    enabled = reason.isNotBlank(),
+                ) { Text(stringResource(R.string.finance_confirm)) }
+            },
+        )
     }
 }
 

@@ -77,6 +77,7 @@ internal fun OperationsUiState.visibleTo(host: Boolean, renter: MockInviteRecipi
         meters = emptyList(),
         invoices = visibleInvoices,
         payments = emptyList(),
+        paymentReversals = emptyMap(),
         deposits = emptyList(),
         tickets = visibleTickets,
         checkouts = checkouts.filterKeys { it in leaseIds },
@@ -124,11 +125,13 @@ internal fun reduceOperations(
         is OperationsAction.StoreReading -> state.storeReading(action)
         is OperationsAction.DraftInvoice -> state.draftInvoice(action)
         is OperationsAction.IssueInvoice -> state.issueInvoice(action.invoice)
-        OperationsAction.ReportTransfer -> if (host) state.failure(OperationFeedback.AccessDenied)
-        else state.updateInvoice(scope.invoice, InvoiceStatus.Issued, InvoiceStatus.TransferReported)
-        OperationsAction.RejectTransferReport -> state.updateInvoice(scope.invoice, InvoiceStatus.TransferReported, InvoiceStatus.Issued)
+        is OperationsAction.ReportTransfer -> if (host) state.failure(OperationFeedback.AccessDenied)
+        else state.reportTransfer(scope.invoice, action)
+        is OperationsAction.RejectTransferReport -> state.updateTransferReport(
+            state.invoices.firstOrNull { it.id == action.invoiceId }, InvoiceStatus.TransferReported, InvoiceStatus.Issued,
+        )
         is OperationsAction.RecordPayment -> state.recordPayment(action)
-        is OperationsAction.ReversePayment -> state.reversePayment(action.paymentId)
+        is OperationsAction.ReversePayment -> state.reversePayment(action, now)
         is OperationsAction.RecordDeposit -> state.recordDeposit(action)
         is OperationsAction.CreateTicket -> state.createTicket(scope, action, host, renter, now)
         is OperationsAction.UpdateTicket -> state.updateTicket(scope, action, host, renter, now)
@@ -158,7 +161,7 @@ private fun OperationsAction.hostOnly() = when (this) {
     is OperationsAction.StartLeaseHold, is OperationsAction.ReleaseLeaseHold, is OperationsAction.RecordExternalAcceptance,
     is OperationsAction.RecordInitialMeters,
     is OperationsAction.ConfirmHandover, is OperationsAction.StoreReading, is OperationsAction.DraftInvoice,
-    is OperationsAction.IssueInvoice, OperationsAction.RejectTransferReport, is OperationsAction.RecordPayment, is OperationsAction.ReversePayment,
+    is OperationsAction.IssueInvoice, is OperationsAction.RejectTransferReport, is OperationsAction.RecordPayment, is OperationsAction.ReversePayment,
     is OperationsAction.RecordDeposit, is OperationsAction.ProposeRenewal,
     is OperationsAction.RecordExternalRenewalAcceptance,
     is OperationsAction.ScheduleCheckout, is OperationsAction.FinishOccupancy,
@@ -214,9 +217,21 @@ private fun OperationsUiState.addLease(action: OperationsAction.AddLease): Opera
     return copy(leases = leases + lease, selectedLeaseId = lease.id).saved()
 }
 
-private fun OperationsUiState.updateInvoice(current: OperationInvoice?, from: InvoiceStatus, to: InvoiceStatus): OperationsUiState {
+private fun OperationsUiState.reportTransfer(current: OperationInvoice?, action: OperationsAction.ReportTransfer): OperationsUiState {
+    if (current?.id != action.invoiceId) return failure(OperationFeedback.AccessDenied)
+    if (current.received != action.expectedReceived) return failure(OperationFeedback.Conflict)
+    return updateTransferReport(current, InvoiceStatus.Issued, InvoiceStatus.TransferReported, action.evidence)
+}
+
+private fun OperationsUiState.updateTransferReport(
+    current: OperationInvoice?,
+    from: InvoiceStatus,
+    to: InvoiceStatus,
+    evidence: OperationTransferEvidence? = null,
+): OperationsUiState {
     if (current?.status != from) return failure(OperationFeedback.Conflict)
-    return copy(invoices = invoices.map { if (it.id == current.id) it.copy(status = to) else it }).saved()
+    val updated = current.copy(status = to, pendingTransferEvidence = evidence)
+    return copy(invoices = invoices.map { if (it.id == updated.id) updated else it }).saved()
 }
 
 private fun OperationsUiState.recordPayment(action: OperationsAction.RecordPayment): OperationsUiState {
@@ -231,20 +246,26 @@ private fun OperationsUiState.recordPayment(action: OperationsAction.RecordPayme
     }
     val received = invoice.received + action.amount
     val status = if (received == invoice.total) InvoiceStatus.Paid else InvoiceStatus.Issued
+    val updated = invoice.copy(status = status, received = received, pendingTransferEvidence = null)
     return copy(
-        invoices = invoices.map { if (it.id == invoice.id) it.copy(status = status, received = received) else it },
+        invoices = invoices.map { if (it.id == updated.id) updated else it },
         payments = payments + OperationPayment(action.submissionId, invoice.id, action.amount, method = action.method),
     ).recordLedgerChange(invoice.leaseId)
 }
 
-private fun OperationsUiState.reversePayment(id: String): OperationsUiState {
+private fun OperationsUiState.reversePayment(action: OperationsAction.ReversePayment, now: Instant): OperationsUiState {
+    val reason = action.reason.trim()
+    if (reason.length !in 1..PaymentReversalReasonLimit) return failure(OperationFeedback.Invalid)
     val invoice = invoice ?: return failure(OperationFeedback.Unavailable)
-    val payment = payments.firstOrNull { it.id == id && it.invoiceId == invoice.id && !it.reversed }
+    val payment = payments.firstOrNull { it.id == action.paymentId && it.invoiceId == invoice.id }
         ?: return failure(OperationFeedback.Conflict)
+    val existing = paymentReversals[payment.id]
+    if (existing != null) return if (existing.reason == reason) saved() else failure(OperationFeedback.Conflict)
     if (payment.amount !in 1..invoice.received) return failure(OperationFeedback.Conflict)
+    val status = if (invoice.status == InvoiceStatus.TransferReported) invoice.status else InvoiceStatus.Issued
     return copy(
-        invoices = invoices.map { if (it.id == invoice.id) it.copy(status = InvoiceStatus.Issued, received = it.received - payment.amount) else it },
-        payments = payments.map { if (it.id == payment.id) it.copy(reversed = true) else it },
+        invoices = invoices.map { if (it.id == invoice.id) it.copy(status = status, received = it.received - payment.amount) else it },
+        paymentReversals = paymentReversals + (payment.id to OperationPaymentReversal(reason, now)),
     ).recordLedgerChange(invoice.leaseId)
 }
 

@@ -151,6 +151,8 @@ data class MeteredInvoiceSnapshot(val agreementVersion: Int, val charges: List<M
     val total: Long get() = charges.sumOf(MeterChargeLine::amount)
 }
 
+enum class OperationTransferEvidence { Image, Pdf }
+
 data class OperationInvoice(
     val id: String,
     val leaseId: String,
@@ -162,12 +164,17 @@ data class OperationInvoice(
     val status: InvoiceStatus,
     val received: Long = 0,
     val meteredSnapshot: MeteredInvoiceSnapshot? = null,
+    val pendingTransferEvidence: OperationTransferEvidence? = null,
 ) {
     val total: Long get() = rent + service + utilities
     val outstanding: Long get() = total - received
 }
 
-data class OperationPayment(val id: String, val invoiceId: String, val amount: Long, val reversed: Boolean = false, val method: OperationPaymentMethod = OperationPaymentMethod.BankTransfer)
+data class OperationPayment(val id: String, val invoiceId: String, val amount: Long, val method: OperationPaymentMethod = OperationPaymentMethod.BankTransfer)
+
+data class OperationPaymentReversal(val reason: String, val recordedAt: Instant)
+
+internal const val PaymentReversalReasonLimit = 160
 
 data class DepositEntry(val id: String, val leaseId: String, val room: String, val amount: Long)
 
@@ -217,6 +224,7 @@ data class OperationsUiState(
     val meters: List<OperationMeter> = emptyList(),
     val invoices: List<OperationInvoice> = emptyList(),
     val payments: List<OperationPayment> = emptyList(),
+    val paymentReversals: Map<String, OperationPaymentReversal> = emptyMap(),
     val deposits: List<DepositEntry> = emptyList(),
     val tickets: List<OperationTicket> = emptyList(),
     val selectedLeaseId: String? = null,
@@ -272,10 +280,10 @@ sealed interface OperationsAction {
     ) : OperationsAction
     data class SelectInvoice(val id: String?) : OperationsAction
     data class IssueInvoice(val invoice: OperationInvoice) : OperationsAction
-    data object ReportTransfer : OperationsAction
-    data object RejectTransferReport : OperationsAction
+    data class ReportTransfer(val invoiceId: String, val expectedReceived: Long, val evidence: OperationTransferEvidence) : OperationsAction
+    data class RejectTransferReport(val invoiceId: String) : OperationsAction
     data class RecordPayment(val invoiceId: String, val submissionId: String, val expectedReceived: Long, val amount: Long, val method: OperationPaymentMethod) : OperationsAction
-    data class ReversePayment(val paymentId: String) : OperationsAction
+    data class ReversePayment(val paymentId: String, val reason: String) : OperationsAction
     data class RecordDeposit(val leaseId: String, val submissionId: String, val expectedBalance: Long, val amount: Long) : OperationsAction
     data class SelectTicket(val id: String) : OperationsAction
     data class CreateTicket(val title: String, val description: String, val leaseId: String, val attachmentUri: String? = null) : OperationsAction
