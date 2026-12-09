@@ -185,9 +185,24 @@ data class OperationTicket(
 
 enum class CheckoutStatus { Proposed, Scheduled, OccupancyEnded }
 
-data class CheckoutProposal(val date: String, val note: String, val status: CheckoutStatus)
+data class CheckoutProposal(
+    val date: String,
+    val note: String,
+    val status: CheckoutStatus,
+    val version: Int = 1,
+    val renterAcknowledgedAt: Instant? = null,
+    val externalEvidence: String? = null,
+    val finishedAt: Instant? = null,
+)
 
-data class SettlementSnapshot(val due: Long, val refundableDeposit: Long, val ledgerRevision: Long, val confirmed: Boolean = false)
+data class SettlementSnapshot(
+    val due: Long,
+    val refundableDeposit: Long,
+    val ledgerRevision: Long,
+    val confirmed: Boolean = false,
+    val version: Int = 1,
+    val externalEvidence: String? = null,
+)
 
 data class OperationsUiState(
     val leases: List<OperationLease> = emptyList(),
@@ -204,6 +219,7 @@ data class OperationsUiState(
     val selectedTicketId: String? = null,
     val checkouts: Map<String, CheckoutProposal> = emptyMap(),
     val settlements: Map<String, SettlementSnapshot> = emptyMap(),
+    val settlementHistory: Map<String, List<SettlementSnapshot>> = emptyMap(),
     val ledgerRevisions: Map<String, Long> = emptyMap(),
     val feedback: OperationFeedback? = null,
     val invitations: Map<String, OperationLeaseInvitation> = emptyMap(),
@@ -262,10 +278,12 @@ sealed interface OperationsAction {
     data class ProposeRenewal(val leaseId: String, val currentVersion: Int, val lastDay: LocalDate, val rent: Long) : OperationsAction
     data class DecideRenewal(val leaseId: String, val version: Int, val accept: Boolean) : OperationsAction
     data class RecordExternalRenewalAcceptance(val leaseId: String, val version: Int, val note: String) : OperationsAction
-    data class ProposeCheckout(val date: String, val note: String) : OperationsAction
-    data object ScheduleCheckout : OperationsAction
-    data class FinishOccupancy(val handoverComplete: Boolean) : OperationsAction
-    data object PrepareSettlement : OperationsAction
-    data object ConfirmSettlement : OperationsAction
+    data class ProposeCheckout(val leaseId: String, val date: String, val note: String, val expectedVersion: Int? = null) : OperationsAction
+    data class ScheduleCheckout(val leaseId: String, val expectedVersion: Int) : OperationsAction
+    data class AcknowledgeCheckout(val leaseId: String, val expectedVersion: Int) : OperationsAction
+    data class FinishOccupancy(val leaseId: String, val expectedVersion: Int, val handoverComplete: Boolean, val externalEvidence: String? = null) : OperationsAction
+    data class PrepareSettlement(val leaseId: String) : OperationsAction
+    data class ConfirmSettlement(val leaseId: String, val expected: SettlementSnapshot) : OperationsAction
+    data class RecordExternalSettlement(val leaseId: String, val expected: SettlementSnapshot, val evidence: String) : OperationsAction
     data object DismissFeedback : OperationsAction
 }

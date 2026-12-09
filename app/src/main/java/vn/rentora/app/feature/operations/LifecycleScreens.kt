@@ -71,10 +71,15 @@ internal fun LifecycleScreen(
     val currentAgreement = state.currentAgreement
     var renewalDecision by rememberSaveable(lease?.id, renewal?.version) { mutableStateOf<Boolean?>(null) }
     var recordExternalRenewal by rememberSaveable(lease?.id, renewal?.version) { mutableStateOf(false) }
+    val checkout = state.checkout
+    val settlement = state.settlement
+    val ledgerRevision = state.ledgerRevisions[lease?.id] ?: 0
     var wantsCheckout by rememberSaveable(lease?.id) { mutableStateOf(false) }
-    var inspected by rememberSaveable(lease?.id) { mutableStateOf(false) }
-    var readings by rememberSaveable(lease?.id) { mutableStateOf(false) }
-    var keysReturned by rememberSaveable(lease?.id) { mutableStateOf(false) }
+    var inspected by rememberSaveable(lease?.id, checkout?.version, host) { mutableStateOf(false) }
+    var readings by rememberSaveable(lease?.id, checkout?.version, host) { mutableStateOf(false) }
+    var keysReturned by rememberSaveable(lease?.id, checkout?.version, host) { mutableStateOf(false) }
+    var recordExternalCheckout by rememberSaveable(lease?.id, checkout?.version) { mutableStateOf(false) }
+    var recordExternalSettlement by rememberSaveable(lease?.id, settlement?.version, ledgerRevision) { mutableStateOf(false) }
     val readyToEnd = inspected && readings && keysReturned
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -109,23 +114,41 @@ internal fun LifecycleScreen(
                                         }
                                     }
                                 }
-                                OperationsPage.Checkout -> when (state.checkout?.status) {
+                                OperationsPage.Checkout -> when (checkout?.status) {
                                     null -> if (lease.status == LeaseStatus.Active) LifecycleButton(R.string.operations_propose_checkout) { wantsCheckout = true }
-                                    CheckoutStatus.Proposed -> if (host) LifecycleButton(R.string.operations_schedule_checkout) { onAction(OperationsAction.ScheduleCheckout) }
-                                    CheckoutStatus.Scheduled -> if (host) LifecycleButton(
-                                        if (readyToEnd) R.string.operations_finish_checkout else R.string.operations_checkout_not_ready,
-                                        enabled = readyToEnd,
-                                    ) { onAction(OperationsAction.FinishOccupancy(readyToEnd)) }
+                                    CheckoutStatus.Proposed -> if (host) LifecycleButton(R.string.operations_schedule_checkout) {
+                                        onAction(OperationsAction.ScheduleCheckout(lease.id, checkout.version))
+                                    }
+                                    CheckoutStatus.Scheduled -> if (!host && checkout.renterAcknowledgedAt == null) {
+                                        LifecycleButton(R.string.operations_renter_acknowledge_checkout) {
+                                            onAction(OperationsAction.AcknowledgeCheckout(lease.id, checkout.version))
+                                        }
+                                    } else if (host) {
+                                        val canEnd = readyToEnd && (!lease.linked || checkout.renterAcknowledgedAt != null)
+                                        val label = when {
+                                            !canEnd -> R.string.operations_checkout_not_ready
+                                            lease.linked -> R.string.operations_finish_checkout
+                                            else -> R.string.operations_checkout_record_external
+                                        }
+                                        LifecycleButton(label, enabled = canEnd) {
+                                            if (lease.linked) onAction(OperationsAction.FinishOccupancy(lease.id, checkout.version, readyToEnd))
+                                            else recordExternalCheckout = true
+                                        }
+                                    }
                                     CheckoutStatus.OccupancyEnded -> LifecycleButton(R.string.operations_settlement) { onNavigate(OperationsPage.Settlement) }
                                 }
                                 OperationsPage.Settlement -> {
-                                    val snapshot = state.settlement
-                                    val revision = state.ledgerRevisions[lease.id] ?: 0
-                                    val needsPreparation = snapshot == null || snapshot.ledgerRevision != revision
+                                    val needsPreparation = settlement == null || settlement.ledgerRevision != ledgerRevision
                                     if (needsPreparation && host && lease.status == LeaseStatus.Ended) {
-                                        LifecycleButton(R.string.operations_prepare_settlement) { onAction(OperationsAction.PrepareSettlement) }
-                                    } else if (snapshot != null && !snapshot.confirmed) {
-                                        LifecycleButton(R.string.operations_confirm_settlement) { onAction(OperationsAction.ConfirmSettlement) }
+                                        LifecycleButton(R.string.operations_prepare_settlement) {
+                                            onAction(OperationsAction.PrepareSettlement(lease.id))
+                                        }
+                                    } else if (settlement != null && !settlement.confirmed && !needsPreparation) {
+                                        if (!host && lease.linked) LifecycleButton(R.string.operations_confirm_settlement) {
+                                            onAction(OperationsAction.ConfirmSettlement(lease.id, settlement))
+                                        } else if (host && !lease.linked) LifecycleButton(R.string.operations_record_external_settlement) {
+                                            recordExternalSettlement = true
+                                        }
                                     }
                                 }
                                 else -> Unit
@@ -159,13 +182,15 @@ internal fun LifecycleScreen(
                         onNavigate(OperationsPage.AgreementHistory)
                     }
                     OperationsPage.Checkout -> {
-                        val checkout = state.checkout
                         val status = checkout?.status
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                         Text(stringResource(R.string.operations_checkout_checklist), style = MaterialTheme.typography.titleLarge)
                         if (checkout != null) {
                             Text(stringResource(R.string.operations_checkout_date, checkout.date))
                             if (checkout.note.isNotBlank()) Text(checkout.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (status == CheckoutStatus.Scheduled && lease.linked) {
+                            Text(stringResource(if (checkout.renterAcknowledgedAt == null) R.string.operations_checkout_waiting_for_renter else R.string.operations_checkout_renter_acknowledged))
                         }
                         if (status == CheckoutStatus.Scheduled && host) {
                             ChecklistRow(R.string.operations_inspect_room, inspected) { inspected = it }
@@ -178,9 +203,12 @@ internal fun LifecycleScreen(
                                 CheckoutStatus.OccupancyEnded -> R.string.operations_checkout_ended
                                 null -> R.string.operations_checkout_empty
                             }), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (status == CheckoutStatus.OccupancyEnded && host && !lease.linked) {
+                                checkout.externalEvidence?.let { Text(stringResource(R.string.operations_checkout_external_record, it)) }
+                            }
                         }
                     }
-                    OperationsPage.Settlement -> SettlementSummary(state.settlement, lease)
+                    OperationsPage.Settlement -> SettlementSummary(settlement, lease, ledgerRevision, state.settlementHistory[lease.id].orEmpty())
                     else -> Unit
                 }
             }
@@ -214,11 +242,33 @@ internal fun LifecycleScreen(
             }
         }
     }
-    if (wantsCheckout) {
+    if (wantsCheckout && lease != null && checkout == null) {
         CheckoutDateDialog(
+            earliestDate = lease.plannedStartOn,
             onDismiss = { wantsCheckout = false },
-            onSend = { date, note -> onAction(OperationsAction.ProposeCheckout(date, note)); wantsCheckout = false },
+            onSend = { date, note ->
+                wantsCheckout = false
+                onAction(OperationsAction.ProposeCheckout(lease.id, date, note))
+            },
         )
+    }
+    if (recordExternalCheckout && host && lease != null && !lease.linked && checkout?.status == CheckoutStatus.Scheduled) {
+        LeaseNoteDialog(
+            R.string.operations_checkout_record_external, R.string.operations_checkout_external_evidence,
+            onDismiss = { recordExternalCheckout = false },
+        ) { evidence ->
+            recordExternalCheckout = false
+            onAction(OperationsAction.FinishOccupancy(lease.id, checkout.version, readyToEnd, evidence))
+        }
+    }
+    if (recordExternalSettlement && host && lease != null && !lease.linked && settlement != null && !settlement.confirmed) {
+        LeaseNoteDialog(
+            R.string.operations_record_external_settlement, R.string.operations_external_settlement_evidence,
+            onDismiss = { recordExternalSettlement = false },
+        ) { evidence ->
+            recordExternalSettlement = false
+            onAction(OperationsAction.RecordExternalSettlement(lease.id, settlement, evidence))
+        }
     }
 }
 
@@ -316,19 +366,43 @@ private fun RenewalDecisionDialog(renewal: OperationAgreement, accept: Boolean, 
 }
 
 @Composable
-private fun SettlementSummary(snapshot: SettlementSnapshot?, lease: OperationLease) {
+private fun SettlementSummary(snapshot: SettlementSnapshot?, lease: OperationLease, ledgerRevision: Long, history: List<SettlementSnapshot>) {
+    var showHistory by rememberSaveable(lease.id) { mutableStateOf(false) }
     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     Text(stringResource(R.string.operations_settlement_summary), style = MaterialTheme.typography.titleLarge)
     LifecycleCard(emphasized = true) {
         if (snapshot == null) {
             Text(stringResource(if (lease.status == LeaseStatus.Ended) R.string.operations_settlement_waiting else R.string.operations_settlement_not_ready))
         } else {
-            SettlementLine(R.string.operations_debt, snapshot.due)
-            SettlementLine(R.string.operations_refundable_deposit, snapshot.refundableDeposit)
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            Text(stringResource(if (snapshot.confirmed) R.string.operations_settlement_confirmed else R.string.operations_settlement_pending), color = MaterialTheme.colorScheme.primary)
+            SettlementSnapshotTerms(snapshot)
+            if (snapshot.ledgerRevision != ledgerRevision) {
+                Text(stringResource(R.string.operations_settlement_ledger_changed), color = MaterialTheme.colorScheme.error)
+            }
         }
     }
+    if (history.isNotEmpty()) {
+        TextButton(onClick = { showHistory = !showHistory }) {
+            Text(stringResource(if (showHistory) R.string.operations_settlement_hide_history else R.string.operations_settlement_history))
+        }
+        if (showHistory) history.asReversed().forEach { previous ->
+            LifecycleCard { SettlementSnapshotTerms(previous, superseded = true) }
+        }
+    }
+}
+
+@Composable
+private fun SettlementSnapshotTerms(snapshot: SettlementSnapshot, superseded: Boolean = false) {
+    Text(stringResource(R.string.operations_settlement_version, snapshot.version), style = MaterialTheme.typography.labelLarge)
+    SettlementLine(R.string.operations_debt, snapshot.due)
+    SettlementLine(R.string.operations_refundable_deposit, snapshot.refundableDeposit)
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+    val label = when {
+        snapshot.confirmed -> R.string.operations_settlement_confirmed
+        superseded -> R.string.operations_settlement_superseded
+        else -> R.string.operations_settlement_pending
+    }
+    Text(stringResource(label), color = MaterialTheme.colorScheme.primary)
+    snapshot.externalEvidence?.let { Text(stringResource(R.string.operations_external_settlement_record, it)) }
 }
 
 @Composable
@@ -402,10 +476,10 @@ private fun RenewalOfferDialog(current: OperationAgreement, onDismiss: () -> Uni
 }
 
 @Composable
-private fun CheckoutDateDialog(onDismiss: () -> Unit, onSend: (String, String) -> Unit) {
+private fun CheckoutDateDialog(earliestDate: LocalDate?, onDismiss: () -> Unit, onSend: (String, String) -> Unit) {
     var date by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
-    val validDate = parseOperationDate(date) != null
+    val validDate = parseOperationDate(date)?.let { earliestDate == null || it >= earliestDate } == true
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.operations_propose_checkout)) },

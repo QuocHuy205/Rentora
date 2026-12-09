@@ -35,6 +35,8 @@ pwsh -NoProfile -File .\validation\android\ui-smoke.ps1 -Phase launch -Device em
 
 Chuỗi `launch`, `market`, `moveIn`, `meterCycle`, `maintenance`, `opsAdaptivity` kiểm điện nước, hóa đơn, thu và đảo khoản, vòng đời phiếu bảo trì và bố cục với chữ 130%. `chat` và `requestReview` có thể chạy khi đang ở chế độ người thuê sau `market`.
 
+Chuỗi `launch`, `market`, `moveIn`, `checkout` kiểm xác nhận trả phòng của hai bên, mở lại hồ sơ đã kết thúc và xác nhận đề xuất đối soát giữ riêng số dư tiền thuê và tiền cọc.
+
 ## Supabase local
 
 Cần Docker Desktop Linux engine hoạt động và Node.js 20 trở lên khi cài CLI qua npm. CLI pin ở **3.5.0**. Cài cục bộ vào thư mục đã được Git ignore.

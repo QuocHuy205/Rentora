@@ -98,9 +98,11 @@ class LeaseHandoverTest {
             "room", current.room, LocalDate.of(2026, 12, 9), current.rent,
         )
         assertEquals(OperationFeedback.Conflict, active.createDraftFromRequest(incoming, host = true).feedback)
-        assertEquals(LeaseHoldStatus.Confirmed, apply(active, OperationsAction.FinishOccupancy(false)).leaseHold?.status)
+        val finish = OperationsAction.FinishOccupancy(ParticipantLeaseId, checkout.version, handoverComplete = true)
+        assertEquals(LeaseHoldStatus.Confirmed, apply(active, finish.copy(handoverComplete = false)).leaseHold?.status)
 
-        val ended = apply(active, OperationsAction.FinishOccupancy(true))
+        val acknowledged = apply(active, OperationsAction.AcknowledgeCheckout(ParticipantLeaseId, checkout.version), host = false)
+        val ended = apply(acknowledged, finish)
         assertEquals(LeaseStatus.Ended, ended.lease?.status)
         assertEquals(active.leaseHold?.id, ended.leaseHold?.id)
         assertEquals(LeaseHoldStatus.Released, ended.leaseHold?.status)

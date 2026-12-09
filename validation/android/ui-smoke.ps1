@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('launch','market','offline','notices','account','management','previewCosts','verification','report','connection','chat','viewingStates','requestReview','handoff','moveIn','invite','renewal','meterCycle','maintenance','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','opsAdaptivity','keyboard','reducedMotion')]
+    [ValidateSet('launch','market','offline','notices','account','management','previewCosts','verification','report','connection','chat','viewingStates','requestReview','handoff','moveIn','invite','renewal','checkout','meterCycle','maintenance','operations','mockEmail','sessionExpiry','widths','deepLinks','adaptivity','opsAdaptivity','keyboard','reducedMotion')]
     [string] $Phase = 'launch',
 
     [string] $AndroidSdk = $env:ANDROID_HOME,
@@ -60,8 +60,11 @@ function Get-Visible([string] $Label, [switch] $Contains, [switch] $Tappable) {
 }
 
 function Ensure-Visible([string] $Label, [switch] $Contains, [switch] $Tappable) {
-    $node = Get-Visible $Label -Contains:$Contains -Tappable:$Tappable
-    if ($null -eq $node) { $node = Get-Visible $Label -Contains:$Contains -Tappable:$Tappable }
+    $node = $null
+    for ($attempt = 0; $attempt -lt 3 -and $null -eq $node; $attempt++) {
+        $node = Get-Visible $Label -Contains:$Contains -Tappable:$Tappable
+        if ($null -eq $node) { Start-Sleep -Milliseconds 250 }
+    }
     if ($null -eq $node) {
         $tree = Get-Tree
         $labels = @($tree.SelectNodes('//node') | ForEach-Object { $_.GetAttribute('text'); $_.GetAttribute('content-desc') } | Where-Object { $_ } | Select-Object -Unique -First 25)
@@ -548,6 +551,84 @@ switch ($Phase) {
         $null = Ensure-Visible 'Phiên bản v1.1'
         Capture 'S19-renewal-history-393dp'
         'PASS host proposes and renter accepts version two on the same lease while version one remains available'
+    }
+    'checkout' {
+        $checks = @(
+            'Đã kiểm tra hiện trạng phòng và nội thất',
+            'Đã chốt chỉ số điện, nước cuối kỳ',
+            'Đã thu hồi chìa khóa và thẻ gửi xe'
+        )
+        if ($null -ne (Get-Visible 'Kỳ thuê đã kích hoạt')) {
+            Back
+            Scroll-To 'Trả phòng'
+            Tap-Label 'Trả phòng'
+        }
+        $null = Ensure-Visible 'Bàn giao lại & trả phòng'
+        if ($null -ne (Get-Visible 'Đề xuất ngày trả phòng')) {
+            Tap-Label 'Đề xuất ngày trả phòng'
+            Tap-Label 'Ngày (YYYY-MM-DD)' -Contains
+            Invoke-Adb @('shell','input','text','2027-01-30') | Out-Null
+            Back
+            Tap-Label 'Xác nhận' -Tappable
+        }
+        Tap-Label 'Xác nhận ngày trả phòng'
+        foreach ($check in $checks) { Scroll-To $check; Tap-Label $check }
+        $null = Ensure-Visible 'Đang chờ người thuê xác nhận bàn giao.'
+        $null = Ensure-Visible 'Chưa đủ điều kiện trả phòng'
+        Ensure-Hidden 'Xác nhận đã bàn giao lại'
+        Capture 'S19-checkout-awaiting-renter-393dp'
+        Back
+        Back
+        Back
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        Tap-Label 'Đang thuê'
+        Tap-Label 'Nguyễn Minh Anh · P.301' -Contains
+        Scroll-To 'Trả phòng'
+        Tap-Label 'Trả phòng'
+        Tap-Label 'Xác nhận đã bàn giao phòng'
+        $null = Ensure-Visible 'Người thuê đã xác nhận bàn giao phòng.'
+        Ensure-Hidden 'Xác nhận đã bàn giao lại'
+        Capture 'S19-checkout-renter-acknowledged-393dp'
+        Back
+        Back
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        Scroll-To 'Hồ sơ thuê'
+        Tap-Label 'Hồ sơ thuê'
+        Tap-Label 'Nguyễn Minh Anh · P.301' -Contains
+        Scroll-To 'Trả phòng'
+        Tap-Label 'Trả phòng'
+        $null = Ensure-Visible 'Người thuê đã xác nhận bàn giao phòng.'
+        foreach ($check in $checks) { Scroll-To $check; Tap-Label $check }
+        Tap-Label 'Xác nhận đã bàn giao lại'
+        $null = Ensure-Visible 'Đã kết thúc chiếm dụng phòng' -Contains
+        Tap-Label 'Đối soát & tiền cọc'
+        Tap-Label 'Gửi đề xuất đối soát'
+        $null = Ensure-Visible 'Chờ xác nhận đề xuất'
+        Ensure-Hidden 'Xác nhận đề xuất đối soát'
+        Back
+        Back
+        Back
+        Back
+        Tap-Label 'Tài khoản'
+        Tap-Label 'Chuyển'
+        Tap-Label 'Đang thuê'
+        Tap-Label 'Lịch sử'
+        Tap-Label 'Nguyễn Minh Anh · P.301' -Contains
+        $null = Ensure-Visible 'Đã kết thúc'
+        $null = Ensure-Visible 'Hóa đơn'
+        Ensure-Hidden 'Trả phòng'
+        Tap-Label 'Đối soát & tiền cọc'
+        $null = Ensure-Visible 'Đề xuất lần 1'
+        $null = Ensure-Visible 'Công nợ hóa đơn'
+        $null = Ensure-Visible '4.540.000 đ'
+        $null = Ensure-Visible 'Số dư cọc riêng'
+        $null = Ensure-Visible '4.200.000 đ'
+        Tap-Label 'Xác nhận đề xuất đối soát'
+        $null = Ensure-Visible 'Đã xác nhận đề xuất. Khoản thu và hoàn trả cần ghi nhận riêng.'
+        Capture 'S19-checkout-settlement-confirmed-393dp'
+        'PASS both parties confirm checkout before release, and the renter confirms the versioned settlement with two separate balances'
     }
     'meterCycle' {
         if ($null -ne (Get-Visible 'Kỳ thuê đã kích hoạt')) {

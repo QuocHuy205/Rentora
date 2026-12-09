@@ -69,25 +69,28 @@ class OperationsScopeTest {
     fun switchingLeasePreservesTheExistingProposalAndPreventsCrossLeaseCheckout() {
         val initial = fixture()
         val renewed = reduceOperations(initial, OperationsAction.ProposeRenewal(ParticipantLeaseId, 1, LocalDate.of(2027, 1, 15), 100), host = true)
-        val proposed = reduceOperations(renewed, OperationsAction.ProposeCheckout("2026-12-31", ""), host = true)
-        val scheduled = reduceOperations(proposed, OperationsAction.ScheduleCheckout, host = true)
+        val proposed = reduceOperations(renewed, OperationsAction.ProposeCheckout(ParticipantLeaseId, "2026-12-31", ""), host = true)
+        val scheduled = reduceOperations(proposed, OperationsAction.ScheduleCheckout(ParticipantLeaseId, 1), host = true)
         val other = reduceOperations(scheduled, OperationsAction.SelectLease(OtherLease), host = true)
 
         assertNull(other.renewal)
         assertNull(other.checkout)
-        val attemptedClose = reduceOperations(other, OperationsAction.FinishOccupancy(true), host = true)
+        val finish = OperationsAction.FinishOccupancy(ParticipantLeaseId, 1, handoverComplete = true)
+        val attemptedClose = reduceOperations(other, finish, host = true)
         assertEquals(LeaseStatus.Active, attemptedClose.lease?.status)
 
         val switchedBack = reduceOperations(attemptedClose, OperationsAction.SelectLease(ParticipantLeaseId), host = true)
         assertEquals(AgreementStatus.Proposed, switchedBack.renewal?.status)
         assertEquals(CheckoutStatus.Scheduled, switchedBack.checkout?.status)
-        assertEquals(LeaseStatus.Ended, reduceOperations(switchedBack, OperationsAction.FinishOccupancy(true), host = true).lease?.status)
+        val acknowledged = reduceOperations(switchedBack, OperationsAction.AcknowledgeCheckout(ParticipantLeaseId, 1), host = false)
+        assertEquals(LeaseStatus.Ended, reduceOperations(acknowledged, finish, host = true).lease?.status)
     }
 
     @Test
     fun settlementSnapshotRejectsSameTotalAfterReceiptAndReversal() {
         val closed = fixture(LeaseStatus.Ended)
-        val prepared = reduceOperations(closed, OperationsAction.PrepareSettlement, host = true)
+        val prepare = OperationsAction.PrepareSettlement(ParticipantLeaseId)
+        val prepared = reduceOperations(closed, prepare, host = true)
         assertEquals(100L, prepared.settlement?.due)
         assertEquals(50L, prepared.settlement?.refundableDeposit)
 
@@ -95,12 +98,14 @@ class OperationsScopeTest {
         val paid = reduceOperations(prepared, payment, host = true)
         val reversed = reduceOperations(paid, OperationsAction.ReversePayment("receipt"), host = true)
         assertEquals(100L, reversed.invoice?.outstanding)
-        val staleConfirmation = reduceOperations(reversed, OperationsAction.ConfirmSettlement, host = false)
+        val originalConfirmation = OperationsAction.ConfirmSettlement(ParticipantLeaseId, prepared.settlement!!)
+        val staleConfirmation = reduceOperations(reversed, originalConfirmation, host = false)
         assertEquals(OperationFeedback.Conflict, staleConfirmation.feedback)
         assertFalse(staleConfirmation.settlement?.confirmed ?: true)
 
-        val refreshed = reduceOperations(staleConfirmation, OperationsAction.PrepareSettlement, host = true)
-        assertEquals(true, reduceOperations(refreshed, OperationsAction.ConfirmSettlement, host = false).settlement?.confirmed)
+        val refreshed = reduceOperations(staleConfirmation, prepare, host = true)
+        val freshConfirmation = OperationsAction.ConfirmSettlement(ParticipantLeaseId, refreshed.settlement!!)
+        assertEquals(true, reduceOperations(refreshed, freshConfirmation, host = false).settlement?.confirmed)
     }
 
     private fun fixture(participantStatus: LeaseStatus = LeaseStatus.Active) = OperationsUiState(

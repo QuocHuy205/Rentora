@@ -81,6 +81,7 @@ internal fun OperationsUiState.visibleTo(host: Boolean, renter: MockInviteRecipi
         tickets = visibleTickets,
         checkouts = checkouts.filterKeys { it in leaseIds },
         settlements = settlements.filterKeys { it in leaseIds },
+        settlementHistory = settlementHistory.filterKeys { it in leaseIds },
         ledgerRevisions = ledgerRevisions.filterKeys { it in leaseIds },
         selectedLeaseId = selectedLeaseId?.takeIf { it in leaseIds },
         selectedMeterId = null,
@@ -137,10 +138,16 @@ internal fun reduceOperations(
         else state.decideRenewal(action.leaseId, action.version, action.accept)
         is OperationsAction.RecordExternalRenewalAcceptance -> state.recordExternalRenewalAcceptance(action)
         is OperationsAction.ProposeCheckout -> state.proposeCheckout(scope.lease, action)
-        OperationsAction.ScheduleCheckout -> state.scheduleCheckout()
-        is OperationsAction.FinishOccupancy -> state.finishOccupancy(action.handoverComplete)
-        OperationsAction.PrepareSettlement -> state.prepareSettlement(scope.lease)
-        OperationsAction.ConfirmSettlement -> state.confirmSettlement(scope.lease)
+        is OperationsAction.ScheduleCheckout -> state.scheduleCheckout(action)
+        is OperationsAction.AcknowledgeCheckout -> if (host) state.failure(OperationFeedback.AccessDenied)
+        else state.acknowledgeCheckout(scope.lease, action, now)
+        is OperationsAction.FinishOccupancy -> state.finishOccupancy(action, now)
+        is OperationsAction.PrepareSettlement -> state.prepareSettlement(action.leaseId)
+        is OperationsAction.ConfirmSettlement -> {
+            val target = scope.lease?.takeIf { !host && it.id == action.leaseId && it.linked }
+            if (target == null) state.failure(OperationFeedback.AccessDenied) else state.confirmSettlement(target, action.expected)
+        }
+        is OperationsAction.RecordExternalSettlement -> state.recordExternalSettlement(action)
     }
 }
 
@@ -154,7 +161,8 @@ private fun OperationsAction.hostOnly() = when (this) {
     is OperationsAction.IssueInvoice, OperationsAction.RejectTransferReport, is OperationsAction.RecordPayment, is OperationsAction.ReversePayment,
     is OperationsAction.RecordDeposit, is OperationsAction.ProposeRenewal,
     is OperationsAction.RecordExternalRenewalAcceptance,
-    OperationsAction.ScheduleCheckout, is OperationsAction.FinishOccupancy, OperationsAction.PrepareSettlement -> true
+    is OperationsAction.ScheduleCheckout, is OperationsAction.FinishOccupancy,
+    is OperationsAction.PrepareSettlement, is OperationsAction.RecordExternalSettlement -> true
     else -> false
 }
 
@@ -252,59 +260,6 @@ private fun OperationsUiState.recordDeposit(action: OperationsAction.RecordDepos
     }
     return copy(deposits = deposits + DepositEntry(action.submissionId, target.id, target.room, action.amount)).recordLedgerChange(target.id)
 }
-
-private fun OperationsUiState.proposeCheckout(lease: OperationLease?, action: OperationsAction.ProposeCheckout): OperationsUiState {
-    if (lease?.status != LeaseStatus.Active || parseOperationDate(action.date) == null) return failure(OperationFeedback.Invalid)
-    if (checkouts[lease.id]?.status == CheckoutStatus.Scheduled) return failure(OperationFeedback.Conflict)
-    val proposal = CheckoutProposal(action.date, action.note.trim(), CheckoutStatus.Proposed)
-    return copy(checkouts = checkouts + (lease.id to proposal)).saved()
-}
-
-private fun OperationsUiState.scheduleCheckout(): OperationsUiState {
-    val lease = lease?.takeIf { it.status == LeaseStatus.Active } ?: return failure(OperationFeedback.Unavailable)
-    val pending = checkouts[lease.id]?.takeIf { it.status == CheckoutStatus.Proposed } ?: return failure(OperationFeedback.Conflict)
-    return copy(checkouts = checkouts + (lease.id to pending.copy(status = CheckoutStatus.Scheduled))).saved()
-}
-
-private fun OperationsUiState.finishOccupancy(complete: Boolean): OperationsUiState {
-    val lease = lease?.takeIf { it.status == LeaseStatus.Active } ?: return failure(OperationFeedback.Unavailable)
-    val pending = checkouts[lease.id]?.takeIf { complete && it.status == CheckoutStatus.Scheduled }
-        ?: return failure(OperationFeedback.Conflict)
-    return copy(
-        leases = leases.map { if (it.id == lease.id) it.copy(status = LeaseStatus.Ended) else it },
-        agreements = agreements.map {
-            if (it.leaseId == lease.id && it.renewsVersion != null && it.status == AgreementStatus.Proposed) {
-                it.copy(status = AgreementStatus.Superseded)
-            } else it
-        },
-        checkouts = checkouts + (lease.id to pending.copy(status = CheckoutStatus.OccupancyEnded)),
-        leaseHolds = leaseHolds.map {
-            if (it.leaseId == lease.id && it.status == LeaseHoldStatus.Confirmed) it.copy(status = LeaseHoldStatus.Released) else it
-        },
-    ).saved()
-}
-
-private fun OperationsUiState.prepareSettlement(lease: OperationLease?): OperationsUiState {
-    if (lease?.status != LeaseStatus.Ended) return failure(OperationFeedback.Conflict)
-    val snapshot = snapshot(lease.id)
-    val previous = settlements[lease.id]
-    return if (previous?.ledgerRevision == snapshot.ledgerRevision) saved()
-    else copy(settlements = settlements + (lease.id to snapshot)).saved()
-}
-
-private fun OperationsUiState.confirmSettlement(lease: OperationLease?): OperationsUiState {
-    if (lease?.status != LeaseStatus.Ended) return failure(OperationFeedback.Conflict)
-    val pending = settlements[lease.id] ?: return failure(OperationFeedback.Unavailable)
-    if (pending.copy(confirmed = false) != snapshot(lease.id)) return failure(OperationFeedback.Conflict)
-    if (pending.confirmed) return saved()
-    return copy(settlements = settlements + (lease.id to pending.copy(confirmed = true))).saved()
-}
-
-private fun OperationsUiState.snapshot(leaseId: String): SettlementSnapshot = SettlementSnapshot(
-    due = invoices.filter { it.leaseId == leaseId && it.status != InvoiceStatus.Draft }.sumOf(OperationInvoice::outstanding),
-    refundableDeposit = deposits.filter { it.leaseId == leaseId }.sumOf(DepositEntry::amount),
-    ledgerRevision = ledgerRevisions[leaseId] ?: 0,
-)
 
 internal fun OperationsUiState.recordLedgerChange(leaseId: String): OperationsUiState = copy(
     ledgerRevisions = ledgerRevisions + (leaseId to ((ledgerRevisions[leaseId] ?: 0) + 1)),
