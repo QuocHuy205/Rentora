@@ -185,9 +185,9 @@ internal fun ListingEditor(
     onAction: (ManagementUiAction) -> Unit,
 ) {
     val listing = state.listings.find { it.id == destination.listingId }
-    val houses = state.houses.filter { it.canManageListings && !it.archived }
+    val housesById = state.houses.filter { it.canManageListings && !it.archived }.associateBy(ManagementHouse::id)
     val rooms = state.rooms.filter { room ->
-        room.status != ManagementRoomStatus.Archived && houses.any { it.id == room.houseId } &&
+        room.status != ManagementRoomStatus.Archived && room.houseId in housesById &&
             (room.id == listing?.roomId || state.listings.none { it.roomId == room.id })
     }
     val initialRoomId = listing?.roomId ?: destination.roomId
@@ -205,7 +205,7 @@ internal fun ListingEditor(
     val identity = destination.listingId ?: destination.roomId
     var roomId by rememberSaveable(identity) { mutableStateOf(initialRoom.id) }
     val room = rooms.find { it.id == roomId } ?: initialRoom
-    val house = houses.first { it.id == room.houseId }
+    val house = housesById.getValue(room.houseId)
     var title by rememberSaveable(identity) { mutableStateOf(listing?.title.orEmpty()) }
     var rent by rememberSaveable(identity) { mutableStateOf((listing?.rent ?: initialRoom.rent).vnd()) }
     var deposit by rememberSaveable(identity) { mutableStateOf((listing?.deposit ?: initialRoom.deposit).vnd()) }
@@ -273,7 +273,11 @@ internal fun ListingEditor(
     ) {
         LinkedRoomSummary(room, house)
         if (listing == null && destination.roomId == null && rooms.size > 1) {
-            ManagementPicker(room.code, rooms.map { it.id to it.code }) { selected ->
+            val choices = rooms.map { candidate ->
+                val label = stringResource(R.string.management_two_labels, candidate.code, housesById.getValue(candidate.houseId).name)
+                candidate.id to label
+            }
+            ManagementPicker(stringResource(R.string.management_two_labels, room.code, house.name), choices) { selected ->
                 roomId = selected
                 rooms.find { it.id == selected }?.let { replacement ->
                     rent = replacement.rent.vnd()

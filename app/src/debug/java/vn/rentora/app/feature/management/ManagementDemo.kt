@@ -314,6 +314,18 @@ private fun ManagementUiState.forScenario(scenario: String?): ManagementUiState 
         if (house.id == "kim-hoa") house.copy(canManageRooms = false, canManageListings = false, canManageMembers = false, canEdit = false)
         else house.copy(canViewFinance = false)
     })
+    "management-listing-expired" -> copy(listings = listings + ManagementListing(
+        id = "listing-207-expired",
+        roomId = "kim-hoa-P.207",
+        title = "Phòng thoáng cửa sổ gần ĐH Bách Khoa",
+        rent = 3_800_000,
+        deposit = 3_800_000,
+        status = ManagementListingStatus.Expired,
+        electricity = 3_800,
+        water = 100_000,
+        serviceFee = 120_000,
+        photoUris = listOf("android.resource://${BuildConfig.APPLICATION_ID}/${R.drawable.rentora_room_bach_khoa}"),
+    ))
     "management-verification" -> copy(verificationByHouse = mapOf(
         "kim-hoa" to ManagementVerification(
             ManagementVerificationStatus.Rejected,
