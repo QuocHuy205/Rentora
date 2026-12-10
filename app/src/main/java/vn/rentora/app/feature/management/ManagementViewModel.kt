@@ -72,6 +72,9 @@ class ManagementViewModel(private val repository: ManagementRepository) : ViewMo
     internal fun canCreateLeaseFor(propertyId: String, roomId: String, rent: Long, occupants: Int): Boolean =
         repository.snapshot().canCreateLeaseFor(propertyId, roomId, rent, occupants)
 
+    internal fun allowsPropertyOperations(houseId: String, finance: Boolean): Boolean =
+        repository.snapshot().allowsPropertyOperations(houseId, finance)
+
     private fun refresh() {
         if (operation.value.busy || operation.value.refreshing) return
         operation.value = Operation(refreshing = true)

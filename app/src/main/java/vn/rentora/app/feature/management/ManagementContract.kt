@@ -47,6 +47,12 @@ data class ManagementUiState(
 internal fun ManagementUiState.verificationHouses(): List<ManagementHouse> =
     if (hostAccess) houses.filter { !it.archived && it.canManageListings } else emptyList()
 
+internal fun ManagementUiState.allowsPropertyOperations(houseId: String? = null, finance: Boolean = false): Boolean =
+    hostAccess && propertyOperations && houses.any { house ->
+        !house.archived && (houseId == null || house.id == houseId) &&
+            (if (finance) house.canViewFinance else house.canManageRooms || (houseId == null && house.canViewFinance))
+    }
+
 enum class ManagementMessage {
     LoadFailed, AccessRevoked, Conflict, Duplicate, Invalid, Occupied, VerificationSubmitFailed, Saved, Submitted,
 }

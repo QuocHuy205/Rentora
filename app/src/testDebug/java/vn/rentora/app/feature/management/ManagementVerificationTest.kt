@@ -57,6 +57,21 @@ class ManagementVerificationTest {
         assertEquals(ManagementMessage.AccessRevoked, revoked.apply(ManagementUiAction.SaveHouse(null, input)).message)
     }
 
+    @Test
+    fun operationsNoticesRequireAnActiveHouseAndTheMatchingGrant() {
+        val baseline = managementRepository(enableOperations = true).snapshot()
+        val house = baseline.houses.first { it.id == "kim-hoa" }
+        assertTrue(baseline.allowsPropertyOperations(house.id, finance = true))
+        assertFalse(baseline.allowsPropertyOperations("foreign-house", finance = true))
+
+        val roomsOnly = baseline.copy(houses = listOf(house.copy(canViewFinance = false)))
+        assertTrue(roomsOnly.allowsPropertyOperations(house.id))
+        assertFalse(roomsOnly.allowsPropertyOperations(house.id, finance = true))
+        assertFalse(baseline.copy(houses = emptyList()).allowsPropertyOperations())
+        assertFalse(baseline.copy(hostAccess = false).allowsPropertyOperations(house.id, finance = true))
+        assertFalse(baseline.copy(houses = listOf(house.copy(archived = true))).allowsPropertyOperations())
+    }
+
     private fun submission(houseId: String) =
         ManagementUiAction.SubmitVerification(houseId, "Hồ sơ mẫu", "content://fixture/verification.png")
 }

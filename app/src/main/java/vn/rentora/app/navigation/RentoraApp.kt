@@ -61,6 +61,7 @@ import vn.rentora.app.feature.connection.RentalRequestHandoff
 import vn.rentora.app.feature.management.ManagementDestination
 import vn.rentora.app.feature.management.ManagementRoute
 import vn.rentora.app.feature.management.ManagementViewModel
+import vn.rentora.app.feature.management.allowsPropertyOperations
 import vn.rentora.app.feature.management.managementRepository
 import vn.rentora.app.feature.management.unpublishedManagedListingIds
 import vn.rentora.app.feature.marketplace.presentation.DiscoverScreen
@@ -78,6 +79,7 @@ import vn.rentora.app.feature.operations.OperationsPage
 import vn.rentora.app.feature.operations.OperationsScreen
 import vn.rentora.app.feature.operations.OperationsViewModel
 import vn.rentora.app.feature.operations.visibleTo
+import vn.rentora.app.feature.operations.managedRoomRef
 import vn.rentora.app.foundation.FoundationNavHost
 import vn.rentora.core.designsystem.RentoraBottomNavigation
 import vn.rentora.core.designsystem.RentoraMotion
@@ -170,19 +172,24 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
     fun openOperationsNotice(target: OperationsNoticeTarget): Boolean {
         if (!BuildConfig.DEBUG || !app.signedIn) return false
         val scope = operations.uiState.value.visibleTo(app.hostMode)
-        val (page, action) = when (target) {
+        val (page, action, leaseId) = when (target) {
             is OperationsNoticeTarget.Invoice -> {
-                if (scope.invoices.none { it.id == target.invoiceId }) return false
-                OperationsPage.InvoiceDetail to OperationsAction.SelectInvoice(target.invoiceId)
+                val invoice = scope.invoices.firstOrNull { it.id == target.invoiceId } ?: return false
+                Triple(OperationsPage.InvoiceDetail, OperationsAction.SelectInvoice(invoice.id), invoice.leaseId)
             }
             is OperationsNoticeTarget.Maintenance -> {
-                if (scope.tickets.none { it.id == target.ticketId }) return false
-                OperationsPage.MaintenanceDetail to OperationsAction.SelectTicket(target.ticketId)
+                val ticket = scope.tickets.firstOrNull { it.id == target.ticketId } ?: return false
+                Triple(OperationsPage.MaintenanceDetail, OperationsAction.SelectTicket(ticket.id), ticket.leaseId)
             }
             is OperationsNoticeTarget.LeaseHandover -> {
                 if (scope.leases.none { it.id == target.leaseId && it.status == LeaseStatus.AwaitingHandover }) return false
-                OperationsPage.Handover to OperationsAction.SelectLease(target.leaseId)
+                Triple(OperationsPage.Handover, OperationsAction.SelectLease(target.leaseId), target.leaseId)
             }
+        }
+        if (app.hostMode) {
+            val lease = scope.leases.firstOrNull { it.id == leaseId } ?: return false
+            val houseId = lease.managedRoomRef?.propertyId ?: return false
+            if (!management.allowsPropertyOperations(houseId, finance = target is OperationsNoticeTarget.Invoice)) return false
         }
         operations.submit(action, app.hostMode)
         nav.open(operationsRoute(page.name))
@@ -462,14 +469,19 @@ private fun OperationsDestinationScreen(
     management: ManagementViewModel,
     nav: NavHostController,
 ) {
-    if (app.signedIn) {
-        OperationsScreen(
+    val managementState by management.state.collectAsStateWithLifecycle()
+    when {
+        !app.signedIn -> AccessDenied { nav.switchTab(ExploreRoute) }
+        app.hostMode && !managementState.allowsPropertyOperations() -> AccessDenied {
+            if (!nav.popBackStack()) nav.switchTab(DashboardRoute)
+        }
+        else -> OperationsScreen(
             page, app.hostMode, BuildConfig.DEBUG, model, { nav.open(operationsRoute(it.name)) }, { nav.popBackStack() },
             canReserveRoom = { request ->
                 management.canCreateLeaseFor(request.propertyId, request.roomId, request.monthlyRent, request.occupants)
             },
         )
-    } else AccessDenied { nav.switchTab(ExploreRoute) }
+    }
 }
 
 @Composable
