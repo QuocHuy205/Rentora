@@ -310,6 +310,10 @@ private fun ManagementUiState.forScenario(scenario: String?): ManagementUiState 
         hostAccess = false, canCreateHouse = false, marketplaceConnections = false, propertyOperations = false,
         houses = emptyList(), rooms = emptyList(), listings = emptyList(), tasks = emptyList(),
     )
+    "management-partial-operations" -> copy(houses = houses.map { house ->
+        if (house.id == "kim-hoa") house.copy(canManageRooms = false, canManageListings = false, canManageMembers = false, canEdit = false)
+        else house.copy(canViewFinance = false)
+    })
     "management-verification" -> copy(verificationByHouse = mapOf(
         "kim-hoa" to ManagementVerification(
             ManagementVerificationStatus.Rejected,

@@ -17,6 +17,9 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import vn.rentora.app.feature.operations.ManagedRoomRef
+import vn.rentora.app.feature.operations.OperationsAction
+import vn.rentora.app.feature.operations.OperationsHostScope
 
 interface ManagementRepository {
     val state: Flow<ManagementUiState>
@@ -75,6 +78,11 @@ class ManagementViewModel(private val repository: ManagementRepository) : ViewMo
     internal fun allowsPropertyOperations(houseId: String, finance: Boolean): Boolean =
         repository.snapshot().allowsPropertyOperations(houseId, finance)
 
+    internal fun operationsHostScope(): OperationsHostScope = repository.snapshot().operationsHostScope()
+
+    internal fun bindManualLeaseRoom(action: OperationsAction.AddLease): OperationsAction.AddLease =
+        repository.snapshot().bindManualLeaseRoom(action)
+
     private fun refresh() {
         if (operation.value.busy || operation.value.refreshing) return
         operation.value = Operation(refreshing = true)
@@ -110,6 +118,26 @@ internal fun ManagementUiState.canCreateLeaseFor(propertyId: String, roomId: Str
             !room.hasLeaseReservation && room.rent == rent && occupants in 1..room.capacity
     }
 }
+
+internal fun ManagementUiState.operationsHostScope(): OperationsHostScope {
+    val managedProperties = houses.mapNotNull { house -> house.id.takeIf { allowsPropertyOperations(it) } }.toSet()
+    val financeProperties = houses.mapNotNull { house -> house.id.takeIf { allowsPropertyOperations(it, finance = true) } }.toSet()
+    val availableRooms = rooms.filter { it.houseId in managedProperties && it.isAvailableForManualLease() }
+        .map { ManagedRoomRef(it.houseId, it.id) }.toSet()
+    return OperationsHostScope(managedProperties, financeProperties, availableRooms)
+}
+
+internal fun ManagementUiState.bindManualLeaseRoom(action: OperationsAction.AddLease): OperationsAction.AddLease {
+    val house = houses.singleOrNull {
+        allowsPropertyOperations(it.id) && it.name.equals(action.property, ignoreCase = true)
+    } ?: return action.copy(managedRoom = null)
+    val room = rooms.singleOrNull {
+        it.houseId == house.id && it.isAvailableForManualLease() && it.code.equals(action.room, ignoreCase = true)
+    } ?: return action.copy(managedRoom = null)
+    return action.copy(property = house.name, room = room.code, managedRoom = ManagedRoomRef(house.id, room.id))
+}
+
+private fun ManagementRoom.isAvailableForManualLease(): Boolean = status == ManagementRoomStatus.Available && !hasLeaseReservation
 
 @Composable
 fun ManagementRoute(

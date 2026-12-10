@@ -263,7 +263,15 @@ data class OperationsUiState(
 
 sealed interface OperationsAction {
     data class SelectLease(val id: String) : OperationsAction
-    data class AddLease(val occupant: String, val property: String, val room: String, val startsOn: LocalDate, val rent: Long, val linked: Boolean) : OperationsAction
+    data class AddLease(
+        val occupant: String,
+        val property: String,
+        val room: String,
+        val startsOn: LocalDate,
+        val rent: Long,
+        val linked: Boolean,
+        val managedRoom: ManagedRoomRef? = null,
+    ) : OperationsAction
     data class SendInvite(val leaseId: String, val address: String) : OperationsAction
     data class ClaimInvite(val code: String) : OperationsAction
     data class StartLeaseHold(val leaseId: String) : OperationsAction

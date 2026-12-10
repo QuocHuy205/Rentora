@@ -38,8 +38,16 @@ class OperationsViewModel(private val uiScenario: String? = null) : ViewModel() 
         }
     }
 
-    fun submit(action: OperationsAction, hostMode: Boolean, canReserveRoom: (ApprovedLeaseRequest) -> Boolean = { true }) {
-        if (BuildConfig.DEBUG) state.update { reduceOperations(it, action, hostMode, mockNow(), canReserveRoom) }
+    internal fun submit(
+        action: OperationsAction,
+        hostMode: Boolean,
+        hostScope: OperationsHostScope?,
+        canReserveRoom: (ApprovedLeaseRequest) -> Boolean = { true },
+    ) {
+        if (BuildConfig.DEBUG) state.update {
+            if (hostMode && hostScope == null) it.failure(OperationFeedback.AccessDenied)
+            else reduceOperations(it, action, hostMode, mockNow(), canReserveRoom, hostScope = hostScope)
+        }
     }
 
     internal fun claimInvite(code: String, hostMode: Boolean): String? {
@@ -99,9 +107,11 @@ internal fun reduceOperations(
     now: Instant = Instant.EPOCH,
     canReserveRoom: (ApprovedLeaseRequest) -> Boolean = { true },
     renter: MockInviteRecipient? = mockInviteRecipient(),
+    hostScope: OperationsHostScope? = null,
 ): OperationsUiState {
     val state = initial.expireLeaseHolds(now)
     val scope = state.visibleTo(host, renter)
+    if (host && hostScope != null && !hostScope.permits(action, state)) return state.failure(OperationFeedback.AccessDenied)
     if (!host && action.hostOnly()) return state.failure(OperationFeedback.AccessDenied)
     return when (action) {
         OperationsAction.DismissFeedback -> state.copy(feedback = null)
@@ -208,12 +218,15 @@ private fun OperationsUiState.addLease(action: OperationsAction.AddLease): Opera
     }
     val room = action.room.trim()
     val property = action.property.trim()
-    if (leases.any { it.room.equals(room, true) && it.property.equals(property, true) && it.status != LeaseStatus.Ended }) {
-        return failure(OperationFeedback.Conflict)
+    val roomInUse = leases.any { previous ->
+        val sameRoom = action.managedRoom?.let { previous.managedRoomRef == it }
+            ?: (previous.room.equals(room, true) && previous.property.equals(property, true))
+        sameRoom && previous.status != LeaseStatus.Ended
     }
+    if (roomInUse) return failure(OperationFeedback.Conflict)
     val lease = OperationLease(
         operationId(), action.occupant.trim(), property, room, action.startsOn.operationDateLabel(),
-        action.rent, LeaseStatus.Draft, action.linked, plannedStartOn = action.startsOn,
+        action.rent, LeaseStatus.Draft, action.linked, plannedStartOn = action.startsOn, managedRoom = action.managedRoom,
     )
     return copy(leases = leases + lease, selectedLeaseId = lease.id).saved()
 }

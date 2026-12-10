@@ -54,7 +54,7 @@ internal fun ManagementDashboard(
     val followups = listings.filter {
         it.status == ManagementListingStatus.Pending || it.status == ManagementListingStatus.Rejected
     }
-    val tasks = state.tasks.filter { task -> visibleHouses.any { it.id == task.houseId } }
+    val tasks = state.tasks.filter { task -> visibleHouses.any { it.id == task.houseId && it.canManageRooms } }
 
     DashboardScope(houses, selected, { selection = it }, state.marketplaceConnections, onNavigate)
     LazyColumn(
@@ -155,16 +155,18 @@ internal fun ManagementDashboard(
                 }
             }
         }
-        if (state.propertyOperations) {
+        val canOperate = visibleHouses.any(ManagementHouse::canManageRooms)
+        val canViewFinance = visibleHouses.any(ManagementHouse::canViewFinance)
+        if (state.propertyOperations && (canOperate || canViewFinance)) {
             item { ManagementSection(stringResource(R.string.management_operations)) }
             item {
                 ManagementCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(8.dp)) {
-                        ManagementLink(R.string.management_lease_hub) { onNavigate(ManagementDestination.Leases) }
-                        if (visibleHouses.any(ManagementHouse::canViewFinance)) {
+                        if (canOperate) ManagementLink(R.string.management_lease_hub) { onNavigate(ManagementDestination.Leases) }
+                        if (canViewFinance) {
                             ManagementLink(R.string.management_billing) { onNavigate(ManagementDestination.Billing) }
                         }
-                        ManagementLink(R.string.management_maintenance) { onNavigate(ManagementDestination.Maintenance) }
+                        if (canOperate) ManagementLink(R.string.management_maintenance) { onNavigate(ManagementDestination.Maintenance) }
                     }
                 }
             }

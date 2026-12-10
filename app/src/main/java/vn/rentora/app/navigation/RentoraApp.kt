@@ -61,7 +61,7 @@ import vn.rentora.app.feature.connection.RentalRequestHandoff
 import vn.rentora.app.feature.management.ManagementDestination
 import vn.rentora.app.feature.management.ManagementRoute
 import vn.rentora.app.feature.management.ManagementViewModel
-import vn.rentora.app.feature.management.allowsPropertyOperations
+import vn.rentora.app.feature.management.operationsHostScope
 import vn.rentora.app.feature.management.managementRepository
 import vn.rentora.app.feature.management.unpublishedManagedListingIds
 import vn.rentora.app.feature.marketplace.presentation.DiscoverScreen
@@ -191,7 +191,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
             val houseId = lease.managedRoomRef?.propertyId ?: return false
             if (!management.allowsPropertyOperations(houseId, finance = target is OperationsNoticeTarget.Invoice)) return false
         }
-        operations.submit(action, app.hostMode)
+        operations.submit(action, app.hostMode, hostScope = if (app.hostMode) management.operationsHostScope() else null)
         nav.open(operationsRoute(page.name))
         return true
     }
@@ -470,15 +470,25 @@ private fun OperationsDestinationScreen(
     nav: NavHostController,
 ) {
     val managementState by management.state.collectAsStateWithLifecycle()
+    val hostScope = if (app.hostMode) managementState.operationsHostScope() else null
     when {
         !app.signedIn -> AccessDenied { nav.switchTab(ExploreRoute) }
-        app.hostMode && !managementState.allowsPropertyOperations() -> AccessDenied {
+        hostScope?.canOpen(page) == false -> AccessDenied {
             if (!nav.popBackStack()) nav.switchTab(DashboardRoute)
         }
         else -> OperationsScreen(
             page, app.hostMode, BuildConfig.DEBUG, model, { nav.open(operationsRoute(it.name)) }, { nav.popBackStack() },
-            canReserveRoom = { request ->
-                management.canCreateLeaseFor(request.propertyId, request.roomId, request.monthlyRent, request.occupants)
+            hostScope = hostScope,
+            onAction = { action ->
+                val scopedAction = if (action is OperationsAction.AddLease && app.hostMode) management.bindManualLeaseRoom(action) else action
+                model.submit(
+                    scopedAction,
+                    app.hostMode,
+                    canReserveRoom = { request ->
+                        management.canCreateLeaseFor(request.propertyId, request.roomId, request.monthlyRent, request.occupants)
+                    },
+                    hostScope = if (app.hostMode) management.operationsHostScope() else null,
+                )
             },
         )
     }

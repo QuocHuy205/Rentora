@@ -24,21 +24,22 @@ internal fun OperationsScreen(
     model: OperationsViewModel,
     onNavigate: (OperationsPage) -> Unit,
     onBack: () -> Unit,
-    canReserveRoom: (ApprovedLeaseRequest) -> Boolean = { true },
+    hostScope: OperationsHostScope?,
+    onAction: (OperationsAction) -> Unit,
 ) {
     val source by model.uiState.collectAsStateWithLifecycle()
-    val state = source.visibleTo(host)
+    val state = if (hostScope == null) source.visibleTo(host) else source.projectForHost(hostScope, page)
+    val canSeeFinance = !host || hostScope?.canSeeFinance(state.lease) == true
     val messages = remember { SnackbarHostState() }
     val feedback = state.feedback?.let { stringResource(it.label()) }
     LaunchedEffect(feedback) {
         if (feedback != null) {
             messages.showSnackbar(feedback)
-            model.submit(OperationsAction.DismissFeedback, host)
+            onAction(OperationsAction.DismissFeedback)
         }
     }
 
     Box(Modifier.fillMaxSize()) {
-        val onAction: (OperationsAction) -> Unit = { model.submit(it, host, canReserveRoom) }
         if (!mockEnabled) {
             MarketMessage(
                 RentoraSymbol.Info, stringResource(R.string.operations_unavailable), stringResource(R.string.operations_unavailable_help),
@@ -48,7 +49,7 @@ internal fun OperationsScreen(
             OperationsPage.Leases, OperationsPage.LeaseDetail, OperationsPage.AddLease, OperationsPage.Invite,
             OperationsPage.Agreement, OperationsPage.AgreementHistory, OperationsPage.CreateAgreement,
             OperationsPage.Handover, OperationsPage.Maintenance, OperationsPage.MaintenanceDetail,
-            OperationsPage.NewMaintenance -> LeaseAndMaintenanceScreen(page, state, host, onNavigate, onAction, onBack) { code ->
+            OperationsPage.NewMaintenance -> LeaseAndMaintenanceScreen(page, state, host, canSeeFinance, onNavigate, onAction, onBack) { code ->
                 model.claimInvite(code, host)
             }
 
@@ -57,7 +58,7 @@ internal fun OperationsScreen(
             OperationsPage.Deposit -> FinanceScreen(page, state, host, onNavigate, onAction, onBack)
 
             OperationsPage.Renewal, OperationsPage.Checkout, OperationsPage.Settlement ->
-                LifecycleScreen(page, state, host, onNavigate, onAction, onBack)
+                LifecycleScreen(page, state, host, canSeeFinance, onNavigate, onAction, onBack)
         }
         SnackbarHost(messages, modifier = Modifier.align(Alignment.BottomCenter))
     }

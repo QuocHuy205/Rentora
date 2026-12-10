@@ -16,7 +16,7 @@ internal fun createOperationsState(now: Instant, scenario: String? = null) = Ope
         OperationLease("lease-302", "Lê Văn Hùng", "Nhà trọ Kim Hoa", "P.302", "01/07/2026", 3_800_000, LeaseStatus.Active,
             plannedStartOn = Room302Term.startsOn, currentAgreementVersion = 2, managedRoom = ManagedRoomRef("kim-hoa", "P.302")),
         OperationLease("lease-201", "Phạm Thị Lan", "Nhà trọ Kim Hoa", "P.201", "01/09/2026", 3_500_000, LeaseStatus.Active,
-            linked = false, plannedStartOn = LanTerm.startsOn, currentAgreementVersion = 1),
+            linked = false, plannedStartOn = LanTerm.startsOn, currentAgreementVersion = 1, managedRoom = ManagedRoomRef("kim-hoa", "P.201")),
         OperationLease(ParticipantLeaseId, "Nguyễn Minh Anh", "Nhà trọ Kim Hoa", "P.301", "15/12/2026", 4_200_000, LeaseStatus.AwaitingHandover,
             renterAccountId = DemoRenter.accountId, plannedStartOn = StudioTerm.startsOn, currentAgreementVersion = 1,
             managedRoom = ManagedRoomRef("kim-hoa", "P.301")),

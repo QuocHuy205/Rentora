@@ -55,6 +55,7 @@ internal fun LifecycleScreen(
     page: OperationsPage,
     state: OperationsUiState,
     host: Boolean,
+    canSeeFinance: Boolean,
     onNavigate: (OperationsPage) -> Unit,
     onAction: (OperationsAction) -> Unit,
     onBack: () -> Unit,
@@ -131,7 +132,9 @@ internal fun LifecycleScreen(
                                             else recordExternalCheckout = true
                                         }
                                     }
-                                    CheckoutStatus.OccupancyEnded -> LifecycleButton(R.string.operations_settlement) { onNavigate(OperationsPage.Settlement) }
+                                    CheckoutStatus.OccupancyEnded -> if (canSeeFinance) {
+                                        LifecycleButton(R.string.operations_settlement) { onNavigate(OperationsPage.Settlement) }
+                                    }
                                 }
                                 OperationsPage.Settlement -> {
                                     val needsPreparation = settlement == null || settlement.ledgerRevision != ledgerRevision

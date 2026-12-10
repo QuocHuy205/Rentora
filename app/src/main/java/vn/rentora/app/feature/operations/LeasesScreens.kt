@@ -88,6 +88,7 @@ internal fun LeaseAndMaintenanceScreen(
     page: OperationsPage,
     state: OperationsUiState,
     host: Boolean,
+    canSeeFinance: Boolean,
     onNavigate: (OperationsPage) -> Unit,
     onAction: (OperationsAction) -> Unit,
     onBack: () -> Unit,
@@ -95,7 +96,7 @@ internal fun LeaseAndMaintenanceScreen(
 ) {
     when (page) {
         OperationsPage.Leases -> LeaseList(state.leases, host, onNavigate, onAction)
-        OperationsPage.LeaseDetail -> LeaseDetails(state.lease, host, onNavigate, onBack)
+        OperationsPage.LeaseDetail -> LeaseDetails(state.lease, host, canSeeFinance, onNavigate, onBack)
         OperationsPage.AddLease -> AddLease(state.feedback, host, onAction, onBack)
         OperationsPage.Invite -> LeaseInvite(state, host, onNavigate, onAction, onBack, onClaimInvite)
         OperationsPage.Agreement -> LeaseAgreement(state, host, onNavigate, onAction, onBack)
@@ -221,6 +222,7 @@ private fun LeaseListCard(lease: OperationLease, host: Boolean, onOpen: (Operati
 private fun LeaseDetails(
     lease: OperationLease?,
     host: Boolean,
+    canSeeFinance: Boolean,
     onNavigate: (OperationsPage) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -259,7 +261,7 @@ private fun LeaseDetails(
                 onNavigate(OperationsPage.Handover)
             }
         }
-        if (lease.status == LeaseStatus.Active || lease.status == LeaseStatus.Ended) {
+        if (canSeeFinance && (lease.status == LeaseStatus.Active || lease.status == LeaseStatus.Ended)) {
             LeaseAction(R.string.ops_lease_invoices, kind = RentoraButtonKind.Outlined) {
                 onNavigate(OperationsPage.Invoices)
             }
@@ -272,7 +274,7 @@ private fun LeaseDetails(
             )) {
                 LeaseAction(title, kind = RentoraButtonKind.Outlined) { onNavigate(route) }
             }
-        } else if (lease.status == LeaseStatus.Ended) {
+        } else if (canSeeFinance && lease.status == LeaseStatus.Ended) {
             LeaseAction(R.string.operations_settlement, kind = RentoraButtonKind.Outlined) {
                 onNavigate(OperationsPage.Settlement)
             }
