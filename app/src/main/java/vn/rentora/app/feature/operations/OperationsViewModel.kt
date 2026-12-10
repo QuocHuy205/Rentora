@@ -5,13 +5,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -21,9 +25,19 @@ class OperationsViewModel(private val uiScenario: String? = null) : ViewModel() 
     private val clockStart = Instant.now()
     private val elapsedStart = SystemClock.elapsedRealtime()
     private fun mockNow() = clockStart.plusMillis(SystemClock.elapsedRealtime() - elapsedStart)
+    private val businessZone = ZoneId.of("Asia/Ho_Chi_Minh")
 
     private val state = MutableStateFlow(createOperationsState(clockStart, uiScenario))
     val uiState = state.asStateFlow()
+    internal val businessDate = flow {
+        while (true) {
+            val now = mockNow().atZone(businessZone)
+            val date = now.toLocalDate()
+            emit(date)
+            val tomorrow = date.plusDays(1).atStartOfDay(businessZone)
+            delay(Duration.between(now, tomorrow).toMillis().coerceAtLeast(1))
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), clockStart.atZone(businessZone).toLocalDate())
 
     init {
         if (BuildConfig.DEBUG) viewModelScope.launch {

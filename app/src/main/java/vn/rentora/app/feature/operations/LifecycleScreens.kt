@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.presentation.NumberInput
 import vn.rentora.app.feature.marketplace.presentation.formatNumber
@@ -59,6 +61,7 @@ internal fun LifecycleScreen(
     onNavigate: (OperationsPage) -> Unit,
     onAction: (OperationsAction) -> Unit,
     onBack: () -> Unit,
+    businessDate: LocalDate,
     checkoutReadings: Map<MeterKind, Int>,
 ) {
     val lease = state.lease
@@ -170,19 +173,14 @@ internal fun LifecycleScreen(
                 Text(stringResource(R.string.operations_choose_lease), style = MaterialTheme.typography.titleMedium)
                 LifecycleButton(R.string.operations_back_to_leases) { onNavigate(OperationsPage.Leases) }
             } else {
-                LifecycleCard(emphasized = true) {
-                    Text(stringResource(R.string.operations_lease_label, lease.occupant, lease.room), style = MaterialTheme.typography.titleMedium)
-                    if (page != OperationsPage.Renewal) {
-                        val period = currentAgreement?.period
-                        val summary = if (period != null) {
-                            stringResource(R.string.operations_period, period.startsOn.operationDateLabel(), period.lastDay.operationDateLabel())
-                        } else currentAgreement?.term?.takeIf(String::isNotBlank) ?: lease.since
-                        Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                }
+                LifecycleLeaseSummary(lease, currentAgreement, businessDate)
                 when (page) {
-                    OperationsPage.Renewal -> RenewalSummary(currentAgreement, renewal, lease.linked) {
-                        onNavigate(OperationsPage.AgreementHistory)
+                    OperationsPage.Renewal -> {
+                        val nextVersion = state.agreement?.version?.plus(1)
+                            ?.takeIf { host && lease.status == LeaseStatus.Active }
+                        RenewalSummary(currentAgreement, renewal, lease.linked, nextVersion) {
+                            onNavigate(OperationsPage.AgreementHistory)
+                        }
                     }
                     OperationsPage.Checkout -> {
                         val status = checkout?.status
@@ -300,10 +298,44 @@ private fun LifecycleHeader(title: String, onBack: () -> Unit) {
 }
 
 @Composable
+private fun LifecycleLeaseSummary(lease: OperationLease, agreement: OperationAgreement?, businessDate: LocalDate) {
+    val period = agreement?.period
+    val summary = if (period != null) {
+        stringResource(R.string.operations_period, period.startsOn.operationDateLabel(), period.lastDay.operationDateLabel())
+    } else agreement?.term?.takeIf(String::isNotBlank) ?: lease.since
+    val remainingDays = period?.takeIf { lease.status == LeaseStatus.Active && businessDate in it.startsOn..it.lastDay }
+        ?.let { ChronoUnit.DAYS.between(businessDate, it.lastDay) }
+    LifecycleCard(emphasized = true) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.operations_lease_label, lease.occupant, lease.room), style = MaterialTheme.typography.titleMedium)
+                Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (remainingDays != null) {
+                val label = if (remainingDays == 0L) stringResource(R.string.operations_lease_ends_today)
+                else pluralStringResource(R.plurals.operations_lease_remaining_days, remainingDays.toInt(), remainingDays)
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = RentoraShapes.control,
+                ) {
+                    Text(label, Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun RenewalSummary(
     current: OperationAgreement?,
     renewal: OperationAgreement?,
     linked: Boolean,
+    nextVersion: Int?,
     onHistory: () -> Unit,
 ) {
     val acceptedIsCurrent = renewal?.status == AgreementStatus.Accepted && renewal.version == current?.version
@@ -324,10 +356,19 @@ private fun RenewalSummary(
     }
     if (!acceptedIsCurrent) {
         LifecycleCard {
-            Text(stringResource(R.string.operations_renewal_proposal), style = MaterialTheme.typography.titleMedium)
-            if (renewal == null) {
-                Text(stringResource(R.string.operations_renewal_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
+            val nextStart = current?.period?.endsBefore
+            if (renewal == null && nextVersion != null && current != null && nextStart != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.operations_renewal_proposal), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.operations_renewal_new_version, nextVersion), style = MaterialTheme.typography.labelMedium)
+                }
+                Text(stringResource(R.string.operations_renewal_starts, nextStart.operationDateLabel()))
+                Text(
+                    stringResource(R.string.operations_renewal_current_amounts, formatNumber(current.rent), formatNumber(current.deposit)),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else if (renewal != null) {
+                Text(stringResource(R.string.operations_renewal_proposal), style = MaterialTheme.typography.titleMedium)
                 RenewalTerms(renewal)
                 Text(stringResource(when (renewal.status) {
                     AgreementStatus.Proposed -> if (linked) R.string.operations_renewal_pending else R.string.operations_renewal_external_pending
@@ -337,6 +378,9 @@ private fun RenewalSummary(
                     AgreementStatus.Expired -> R.string.ops_lease_agreement_expired
                     AgreementStatus.Draft -> R.string.ops_lease_agreement_draft
                 }), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+            } else {
+                Text(stringResource(R.string.operations_renewal_proposal), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.operations_renewal_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

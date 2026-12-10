@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="operations_lease_ends_today">Kết thúc hôm nay</string>
+    <plurals name="operations_lease_remaining_days">
+        <item quantity="one">Còn %1$d ngày</item>
+        <item quantity="other">Còn %1$d ngày</item>
+    </plurals>
+    <string name="operations_renewal_new_version">Mới · v1.%1$d</string>
+    <string name="operations_renewal_current_amounts">Tiền thuê hiện tại %1$s đ/tháng · Cọc hiện tại %2$s đ</string>
     <string name="operations_saved">Đã ghi nhận trong dữ liệu mẫu</string>
     <string name="operations_invalid">Thông tin chưa hợp lệ. Hãy kiểm tra lại.</string>
     <string name="operations_conflict">Trạng thái hiện tại chưa cho phép thao tác này.</string>
