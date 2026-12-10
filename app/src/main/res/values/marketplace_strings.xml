@@ -19,6 +19,7 @@
     <string name="market_appearance_date">Trống từ %1$s</string>
     <string name="market_available_now">Vào ở ngay</string>
     <string name="market_listing_meta">%1$s · %2$d m² · Tối đa %3$d người</string>
+    <string name="market_result_meta">%1$s · %2$s</string>
     <string name="market_size_and_occupants">%1$d m² · Tối đa %2$d người</string>
     <string name="market_price_month">%1$s đ/tháng</string>
     <string name="market_money">%1$s đ</string>
@@ -50,6 +51,10 @@
     <string name="market_district_dong_da">Đống Đa</string>
     <string name="market_district_thanh_xuan">Thanh Xuân</string>
     <string name="market_rent">Giá thuê hàng tháng</string>
+    <string name="market_rent_slider">Thanh trượt khoảng giá thuê</string>
+    <string name="market_slider_min">1,5 tr</string>
+    <string name="market_slider_middle">6 tr</string>
+    <string name="market_slider_open_max">12 tr+</string>
     <string name="market_applied_price_range">%1$s – %2$s đ</string>
     <string name="market_applied_min_price">Từ %1$s đ</string>
     <string name="market_applied_max_price">Đến %1$s đ</string>

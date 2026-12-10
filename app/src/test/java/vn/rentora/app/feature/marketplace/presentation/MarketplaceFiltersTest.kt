@@ -47,6 +47,24 @@ class MarketplaceFiltersTest {
         assertEquals(feed, filterListings(feed, "", ListingFilters()))
     }
 
+    @Test
+    fun priceSliderUpdatesOnlyTheThumbMovedAndPreservesTypedPrecision() {
+        val typed = ListingFilters(minRent = 1_250_001, maxRent = 18_300_001)
+        assertEquals(1_500_000f..12_000_000f, typed.sliderPriceRange())
+        assertEquals(typed.copy(minRent = 2_500_000), typed.applySliderPriceRange(2_490_000f..12_000_000f))
+        assertEquals(typed.copy(maxRent = 4_600_000), typed.applySliderPriceRange(1_500_000f..4_640_000f))
+    }
+
+    @Test
+    fun priceSliderUpperEndpointRemovesTheCapWithoutAddingALowerLimit() {
+        val preset = ListingFilters(maxRent = 3_000_000)
+        val open = preset.applySliderPriceRange(1_500_000f..12_000_000f)
+        assertEquals(ListingFilters(), open)
+        assertEquals(preset, open.applySliderPriceRange(1_500_000f..3_000_000f))
+        val typed = ListingFilters(minRent = 2_500_001, maxRent = 12_000_000)
+        assertEquals(typed.copy(minRent = 3_000_000), typed.applySliderPriceRange(3_000_000f..12_000_000f))
+    }
+
     private fun listing(id: String, name: String, district: District, rent: Int, area: Int, amenities: Set<Amenity>) = Listing(
         id = id,
         title = name,

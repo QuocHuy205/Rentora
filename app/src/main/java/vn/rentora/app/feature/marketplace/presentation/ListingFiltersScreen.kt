@@ -14,11 +14,13 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,9 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.domain.Amenity
 import vn.rentora.app.feature.marketplace.domain.District
@@ -131,7 +138,14 @@ internal fun ListingFiltersScreen(
                     }
                 }
             }
-            FilterSection(stringResource(R.string.market_rent)) {
+            FilterSection(
+                stringResource(R.string.market_rent),
+                priceFilterLabel(minRent, maxRent) ?: stringResource(R.string.market_range_any),
+            ) {
+                RentRangeSlider(filters, enabled = validPrice) { updated ->
+                    if (updated.minRent != minRent) minimum = updated.minRent?.toString().orEmpty()
+                    if (updated.maxRent != maxRent) maximum = updated.maxRent?.toString().orEmpty()
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     NumberInput(minimum, { minimum = it }, R.string.market_minimum, Modifier.weight(1f))
                     NumberInput(maximum, { maximum = it }, R.string.market_maximum, Modifier.weight(1f), error = !validPrice)
@@ -213,13 +227,74 @@ internal fun ListingFiltersScreen(
 }
 
 @Composable
-private fun FilterSection(title: String, content: @Composable () -> Unit) {
+private fun FilterSection(title: String, summary: String? = null, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
+        if (summary == null) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text(
+                    summary,
+                    Modifier.weight(1f),
+                    textAlign = TextAlign.End,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         content()
         HorizontalDivider(Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.outline)
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RentRangeSlider(filters: ListingFilters, enabled: Boolean, onChange: (ListingFilters) -> Unit) {
+    val label = stringResource(R.string.market_rent_slider)
+    Column {
+        RangeSlider(
+            value = filters.sliderPriceRange(),
+            onValueChange = { onChange(filters.applySliderPriceRange(it)) },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+            enabled = enabled,
+            valueRange = SliderMinRent.toFloat()..SliderOpenMaxRent.toFloat(),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(R.string.market_slider_min, R.string.market_slider_middle, R.string.market_slider_open_max).forEach { marker ->
+                Text(stringResource(marker), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+private const val SliderMinRent = 1_500_000
+private const val SliderOpenMaxRent = 12_000_000
+private const val SliderRentIncrement = 100_000
+
+internal fun ListingFilters.sliderPriceRange(): ClosedFloatingPointRange<Float> {
+    val upper = (maxRent ?: SliderOpenMaxRent).coerceIn(SliderMinRent, SliderOpenMaxRent)
+    val lower = (minRent ?: SliderMinRent).coerceIn(SliderMinRent, upper)
+    return lower.toFloat()..upper.toFloat()
+}
+
+internal fun ListingFilters.applySliderPriceRange(value: ClosedFloatingPointRange<Float>): ListingFilters {
+    val displayed = sliderPriceRange()
+    val startDelta = abs(value.start - displayed.start)
+    val endDelta = abs(value.endInclusive - displayed.endInclusive)
+    // Only the moved thumb replaces its field. Typed prices may be more precise or outside the slider scale.
+    return when {
+        startDelta > endDelta -> copy(minRent = sliderRent(value.start).coerceAtMost(maxRent ?: Int.MAX_VALUE))
+        endDelta > 0 -> {
+            val upper = sliderRent(value.endInclusive).takeIf { it < SliderOpenMaxRent }
+            copy(maxRent = upper?.coerceAtLeast(minRent ?: 0))
+        }
+        else -> this
+    }
+}
+
+private fun sliderRent(value: Float): Int = ((value / SliderRentIncrement).roundToInt() * SliderRentIncrement)
+    .coerceIn(SliderMinRent, SliderOpenMaxRent)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

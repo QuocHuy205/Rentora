@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -348,15 +349,7 @@ private fun SearchHeader(
                 if (isResults) {
                     filters.district?.let { AppliedFilterChip(districtLabel(it), onFilters) }
                     filters.type?.let { AppliedFilterChip(typeLabel(it), onFilters) }
-                    val minRent = filters.minRent
-                    val maxRent = filters.maxRent
-                    val rentLabel = when {
-                        minRent != null && maxRent != null -> stringResource(R.string.market_applied_price_range, formatNumber(minRent), formatNumber(maxRent))
-                        minRent != null -> stringResource(R.string.market_applied_min_price, formatNumber(minRent))
-                        maxRent != null -> stringResource(R.string.market_applied_max_price, formatNumber(maxRent))
-                        else -> null
-                    }
-                    rentLabel?.let { AppliedFilterChip(it, onFilters) }
+                    priceFilterLabel(filters.minRent, filters.maxRent)?.let { AppliedFilterChip(it, onFilters) }
                     filters.minArea?.let { AppliedFilterChip(stringResource(R.string.market_applied_min_area, it), onFilters) }
                     filters.moveInOn?.let { AppliedFilterChip(stringResource(R.string.market_applied_move_in_date, it.marketDate()), onFilters) }
                     filters.amenities.forEach { AppliedFilterChip(amenityLabel(it), onFilters) }
@@ -455,13 +448,34 @@ private fun MarketListingCard(
             Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) { FavoriteButton(saved, onFavorite, boxed = true) }
         }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (compact) Text(
-                stringResource(R.string.market_price_month, formatNumber(listing.rent)),
-                style = MaterialTheme.typography.titleLarge,
-            )
+            if (compact) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.market_price_month, formatNumber(listing.rent)),
+                        Modifier.weight(1.2f),
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        stringResource(R.string.market_size_and_occupants, listing.areaSquareMeters, listing.maxOccupants),
+                        Modifier.weight(1f),
+                        textAlign = TextAlign.End,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Text(listing.title, style = MaterialTheme.typography.titleMedium)
+            val meta = if (compact) {
+                stringResource(R.string.market_result_meta, listing.areaName, availability(listing))
+            } else {
+                stringResource(R.string.market_listing_meta, listing.areaName, listing.areaSquareMeters, listing.maxOccupants)
+            }
             Text(
-                stringResource(R.string.market_listing_meta, listing.areaName, listing.areaSquareMeters, listing.maxOccupants),
+                meta,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -539,7 +553,7 @@ internal fun MarketMessage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
-        val center = androidx.compose.ui.text.style.TextAlign.Center
+        val center = TextAlign.Center
         Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(50)) {
             Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
                 RentoraIcon(icon, null, Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -560,6 +574,14 @@ internal fun MarketMessage(
 }
 
 internal fun formatNumber(amount: Number): String = NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)
+
+@Composable
+internal fun priceFilterLabel(minRent: Int?, maxRent: Int?): String? = when {
+    minRent != null && maxRent != null -> stringResource(R.string.market_applied_price_range, formatNumber(minRent), formatNumber(maxRent))
+    minRent != null -> stringResource(R.string.market_applied_min_price, formatNumber(minRent))
+    maxRent != null -> stringResource(R.string.market_applied_max_price, formatNumber(maxRent))
+    else -> null
+}
 
 private val MarketDateFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.ROOT)
 private val MarketShortDateFormatter = DateTimeFormatter.ofPattern("dd/MM", Locale.ROOT)
