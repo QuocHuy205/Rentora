@@ -456,6 +456,17 @@ private fun FavoritesList(feed: ListingFeed.Available, onListing: (String) -> Un
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(48.dp).background(MaterialTheme.colorScheme.surface, RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            RentoraIcon(
+                                RentoraSymbol.VisibilityOff,
+                                null,
+                                Modifier.size(22.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.market_listing_unavailable), style = MaterialTheme.typography.titleMedium)
                             Text(stringResource(R.string.market_listing_unavailable_help), style = MaterialTheme.typography.bodySmall)
@@ -471,7 +482,11 @@ private fun FavoritesList(feed: ListingFeed.Available, onListing: (String) -> Un
                     MarketPhoto(item.photos.firstOrNull()?.key, item.title, Modifier.size(100.dp).clip(RoundedCornerShape(12.dp)))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(item.title, style = MaterialTheme.typography.titleMedium)
-                        Text(districtLabel(item.district) + " · " + availability(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            stringResource(R.string.market_saved_listing_meta, districtLabel(item.district), item.areaSquareMeters, availability(item)),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Text(stringResource(R.string.market_price_month, formatNumber(item.rent)), style = MaterialTheme.typography.titleMedium)
                     }
                     FavoriteButton(true, { onRemove(id) })

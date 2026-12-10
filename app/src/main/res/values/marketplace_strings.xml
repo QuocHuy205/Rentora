@@ -20,6 +20,7 @@
     <string name="market_available_now">Vào ở ngay</string>
     <string name="market_listing_meta">%1$s · %2$d m² · Tối đa %3$d người</string>
     <string name="market_result_meta">%1$s · %2$s</string>
+    <string name="market_saved_listing_meta">%1$s · %2$d m² · %3$s</string>
     <string name="market_size_and_occupants">%1$d m² · Tối đa %2$d người</string>
     <string name="market_price_month">%1$s đ/tháng</string>
     <string name="market_money">%1$s đ</string>
