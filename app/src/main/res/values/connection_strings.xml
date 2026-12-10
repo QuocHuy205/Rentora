@@ -5,6 +5,7 @@
     <string name="connection_tab_viewings">Lịch xem</string>
     <string name="connection_tab_requests">Yêu cầu</string>
     <string name="connection_notifications">Thông báo</string>
+    <string name="connection_notifications_with_unread">Thông báo, có mục chưa đọc</string>
     <string name="connection_all">Tất cả</string>
     <string name="connection_unread">Chưa đọc (%1$d)</string>
     <string name="connection_inbox_loading">Đang tải nội dung…</string>

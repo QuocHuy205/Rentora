@@ -64,9 +64,12 @@ import vn.rentora.app.feature.management.ManagementViewModel
 import vn.rentora.app.feature.management.operationsHostScope
 import vn.rentora.app.feature.management.managementRepository
 import vn.rentora.app.feature.management.unpublishedManagedListingIds
+import vn.rentora.app.feature.marketplace.domain.ListingFeed
 import vn.rentora.app.feature.marketplace.presentation.DiscoverScreen
 import vn.rentora.app.feature.marketplace.presentation.FavoritesScreen
 import vn.rentora.app.feature.marketplace.presentation.ListingDetailsScreen
+import vn.rentora.app.feature.marketplace.presentation.districtLabel
+import vn.rentora.app.feature.marketplace.presentation.formatNumber
 import vn.rentora.app.feature.marketplace.presentation.ListingFiltersScreen
 import vn.rentora.app.feature.marketplace.presentation.ListingGalleryScreen
 import vn.rentora.app.feature.marketplace.presentation.MarketMessage
@@ -253,9 +256,16 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
         }
     }
 
-    val tabRoute = entry?.destination?.route
+    val currentRoute = entry?.destination?.route
+    val savedFeed = marketState.feed as? ListingFeed.Available
+    val emptyRenterFavorites = currentRoute == FavoritesRoute && app.signedIn && !app.hostMode &&
+        savedFeed != null && savedFeed.status == ListingFeed.Status.Current && savedFeed.savedIds.isEmpty()
+    val tabRoute = if (emptyRenterFavorites) AccountRoute else currentRoute
     val tabs = if (tabRoute in rootTabRoutes) tabsFor(app).map { tab ->
-        RentoraNavigationItem(stringResource(tab.label), tab.icon, tabRoute == tab.route) { nav.switchTab(tab.route) }
+        RentoraNavigationItem(stringResource(tab.label), tab.icon, tabRoute == tab.route) {
+            if (emptyRenterFavorites) nav.popBackStack()
+            nav.switchTab(tab.route)
+        }
     } else emptyList()
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -365,10 +375,20 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                         composable(AuthPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
                             val page = AuthPage.entries.firstOrNull { it.name == backStack.argument("page") } ?: AuthPage.SignIn
                             BackHandler(onBack = ::cancelAuth)
-                            AuthScreen(page, BuildConfig.DEBUG, appModel.mockEmailVerification, ::cancelAuth, onSignedIn = {
-                                appModel.completeMockSignIn()
-                                authCompleted = true
-                            })
+                            AuthScreen(
+                                page,
+                                BuildConfig.DEBUG,
+                                appModel.mockEmailVerification,
+                                onClose = ::cancelAuth,
+                                onExplore = {
+                                    cancelAuth()
+                                    nav.switchTab(ExploreRoute)
+                                },
+                                onSignedIn = {
+                                    appModel.completeMockSignIn()
+                                    authCompleted = true
+                                },
+                            )
                         }
                         composable(AccountPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
                             val page = AccountScreen.entries.firstOrNull { it.name == backStack.argument("page") }
@@ -388,7 +408,13 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                             navArgument("detail") { type = NavType.StringType; defaultValue = "" },
                         )
                         composable(ManagementPattern, arguments = pageArguments) { backStack ->
-                            val destination = backStack.managementDestination { id -> marketState.allListings.firstOrNull { it.id == id }?.title }
+                            val destination = backStack.managementDestination { id ->
+                                marketState.allListings.firstOrNull { it.id == id }?.let { listing ->
+                                    val rent = stringResource(R.string.market_price_month, formatNumber(listing.rent.toLong()))
+                                    val summary = stringResource(R.string.management_two_labels, rent, districtLabel(listing.district))
+                                    ManagementDestination.ReportEditor(listing.id, listing.title, summary)
+                                }
+                            }
                             val accountDestination = destination == ManagementDestination.Reports || destination is ManagementDestination.ReportDetail || destination is ManagementDestination.ReportEditor
                             if (destination != null && app.signedIn && (app.hostMode || accountDestination)) {
                                 ManagementRoute(destination, management, { nav.open(managementRoute(it)) }, { nav.popBackStack() })

@@ -58,10 +58,17 @@ internal fun ConnectionInboxPage(
 ) {
     val conversations = data.conversationsFor(mode)
     val unread = conversations.sumOf { it.unreadFor(mode) }
+    val hasUnreadNotices = data.noticesFor(mode).any { it.unread }
     val schemes = MaterialTheme.colorScheme
     ConnectionTopBar(stringResource(R.string.connection_inbox)) {
         IconButton(onClick = { onNavigate(ConnectionRoute.Notifications) }) {
-            ConnectionIcon(R.drawable.connection_bell, stringResource(R.string.connection_notifications), tintInDark = true)
+            Box(Modifier.size(24.dp)) {
+                val label = if (hasUnreadNotices) R.string.connection_notifications_with_unread else R.string.connection_notifications
+                ConnectionIcon(R.drawable.connection_bell, stringResource(label), tintInDark = true)
+                if (hasUnreadNotices) {
+                    Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(schemes.primary, CircleShape))
+                }
+            }
         }
     }
     Surface(

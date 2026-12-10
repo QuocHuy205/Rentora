@@ -54,7 +54,7 @@ internal fun managementRoute(destination: ManagementDestination): String = when 
     ManagementDestination.Maintenance -> operationsRoute("Maintenance")
 }
 
-internal fun NavBackStackEntry.managementDestination(listingTitle: (String) -> String?): ManagementDestination? {
+internal inline fun NavBackStackEntry.managementDestination(reportEditor: (String) -> ManagementDestination.ReportEditor?): ManagementDestination? {
     val id = argument("id").takeUnless(String::isBlank)
     val detail = argument("detail").takeUnless(String::isBlank)
     return when (argument("page")) {
@@ -66,9 +66,7 @@ internal fun NavBackStackEntry.managementDestination(listingTitle: (String) -> S
         "listing-edit" -> ManagementDestination.ListingEditor(id, detail)
         "listing-preview" -> id?.let { ManagementDestination.ListingPreview(it) }
         "reports" -> ManagementDestination.Reports
-        "report-new" -> id?.let { listingId ->
-            listingTitle(listingId)?.let { title -> ManagementDestination.ReportEditor(listingId, title) }
-        }
+        "report-new" -> id?.let(reportEditor)
         "report" -> id?.let { ManagementDestination.ReportDetail(it) }
         "verification" -> ManagementDestination.Verification
         else -> null

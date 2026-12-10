@@ -65,6 +65,7 @@ internal fun AuthScreen(
     mockEnabled: Boolean,
     verification: MockEmailVerification,
     onClose: () -> Unit,
+    onExplore: () -> Unit,
     onSignedIn: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -134,7 +135,7 @@ internal fun AuthScreen(
                     onCancelWork = model::cancelWork,
                     onResend = model::resend,
                     onSignIn = goToSignIn,
-                    onClose = onClose,
+                    onExplore = onExplore,
                 )
             }
         }
@@ -385,7 +386,7 @@ private fun AuthOutcomePage(
     onCancelWork: () -> Unit,
     onResend: () -> Unit,
     onSignIn: () -> Unit,
-    onClose: () -> Unit,
+    onExplore: () -> Unit,
 ) {
     val status = when (state.visiblePage) {
         AuthPage.Authenticating -> authProgressOutcome(state.work ?: return)
@@ -421,7 +422,10 @@ private fun AuthOutcomePage(
         }
         val minHeight = RentoraSizes.touchTarget
         when (state.visiblePage) {
-            AuthPage.Authenticating -> AuthLink(R.string.auth_cancel, onCancelWork)
+            AuthPage.Authenticating -> {
+                val cancelLabel = if (state.page == AuthPage.SignIn) R.string.auth_cancel_sign_in else R.string.auth_cancel
+                AuthLink(cancelLabel, onCancelWork)
+            }
             AuthPage.LinkExpired -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AuthButton(R.string.auth_resend_link, onResend, canSubmit, minHeight = minHeight)
                 AuthButton(R.string.auth_back_to_sign_in, onSignIn, outlined = true, minHeight = minHeight)
@@ -431,8 +435,8 @@ private fun AuthOutcomePage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AuthButton(R.string.auth_sign_in_now, onSignIn, minHeight = minHeight)
-                AuthLink(R.string.auth_start_exploring, onClose, neutral = true)
+                AuthButton(R.string.auth_start_exploring, onExplore, minHeight = minHeight)
+                AuthLink(R.string.auth_sign_in_now, onSignIn)
             }
             else -> Unit
         }

@@ -39,6 +39,7 @@
     <string name="auth_verification_required">Xác minh email trước khi đăng nhập.</string>
     <string name="auth_preview_title">Email mô phỏng</string>
     <string name="auth_cancel">Hủy</string>
+    <string name="auth_cancel_sign_in">Hủy và quay lại đăng nhập</string>
     <string name="auth_preview_verify">Xác minh email</string>
     <string name="auth_preview_reset">Mở liên kết đặt lại</string>
     <string name="auth_preview_expired">Xem liên kết hết hạn</string>
