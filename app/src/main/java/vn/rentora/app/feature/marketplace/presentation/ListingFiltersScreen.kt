@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
@@ -237,7 +238,7 @@ private fun FilterSection(title: String, summary: String? = null, content: @Comp
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                 Text(
                     summary,
-                    Modifier.weight(1f),
+                    Modifier.widthIn(max = 132.dp),
                     textAlign = TextAlign.End,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

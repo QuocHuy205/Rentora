@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -37,12 +39,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import vn.rentora.app.R
 import vn.rentora.core.designsystem.RentoraButtonKind
 import vn.rentora.core.designsystem.RentoraShapes
+import vn.rentora.core.designsystem.RentoraSizes
 
 @Composable
 internal fun ManagementHouses(state: ManagementUiState, onNavigate: (ManagementDestination) -> Unit) {
@@ -301,9 +306,17 @@ private fun ManagementMemberEditor(member: ManagementMember, onDismiss: () -> Un
 
 @Composable
 private fun MemberPermission(label: Int, checked: Boolean, onChecked: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked, onChecked)
-        Text(stringResource(label), Modifier.clickable { onChecked(!checked) })
+    val title = stringResource(label)
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .toggleable(checked, role = Role.Checkbox, onValueChange = onChecked)
+            .semantics { contentDescription = title },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(RentoraSizes.touchTarget), contentAlignment = Alignment.Center) {
+            Checkbox(checked = checked, onCheckedChange = null)
+        }
+        Text(title, Modifier.clearAndSetSemantics {})
     }
 }
 
