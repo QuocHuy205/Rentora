@@ -41,6 +41,12 @@ Chuỗi `launch`, `savedRooms`, `savedFromAccount`, `revokedNotice` kiểm trạ
 
 Chạy tiếp `transferEvidence` từ phiên người thuê để kiểm chọn ảnh, chờ đối chiếu, chủ trọ ghi nhận thực nhận và đảo khoản có lý do. Sau đó chạy `verificationSubmission` từ Tổng quan chủ trọ để kiểm gửi hồ sơ xác minh. Cả hai pha dùng ảnh tổng hợp của lần `launch` và xóa bản sao trên AVD sau khi chọn.
 
+`transferPdf` chạy cùng luồng với PDF tổng hợp. Từ Tổng quan chủ trọ, `depositLedger` kiểm chặn hoàn quá số dư và ghi nhận hoàn cọc, rồi `depositReversal` kiểm bút toán đảo và đối chiếu hóa đơn riêng. `coldMarketplace` kiểm lỗi tải khi chưa có cache, thử lại và thư viện ảnh. Script khôi phục Wi-Fi và dữ liệu di động sau lượt thử.
+
+Để mở dữ liệu cho trạng thái UI cụ thể, dùng `launch` với `-Scenario` trong bản Debug. Chẳng hạn, chọn `connection-error`, chạy `mockSignIn`, rồi `inboxError` để kiểm thử lại Inbox. Dùng `management-verification-submit-error`, chạy `mockSignIn` và `hostMode`, rồi `verificationRetry` để kiểm giữ form khi gửi lỗi. Gọi `launch` không kèm `-Scenario` để trở về dữ liệu mẫu mặc định.
+
+Chạy `listingDraftPhoto` sau `launch`, `mockSignIn` và `hostMode` để kiểm nháp có ảnh. Dùng `management-listing-expired` ở bước `launch`, rồi chạy `mockSignIn`, `hostMode` và `listingExpired` để kiểm gửi duyệt lại tin hết hạn.
+
 ## Supabase local
 
 Cần Docker Desktop Linux engine hoạt động và Node.js 20 trở lên khi cài CLI qua npm. CLI pin ở **3.5.0**. Cài cục bộ vào thư mục đã được Git ignore.
