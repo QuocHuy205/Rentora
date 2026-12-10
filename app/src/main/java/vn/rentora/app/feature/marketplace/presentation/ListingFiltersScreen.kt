@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -252,10 +253,16 @@ private fun FilterSection(title: String, summary: String? = null, content: @Comp
 @Composable
 private fun RentRangeSlider(filters: ListingFilters, enabled: Boolean, onChange: (ListingFilters) -> Unit) {
     val label = stringResource(R.string.market_rent_slider)
+    // Keep pointer movement continuous while the linked text fields round to whole steps.
+    var draggingRange by remember { mutableStateOf<ClosedFloatingPointRange<Float>?>(null) }
     Column {
         RangeSlider(
-            value = filters.sliderPriceRange(),
-            onValueChange = { onChange(filters.applySliderPriceRange(it)) },
+            value = draggingRange ?: filters.sliderPriceRange(),
+            onValueChange = {
+                draggingRange = it
+                onChange(filters.applySliderPriceRange(it))
+            },
+            onValueChangeFinished = { draggingRange = null },
             modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
             enabled = enabled,
             valueRange = SliderMinRent.toFloat()..SliderOpenMaxRent.toFloat(),
