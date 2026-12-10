@@ -3,11 +3,11 @@ param(
         'launch','mockSignIn','hostMode','market','coldMarketplace','marketFilters','moveInFilter','priceSlider','savedRooms','savedFromAccount','offline','notices','revokedNotice',
         'hostOperationsNotice','revokedOperationsNotice','account','accountSettings','management','memberPermissions','managementWrites','managementEmpty','managementRevoked','managementPartialOperations',
         'previewCosts','listingReview','listingPause','listingDraftPhoto','listingExpired',
-        'verification','verificationSubmission','verificationHistory','verificationRetry','report','connection','chat','inboxUnread',
-        'inboxError','inboxEmpty','chatRevocation','viewingStates','viewingTerminal','requestReview','requestTerminal',
-        'handoff','moveIn','invite','holdExpiry','renewal','checkout',
+        'verification','verificationSubmission','verificationHistory','verificationRetry','report','connection','chat','inboxUnread','noticeBadge',
+        'inboxError','inboxEmpty','chatRevocation','viewingProposal','viewingStates','viewingTerminal','requestReview','requestTerminal',
+        'handoff','moveIn','invite','holdExpiry','renewal','renewalPreview','checkout',
         'externalCheckout','relet','meterCycle','meterReplacement','transferEvidence','transferPdf','depositLedger','depositReversal','settlementRevision','settlementPublish','maintenance',
-        'renterMaintenance','operations','mockEmail',
+        'renterMaintenance','maintenanceVisual','operations','mockEmail',
         'sessionExpiry','widths','deepLinks','adaptivity','opsAdaptivity','keyboard','reducedMotion'
     )]
     [string] $Phase = 'launch',
@@ -297,6 +297,8 @@ switch ($Phase) {
         Tap-Label 'Tài khoản'
         Tap-Label 'Đăng nhập' -Tappable
         Tap-Label 'Tiếp tục với Google'
+        Start-Sleep -Milliseconds 200
+        Capture 'S04-authenticating-393dp'
         $null = Ensure-Visible 'Nguyễn Minh Anh'
         'PASS account mock sign-in'
     }
@@ -304,6 +306,7 @@ switch ($Phase) {
         if ($null -eq (Get-Visible 'Chuyển')) { Tap-Label 'Tài khoản' }
         Tap-Label 'Chuyển'
         $null = Ensure-Visible 'Tổng quan'
+        Capture 'S07-host-dashboard-393dp'
         'PASS host mode opens its dashboard'
     }
     'market' {
@@ -443,7 +446,19 @@ switch ($Phase) {
         Capture 'S06-saved-listing-withdrawn-393dp'
         Tap-Label 'Bỏ lưu'
         $null = Ensure-Visible 'Chưa có phòng nào được lưu'
+        $null = Ensure-Visible 'Tin nhắn' -Tappable
+        $null = Ensure-Visible 'Đang thuê' -Tappable
+        $accountTab = Ensure-Visible 'Tài khoản'
+        if (!$accountTab.SelectSingleNode('ancestor-or-self::node[@selected="true"]')) {
+            throw 'The Account tab should be selected on the empty saved screen'
+        }
         Capture 'S06-saved-rooms-empty-393dp'
+        Tap-Label 'Tin nhắn' -Tappable
+        $null = Ensure-Visible 'Hội thoại'
+        Tap-Label 'Tài khoản' -Tappable
+        Scroll-To 'Phòng đã lưu' -Contains
+        Tap-Label 'Phòng đã lưu' -Contains
+        $null = Ensure-Visible 'Chưa có phòng nào được lưu'
         Tap-Label 'Khám phá phòng ngay'
         $null = Ensure-Visible 'Phòng mới đăng'
         'PASS saved listings preserve an unavailable entry and show the true empty state after removal'
@@ -533,6 +548,7 @@ switch ($Phase) {
         Tap-Label 'Ảnh phòng Studio ban công thoáng' -Contains -Tappable
         $null = Ensure-Visible 'Thư viện ảnh (1)'
         $null = Ensure-Visible 'Tất cả (1)'
+        Capture 'S03-gallery-populated-393dp'
         Tap-Label 'Bếp & Ban công'
         $null = Ensure-Visible 'Chưa có ảnh trong nhóm này.'
         Capture 'S03-gallery-empty-category-393dp'
@@ -560,8 +576,14 @@ switch ($Phase) {
         'PASS mock account, dark preference and host navigation'
     }
     'accountSettings' {
+        Tap-Label 'Giao diện' -Contains -Tappable
+        Tap-Label 'Giao diện Sáng'
+        $null = Ensure-Visible 'Giao diện Sáng'
+        Capture 'S05-appearance-light-393dp'
+        Back
         Tap-Label 'Nguyễn Minh Anh' -Tappable
         $null = Ensure-Visible 'Chỉnh sửa hồ sơ'
+        Capture 'S05-profile-393dp'
         $phoneLabel = 'Số điện thoại liên hệ'
         Tap-FieldBelowLabel $phoneLabel
         Invoke-Adb (@('shell','input','keyevent','123') + @('67')*25) | Out-Null
@@ -578,6 +600,7 @@ switch ($Phase) {
         Scroll-To 'Thông báo'
         Tap-Label 'Thông báo' -Tappable
         $null = Ensure-Visible 'Cài đặt thông báo'
+        Capture 'S05-notification-settings-393dp'
         Tap-Label 'Tin nhắn hội thoại' -Contains -Tappable
         $originalFont = (Invoke-Adb @('shell','settings','get','system','font_scale') | Select-Object -First 1).Trim()
         try {
@@ -599,6 +622,8 @@ switch ($Phase) {
         Back
         Scroll-To 'Quyền riêng tư & Tài khoản'
         Tap-Label 'Quyền riêng tư & Tài khoản'
+        $null = Ensure-Visible 'Yêu cầu xóa tài khoản'
+        Capture 'S05-privacy-and-account-393dp'
         Tap-Label 'Yêu cầu xóa tài khoản'
         $null = Ensure-Visible 'Lưu ý trước khi xóa tài khoản'
         Ensure-Hidden 'Xác nhận xóa tài khoản' -Tappable
@@ -655,6 +680,19 @@ switch ($Phase) {
         Ensure-Hidden 'Không tải được nội dung'
         'PASS first inbox failure shows retry, then loads and restores the list'
     }
+    'noticeBadge' {
+        Tap-Label 'Tin nhắn' -Tappable
+        $null = Ensure-Visible 'Chưa đọc (2)'
+        Tap-Label 'Thông báo, có mục chưa đọc' -Tappable
+        $null = Ensure-Visible 'Đọc hết' -Tappable
+        Tap-Label 'Đọc hết' -Tappable
+        Back
+        $null = Ensure-Visible 'Thông báo' -Tappable
+        $null = Ensure-Visible 'Chưa đọc (2)'
+        Ensure-Hidden 'Thông báo, có mục chưa đọc' -Tappable
+        Capture 'S10-notice-badge-cleared-393dp'
+        'PASS marking notices read clears the bell without changing unread chats'
+    }
     'inboxEmpty' {
         if ($null -ne (Get-Visible 'Chi tiết phòng')) { Back }
         Tap-Label 'Tin nhắn'
@@ -680,6 +718,7 @@ switch ($Phase) {
         Capture 'S10-renter-inbox-393dp'
         Tap-Label 'Chú Minh' -Contains
         $null = Ensure-Visible 'Gửi thất bại'
+        Capture 'S11-renter-chat-failed-393dp'
         Tap-Label 'Thử lại'
         Ensure-Hidden 'Gửi thất bại'
         $null = Ensure-Visible 'Dạ chiều nay 14:30' -Contains
@@ -726,6 +765,12 @@ switch ($Phase) {
         $null = Ensure-Visible 'Nhà & phòng'
         $null = Ensure-Visible 'Danh sách phòng' -Contains
         Capture 'S08-host-properties-393dp'
+        Tap-Label 'Phòng' -Tappable
+        $null = Ensure-Visible 'Thêm phòng mới'
+        $null = Ensure-Visible 'Lưu thông tin phòng'
+        Capture 'S08-room-editor-393dp'
+        Back
+        $null = Ensure-Visible 'Nhà & phòng'
         Scroll-To 'P.204 · Studio' -Contains
         Tap-Label 'P.204 · Studio' -Contains
         $null = Ensure-Visible 'Chi tiết phòng'
@@ -1249,7 +1294,10 @@ switch ($Phase) {
         Tap-Label 'Báo cáo tin'
         $null = Ensure-Visible 'Báo cáo tin đăng'
         $null = Ensure-Visible 'Phòng trọ khép kín yên tĩnh' -Contains
+        $null = Ensure-Visible '3.500.000 đ/tháng · Cầu Giấy'
         Tap-Label 'Hình ảnh hoặc mô tả sai lệch'
+        $null = Ensure-Visible 'Gửi báo cáo' -Tappable
+        Capture 'S21-renter-report-form-393dp'
         Tap-Label 'Gửi báo cáo'
         $null = Ensure-Visible 'Chi tiết báo cáo'
         $null = Ensure-Visible 'Phòng trọ khép kín yên tĩnh' -Contains
@@ -1340,6 +1388,7 @@ switch ($Phase) {
         'PASS renter submits, host approves but cannot create a dossier for allocated P.301, and renter withdraws the same request'
     }
     'requestTerminal' {
+        if ($null -eq (Get-Visible 'Chế độ Cho thuê')) { Tap-Label 'Tổng quan' -Tappable }
         $null = Ensure-Visible 'Tổng quan'
         Tap-Label 'Tin nhắn'
         Tap-Label 'Yêu cầu'
@@ -1358,6 +1407,7 @@ switch ($Phase) {
         Tap-Label 'Trần Quốc Bảo'
         $null = Ensure-Visible 'Yêu cầu thuê Phòng P.302 · Nhà trọ Kim Hoa'
         $null = Ensure-Visible 'Mới gửi'
+        Capture 'S13-host-request-pending-393dp'
         Tap-Label 'Từ chối' -Tappable
         $null = Ensure-Visible 'Bạn muốn từ chối yêu cầu thuê này?'
         Tap-Label 'Từ chối' -Tappable
@@ -1369,9 +1419,28 @@ switch ($Phase) {
         $null = Ensure-Visible 'Đã từ chối'
         'PASS expired P.301 request is read-only and declined P.302 stays declined after Back'
     }
+    'viewingProposal' {
+        Tap-Label 'Tin nhắn'
+        Tap-Label 'Hội thoại'
+        Tap-Label 'Chú Minh' -Contains
+        Tap-Label 'Đề xuất lịch xem phòng' -Tappable
+        $null = Ensure-Visible 'Gửi đề xuất lịch xem'
+        $null = Ensure-Visible '14:30'
+        Capture 'S12-viewing-proposal-393dp'
+        Scroll-To 'Chưa gửi'
+        Capture 'S12-viewing-proposal-preview-393dp'
+        Back
+        Back
+        'PASS the viewing proposal shows available times and an unsent preview'
+    }
     'viewingStates' {
         Tap-Label 'Tin nhắn'
         Tap-Label 'Lịch xem'
+        Scroll-To '14:30 · 07/12/2026' -Contains
+        Tap-Label '14:30 · 07/12/2026' -Contains
+        $null = Ensure-Visible 'Mã lịch #LX-2048'
+        Capture 'S12-host-viewing-pending-393dp'
+        Back
         Scroll-To '18:45' -Contains
         Tap-Label '18:45' -Contains
         $null = Ensure-Visible 'Mã lịch #LX-2042'
@@ -1441,6 +1510,8 @@ switch ($Phase) {
         Tap-Label 'Hóa đơn'
         $null=Ensure-Visible 'Hóa đơn' -Contains
         Capture 'S17-host-invoices-dark-393dp'
+        Scroll-To 'Sổ tiền cọc riêng'
+        Capture 'S17-invoices-separate-deposit-393dp'
         'PASS host dashboard to lease detail and invoices'
     }
     'moveIn' {
@@ -1468,6 +1539,7 @@ switch ($Phase) {
         $null = Ensure-Visible 'Người thuê đã xác nhận bàn giao'
         $null = Ensure-Visible 'Đã ghi nhận chỉ số điện, nước ban đầu'
         $null = Ensure-Visible 'Chưa đủ điều kiện bàn giao'
+        Capture 'S15-host-handover-checklist-393dp'
         Scroll-To 'Xác nhận đã bàn giao chìa khóa và tiền cọc'
         Tap-Label 'Xác nhận đã bàn giao chìa khóa và tiền cọc'
         Tap-Label 'Xác nhận bàn giao'
@@ -1552,6 +1624,7 @@ switch ($Phase) {
         Scroll-To 'Gia hạn'
         Tap-Label 'Gia hạn'
         $null = Ensure-Visible 'Gia hạn kỳ thuê'
+        Capture 'S19-host-renewal-before-send-393dp'
         Tap-Label 'Gửi đề xuất gia hạn'
         Tap-Label 'Ngày cuối kỳ (YYYY-MM-DD)' -Contains
         Invoke-Adb @('shell','input','text','2027-12-14') | Out-Null
@@ -1580,6 +1653,28 @@ switch ($Phase) {
         $null = Ensure-Visible 'Phiên bản v1.1'
         Capture 'S19-renewal-history-393dp'
         'PASS host proposes and renter accepts version two on the same lease while version one remains available'
+    }
+    'renewalPreview' {
+        if ($null -eq (Get-Visible 'Chế độ Cho thuê')) { Tap-Label 'Tổng quan' -Tappable }
+        $null = Ensure-Visible 'Tổng quan'
+        Scroll-To 'Hồ sơ thuê'
+        Tap-Label 'Hồ sơ thuê'
+        Scroll-To 'Lê Văn Hùng · P.302' -Contains
+        Tap-Label 'Lê Văn Hùng · P.302' -Contains
+        Scroll-To 'Gia hạn'
+        Tap-Label 'Gia hạn'
+        $null = Ensure-Visible 'Gia hạn kỳ thuê'
+        $remaining = (Get-Tree).SelectNodes('//node[@text]') | Where-Object { $_.text -match '^Còn \d+ ngày$|^Kết thúc hôm nay$' }
+        if (!$remaining) { throw 'Current P.302 agreement did not show its remaining time' }
+        Scroll-To 'Mới · v1.3'
+        $null = Ensure-Visible 'Kỳ mới bắt đầu ngày 01/01/2027.'
+        $null = Ensure-Visible 'Tiền thuê hiện tại 3.800.000 đ/tháng · Cọc hiện tại 3.800.000 đ'
+        Capture 'S19-host-renewal-P302-before-send-393dp'
+        Back
+        Back
+        Back
+        $null = Ensure-Visible 'Tổng quan'
+        'PASS renewal shows the remaining time and current terms before any proposal is sent'
     }
     'checkout' {
         if ($null -ne (Get-Visible 'Kỳ thuê đã kích hoạt')) {
@@ -2088,6 +2183,17 @@ switch ($Phase) {
         Capture 'S19-renter-settlement-v2-confirmed-393dp'
         'PASS the host preserves the old settlement in history, and the renter confirms version two with the updated separate deposit'
     }
+    'maintenanceVisual' {
+        $null = Ensure-Visible 'Tổng quan'
+        Scroll-To 'Bảo trì'
+        Tap-Label 'Bảo trì' -Tappable
+        $null = Ensure-Visible 'Yêu cầu bảo trì'
+        $null = Ensure-Visible 'Vòi nước nhà tắm bị rò' -Contains
+        Capture 'S18-host-maintenance-list-393dp'
+        Back
+        $null = Ensure-Visible 'Tổng quan'
+        'PASS host maintenance list shows the existing tickets and returns to the dashboard'
+    }
     'maintenance' {
         if ($null -ne (Get-Visible 'Điện nước & Kỳ thu')) { Back }
         $null = Ensure-Visible 'Tổng quan'
@@ -2269,8 +2375,11 @@ switch ($Phase) {
         Invoke-Adb @('shell','am','force-stop',$package) | Out-Null
         Invoke-Adb @('shell','am','start','-W','-n',$activity) | Out-Null
         Tap-Label 'Tài khoản'
+        $null = Ensure-Visible 'Đăng nhập Rentora'
+        Capture 'S05-guest-393dp'
         Tap-Label 'Tạo tài khoản mới'
         $null = Ensure-Visible 'Tạo tài khoản'
+        Capture 'S04-signup-393dp'
         Tap-Label 'ten@example.com' -Contains
         Invoke-Adb @('shell','input','text',$email) | Out-Null
         Back
@@ -2279,6 +2388,7 @@ switch ($Phase) {
         Back
         Tap-Label 'Tạo tài khoản' -Tappable
         $null = Ensure-Visible 'Kiểm tra hộp thư'
+        Capture 'S04-check-verification-mail-393dp'
         Back
         $null = Ensure-Visible 'Chào mừng trở lại'
         Tap-Label 'Đóng và tiếp tục khám phá'
@@ -2297,8 +2407,15 @@ switch ($Phase) {
         Tap-Label 'Xác minh email'
         $null = Ensure-Visible 'Xác minh email thành công'
         Capture 'S04-mock-email-verified-393dp'
-        Tap-Label 'Đăng nhập ngay'
+        $null = Ensure-Visible 'Đăng nhập ngay' -Tappable
+        Tap-Label 'Bắt đầu khám phá' -Tappable
+        $null = Ensure-Visible 'Phòng mới đăng'
+        Ensure-Hidden 'Tin nhắn' -Tappable
+        Tap-Label 'Tài khoản' -Tappable
+        Tap-Label 'Đăng nhập' -Tappable
         Tap-Label 'Quên mật khẩu?'
+        $null = Ensure-Visible 'Gửi liên kết'
+        Capture 'S04-forgot-password-393dp'
         if ($null -eq (Get-Visible $email -Contains)) {
             Tap-Label 'ten@example.com' -Contains
             Invoke-Adb @('shell','input','text',$email) | Out-Null
@@ -2308,10 +2425,12 @@ switch ($Phase) {
         Tap-Label 'Mở ứng dụng email'
         Tap-Label 'Xem liên kết hết hạn'
         $null = Ensure-Visible 'Liên kết đã hết hạn'
+        Capture 'S04-expired-link-393dp'
         Tap-Label 'Gửi lại liên kết mới'
         Tap-Label 'Mở ứng dụng email'
         Tap-Label 'Mở liên kết đặt lại'
         $null = Ensure-Visible 'Mật khẩu mới'
+        Capture 'S04-new-password-393dp'
         Tap-Label 'Nhập mật khẩu mới' -Contains
         Invoke-Adb @('shell','input','text',$samplePassword) | Out-Null
         Back

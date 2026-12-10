@@ -47,6 +47,8 @@ Chạy tiếp `transferEvidence` từ phiên người thuê để kiểm chọn 
 
 Chạy `listingDraftPhoto` sau `launch`, `mockSignIn` và `hostMode` để kiểm nháp có ảnh. Dùng `management-listing-expired` ở bước `launch`, rồi chạy `mockSignIn`, `hostMode` và `listingExpired` để kiểm gửi duyệt lại tin hết hạn.
 
+Các pha `viewingProposal`, `noticeBadge`, `maintenanceVisual` và `renewalPreview` chụp và kiểm bổ sung trạng thái W1. Xem kết quả **UI IMPLEMENTATION COMPLETE**, bảng đối chiếu 47 frame và đường dẫn bằng chứng trong [tiến độ triển khai](RENTORA_IMPLEMENTATION_PROGRESS.md#đối-chiếu-47-frame-w1).
+
 ## Supabase local
 
 Cần Docker Desktop Linux engine hoạt động và Node.js 20 trở lên khi cài CLI qua npm. CLI pin ở **3.5.0**. Cài cục bộ vào thư mục đã được Git ignore.

@@ -15,13 +15,13 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | S01 Khám phá và tìm kiếm | `40:1353`, `48:3090`, `48:2943` | MOCK FUNCTIONAL | Có khung chờ tải lần đầu. AVD đã kiểm lỗi khi chưa có dữ liệu, giữ danh sách khi mất mạng nếu còn cache, thử lại, bộ lọc rỗng và khôi phục vị trí cuộn khi quay lại từ chi tiết. |
 | S02 Bộ lọc và địa bàn | `40:1237` | MOCK FUNCTIONAL | AVD kiểm khoảng giá sai, Đặt lại, giữ và bỏ ngày vào ở. Chọn Dưới 3 triệu đồng bộ hai ô với thanh trượt W1. Kéo đầu trên đến `12 tr+` bỏ giá tối đa và trả đủ bốn phòng mẫu. Dùng danh sách theo quyết định bản đồ OD-01a. |
 | S03 Chi tiết phòng và ảnh | `40:1102`, `40:1061` | MOCK FUNCTIONAL | Chi tiết, thư viện, xem ảnh lớn, phí cố định/ước tính, cọc riêng và tác vụ qua auth gate. AVD đã kiểm tin thiếu ảnh, nhóm ảnh trống, lỗi tải rồi thử lại, link tin không khả dụng và quay về đúng vị trí danh sách. |
-| S04 Authentication | `40:299`, `41:1482`, `41:1551`, `41:1583`, `41:1615`, `41:1651`, `48:3165`, `48:3219`, `48:3234`, `49:3290` | MOCK FUNCTIONAL | Đăng nhập, đăng ký, hộp thư mẫu, xác minh, đặt lại mật khẩu, liên kết và phiên hết hạn. AVD đã kiểm đóng luồng đăng ký rồi mở lại vẫn yêu cầu xác minh email. Hosted Email Auth E2E thuộc giai đoạn Authentication. |
-| S05 Tài khoản | `40:375`, `48:3002`, `48:2780`, `48:2817`, `48:2860`, `48:2907`, `48:3059` | UI IMPLEMENTED | Guest và tài khoản mẫu, hồ sơ, giao diện, thông báo, quyền riêng tư, chuyển chế độ và yêu cầu xóa. AVD đã kiểm số điện thoại không hợp lệ chặn lưu, số hợp lệ được giữ, tùy chọn thông báo giữ khi Android tạo lại UI và yêu cầu xóa cần xác nhận. |
-| S06 Phòng đã lưu | `40:162`, `48:3177` | MOCK FUNCTIONAL | AVD đã kiểm lỗi tải khi chưa có cache, diện tích và thời điểm vào ở, biểu tượng và tác vụ bỏ lưu của tin không còn khả dụng, cùng trạng thái rỗng. Nút Khám phá về chế độ tìm phòng khi mở từ Tài khoản chủ trọ. |
+| S04 Authentication | `40:299`, `41:1482`, `41:1551`, `41:1583`, `41:1615`, `41:1651`, `48:3165`, `48:3219`, `48:3234`, `49:3290` | MOCK FUNCTIONAL | AVD kiểm đăng ký, xác minh, liên kết hết hạn, gửi lại, đặt lại mật khẩu và hết phiên. Sau xác minh, nút chính **Bắt đầu khám phá** mở chế độ khách, và **Đăng nhập ngay** vẫn có sẵn. Hosted Email Auth E2E thuộc giai đoạn Authentication. |
+| S05 Tài khoản | `40:375`, `48:3002`, `48:2780`, `48:2817`, `48:2860`, `48:2907`, `48:3059` | MOCK FUNCTIONAL | Đã đối chiếu màn khách, tài khoản đã đăng nhập, hồ sơ, giao diện, thông báo, quyền riêng tư và xác nhận xóa. AVD chặn số điện thoại không hợp lệ, giữ số đã lưu và công tắc thông báo qua lần tạo lại UI. |
+| S06 Phòng đã lưu | `40:162`, `48:3177` | MOCK FUNCTIONAL | AVD kiểm lỗi tải, diện tích/ngày vào ở, tin không còn khả dụng và trạng thái trống. Màn trống ở chế độ người thuê hiển thị thanh điều hướng với Tài khoản được chọn. Đã kiểm chuyển sang Tin nhắn, mở lại từ Tài khoản và giữ đúng đường quay về khi mở từ chế độ chủ trọ. |
 | S07 Tổng quan chủ trọ | `40:876` | MOCK FUNCTIONAL | Tổng quan, chọn nhà, chỉ số và tác vụ theo phạm vi. KPI thay đổi khi phòng trả được xác nhận. AVD đã kiểm tài khoản chưa có nhà có nút tạo nhà và phạm vi đã thu hồi hiện thông báo từ chối truy cập. |
 | S08 Nhà và phòng | `40:487`, `40:697` | MOCK FUNCTIONAL | AVD kiểm tạo, sửa, lọc, lưu trữ và chặn lưu trữ khi còn người thuê. Hộp quyền thành viên có đúng một nút có nhãn và trạng thái cho mỗi quyền. Sau trả phòng, P.301 về Trống và có thể tạo hồ sơ nháp mới. |
 | S09 Tin đăng | `40:605`, `40:787` | MOCK FUNCTIONAL | AVD đã kiểm xem trước, mở lại nháp P.209 còn đúng tiêu đề và ảnh bìa, gửi duyệt lại P.208 bị từ chối và P.207 hết hạn, cùng tạm ẩn P.301. Danh sách chọn hiện mã phòng kèm tên nhà và bản xem trước dùng chung bảng chi phí với S03. |
-| S10 Inbox | `40:214` | MOCK FUNCTIONAL | AVD kiểm ba tab trống, lỗi tải và thử lại, Back giữ đúng tab, bộ lọc chưa đọc vẫn giữ khi đổi tab. JVM kiểm số chưa đọc tách riêng theo vai trò. |
+| S10 Inbox | `40:214` | MOCK FUNCTIONAL | AVD kiểm ba tab trống, thử lại sau lỗi, Back và giữ bộ lọc. Chuông hiện chấm theo thông báo chưa đọc của chế độ hiện tại và đọc hết thông báo làm mất chấm, giữ nguyên bộ đếm hội thoại. |
 | S11 Hội thoại | `40:80` | MOCK FUNCTIONAL | AVD đã kiểm gửi lại tin lỗi, gửi tin mới, hội thoại đóng chỉ đọc và thu hồi quyền ngay khi đang mở. Khi thu hồi, màn hình ẩn nội dung, tác vụ và bản nháp, đồng thời mục trao đổi biến mất khỏi Inbox. |
 | S12 Lịch xem | `40:2`, `41:2079` | MOCK FUNCTIONAL | Đề xuất giờ, xác nhận, đổi lịch, hủy, xung đột, hoàn thành, vắng mặt và hết hạn. AVD kiểm giờ trùng giữ đề xuất, vắng mặt và hết hạn bỏ thao tác cũ. Lịch đã xác nhận hủy được và giữ trạng thái khi quay lại danh sách. |
 | S13 Yêu cầu thuê | `41:1952`, `41:2135` | MOCK FUNCTIONAL | AVD kiểm gửi, duyệt, rút, từ chối, hết hạn và chặn tạo hồ sơ cho phòng còn phân bổ. JVM kiểm từ chối quyết định dựa trên trạng thái cũ. |
@@ -30,9 +30,9 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | S16 Điện nước và kỳ thu | `41:2342` | MOCK FUNCTIONAL | AVD chặn chỉ số thấp hơn hiện tại, giữ mốc đầu kỳ qua nhiều lần nhập và chuyển mốc sau phát hành. Khi thay công tơ P.302, cùng kỳ giữ 20 kWh ở đồng hồ cũ và tính riêng 10 kWh từ mốc 0 ở đồng hồ mới. JVM kiểm cả trùng kỳ và hóa đơn nháp. |
 | S17 Hóa đơn, khoản thu và tiền cọc | `41:1677` | MOCK FUNCTIONAL | AVD đã kiểm báo chuyển tiền với cả ảnh và PDF mẫu, chủ trọ thấy loại chứng từ, ghi nhận thực nhận và đảo khoản có lý do. Sổ cọc chặn hoàn quá dư, ghi phương thức và đảo qua bút toán riêng. JVM kiểm quyền, số dư và việc gửi lặp. Bản mẫu giữ loại chứng từ trong hồ sơ chờ đối chiếu. |
 | S18 Bảo trì | `41:1800` | MOCK FUNCTIONAL | AVD kiểm người thuê giữ bản nháp sau khi đóng trình chọn ảnh, đính kèm ảnh, thấy ảnh trên phiếu đã gửi và hủy kèm lý do. Chủ trọ tiếp nhận, xử lý, phản hồi, hoàn thành, mở lại rồi đóng phiếu. Ca JVM từ chối thao tác trên phiên bản cũ và hồ sơ ngoài phạm vi. |
-| S19 Gia hạn, trả phòng và đối soát | `43:8`, `41:1876`, `43:84` | MOCK FUNCTIONAL | AVD kiểm ngày trả phòng định dạng Việt Nam, chỉ số cuối kỳ P.301, công nợ và cọc riêng trước khi gửi theo AC-11. Đã kiểm lịch sử gia hạn, căn cứ khách ngoài và đề xuất lần 2 sau thay đổi cọc, với dữ liệu lần 1 còn nguyên trong lịch sử. |
+| S19 Gia hạn, trả phòng và đối soát | `43:8`, `41:1876`, `43:84` | MOCK FUNCTIONAL | Trước khi gửi gia hạn P.302, hiện số ngày còn lại, phiên bản kế tiếp, ngày kỳ mới và giá thuê/cọc hiện tại. AVD kiểm ngày trả phòng định dạng Việt Nam, chỉ số cuối kỳ, hai số dư riêng theo AC-11, căn cứ khách ngoài và lịch sử các phiên bản đối soát. |
 | S20 Thông báo | `41:2008` | MOCK FUNCTIONAL | Inbox cá nhân, đánh dấu đã đọc, mở hóa đơn, bảo trì và bàn giao tại đúng bản ghi. AVD đã kiểm thông báo hội thoại cũ và thông báo P.302 bị chặn khi quyền tương ứng bị thu hồi. Chủ trọ giữ grant tài chính mở đúng hóa đơn P.302. |
-| S21 Báo cáo và xác minh | `40:1009`, `49:3248` | MOCK FUNCTIONAL | Người thuê gửi báo cáo và mở lại đúng tin, lý do trong Tài khoản. AVD kiểm chọn hoặc hủy chọn chứng từ, gửi lỗi rồi thử lại, nộp lại hồ sơ hết hạn và phân biệt Cần bổ sung, Đã xác minh và Đã thu hồi theo từng nhà. |
+| S21 Báo cáo và xác minh | `40:1009`, `49:3248` | MOCK FUNCTIONAL | Form báo cáo hiện đúng tin, giá thuê và khu vực công khai. AVD kiểm gửi và mở đúng tin/lý do từ lịch sử, hủy hoặc chọn chứng từ xác minh, thử lại khi gửi lỗi, nộp lại hồ sơ hết hạn và trạng thái theo từng nhà. |
 | S22 Tác vụ moderator | Chưa có frame công khai cho ứng dụng | NOT STARTED | Queue/case, chứng cứ, step-up và audit là contract kiểm duyệt trong giai đoạn backend. Phạm vi MVP không có phân hệ moderator công khai hoặc Admin Web hoàn chỉnh. |
 
 ## Checkpoint bàn giao
@@ -40,14 +40,14 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | Checkpoint | Trạng thái | Bằng chứng hoặc điều kiện hoàn tất |
 | --- | --- | --- |
 | 1. Project & Figma Audit | Hoàn thành lượt kiểm kê | Đã đối chiếu mã nền tảng, tài liệu và W1. Bảng S01–S22 ghi phạm vi và khoảng trống. |
-| 2. Design System Implementation | Đang triển khai | Có theme sáng/tối, Inter cục bộ, token, biểu tượng, nút, trường, phản hồi và thanh điều hướng dùng chung trong `:core:designsystem`. Có Compose Preview cho Khám phá và Tài khoản khách. Rà tiếp các thành phần chuyên biệt và biến thể trợ năng. |
+| 2. Design System Implementation | Hoàn thành phạm vi UI | Theme sáng/tối, Inter, token, biểu tượng, nút, trường, phản hồi, thanh điều hướng và rail dùng chung qua `:core:designsystem`. AVD kiểm thành phần ở các chiều rộng, cỡ chữ và chế độ trợ năng nêu bên dưới. |
 | 3. MVP 1 UI Implementation | Đã triển khai | S01–S09 và S21 có đủ màn trong phạm vi UI. AVD đã chạy luồng tìm phòng, xác thực mô phỏng, lưu, quản lý tin và xác minh. |
 | 4. MVP 2 UI Implementation | Đã triển khai | S10–S13 và S20 có đủ màn trong phạm vi UI. AVD kiểm luồng cả hai vai trò, lỗi và quyền truy cập khi quay lại từ thông báo. |
 | 5. MVP 3 UI Implementation | Đã triển khai | S14–S19 có đủ màn trong phạm vi UI. AVD kiểm luồng chính và các trạng thái nghiệp vụ mẫu nêu trong bảng. |
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
-| 7. UI Quality Assurance | Kiểm một phần | Đã chạy trên AVD ở chế độ sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130% và tắt hiệu ứng. TalkBack đã đọc tên điều khiển Khám phá, áp dụng bộ lọc Cầu Giấy và bật rồi hủy một quyền trên hộp quyền thành viên. |
-| 8. UI Implementation Complete | Chưa chốt | Các luồng mẫu trọng yếu đã chạy trên AVD. Còn rà trực quan các biến thể W1 chưa có ảnh đối chiếu và hoàn tất lượt tổng hợp nghiệm thu. |
-| 9. Database & Backend Implementation | Chưa bắt đầu | Sau checkpoint 8. Ở migration đầu tiên, đối chiếu quyền mặc định của `public` và explicit grants cho các contract `api`. Test local trước Hosted Dev. |
+| 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
+| 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
+| 9. Database & Backend Implementation | Chưa bắt đầu | Ở migration đầu tiên, đối chiếu quyền mặc định của `public` và explicit grants cho các contract `api`. Test local trước Hosted Dev. |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -95,3 +95,19 @@ Ngày 08–10/12/2026, `Rentora_Validation_API_33` và AVD thử nghiệm tạm 
 | Gradle | `:app:assembleDebug`, `:app:testDebugUnitTest`, `:app:lintDebug` và `:app:compileReleaseKotlin` đều qua. Lint có 0 lỗi và 23 cảnh báo. |
 
 Ảnh được lưu tại `.rentora-local/ui-evidence/`. Đã đối chiếu Khám phá, kết quả tìm kiếm, bộ lọc giá, đăng nhập, hồ sơ tài khoản, giao diện, Phòng đã lưu, Tổng quan chủ trọ, quản lý tin, hộp thư và hội thoại, lịch xem, yêu cầu thuê, hồ sơ, bàn giao, hóa đơn, điện nước, bảo trì, trả phòng, thông báo và lịch sử báo cáo với W1. Form yêu cầu thuê giữ ảnh, các trường và nút gửi theo W1, đồng thời cho thông báo giữ phòng xuống dòng theo chiều rộng. Thông báo chủ trọ giữ cách nhóm, biểu tượng và chỉ báo chưa đọc, đồng thời có thêm phiếu chuyển khoản P.302 theo dữ liệu mẫu. Lịch sử báo cáo giữ ba thẻ W1 và thêm báo cáo vừa gửi.
+
+## Đối chiếu 47 frame W1
+
+Bộ ảnh `.rentora-local/ui-evidence/w1-reference/compare-01.png` đến `compare-16.png` ghép từng frame W1 với ảnh màn tương ứng từ AVD. Tên cảnh trong ảnh trùng với dấu `CAPTURE` của các lượt chạy `ui-w1-*.txt`. Các màn dài còn có ảnh sau khi cuộn, gồm phần xem trước lịch, nhóm phí và sổ cọc riêng.
+
+| Nhóm | Số frame | Ảnh đối chiếu | Cảnh đã đối chiếu |
+| --- | ---: | --- | --- |
+| S01–S03 | 6 | 01–02 | Khám phá, rỗng, kết quả, bộ lọc, chi tiết và thư viện ảnh có dữ liệu. |
+| S04 | 10 | 03–06 | Đăng nhập, đăng ký, quên mật khẩu, hộp thư xác minh, đặt mật khẩu, kết quả đổi mật khẩu, đang xác thực, link hết hạn, phiên hết hạn và xác minh thành công. |
+| S05–S06 | 9 | 06–09 | Tài khoản, khách, hồ sơ, giao diện, thông báo, quyền riêng tư, xác nhận xóa, danh sách lưu và trạng thái lưu trống. |
+| S07–S09 | 5 | 09–10 | Tổng quan, danh sách nhà/phòng, form thêm phòng, danh sách tin và soạn tin. |
+| S10–S13 | 6 | 11–12 | Inbox có dữ liệu, hội thoại gửi lỗi, đề xuất lịch, lịch chờ xác nhận, form yêu cầu và yêu cầu mới gửi. |
+| S14–S19 | 8 | 13–15 | Hồ sơ thuê, điều khoản và bàn giao, kỳ điện nước, hóa đơn và cọc, bảo trì, gia hạn, trả phòng và đối soát. |
+| S20–S21 | 3 | 15–16 | Thông báo, form báo cáo và lịch sử báo cáo. |
+
+Số liệu theo dữ liệu mẫu và thời điểm thử, gồm số ảnh, KPI, hạn hợp đồng và giờ còn chọn được. Android giữ thanh hệ thống, cỡ vùng chạm theo thành phần dùng chung và xuống dòng nội dung dài. Phòng đã lưu dùng thanh tiêu đề chung. Trạng thái trống ở chế độ người thuê hiển thị bốn tab với Tài khoản được chọn, và có thể điều hướng qua các tab như W1. Các hành động xác nhận giữ điều kiện nghiệp vụ, gồm yêu cầu xác nhận xóa tài khoản và hai khoản cọc/công nợ riêng theo AC-11.
