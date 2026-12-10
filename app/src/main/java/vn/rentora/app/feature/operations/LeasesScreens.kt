@@ -95,7 +95,7 @@ internal fun LeaseAndMaintenanceScreen(
     onClaimInvite: (String) -> String?,
 ) {
     when (page) {
-        OperationsPage.Leases -> LeaseList(state.leases, host, onNavigate, onAction)
+        OperationsPage.Leases -> LeaseList(state, host, onNavigate, onAction, onBack)
         OperationsPage.LeaseDetail -> LeaseDetails(state.lease, host, canSeeFinance, onNavigate, onBack)
         OperationsPage.AddLease -> AddLease(state.feedback, host, onAction, onBack)
         OperationsPage.Invite -> LeaseInvite(state, host, onNavigate, onAction, onBack, onClaimInvite)
@@ -114,12 +114,14 @@ private enum class LeaseFilter { All, Handover, External, History }
 
 @Composable
 private fun LeaseList(
-    leases: List<OperationLease>,
+    state: OperationsUiState,
     host: Boolean,
     onNavigate: (OperationsPage) -> Unit,
     onAction: (OperationsAction) -> Unit,
+    onBack: () -> Unit,
 ) {
     var filter by rememberSaveable { mutableStateOf(LeaseFilter.All) }
+    val leases = state.leases
     val current = leases.filter { it.status != LeaseStatus.Ended }
     val history = leases.filter { it.status == LeaseStatus.Ended }
     val handover = current.filter { it.status == LeaseStatus.AwaitingHandover }
@@ -140,7 +142,7 @@ private fun LeaseList(
 
     LeaseFrame(
         title = if (host) R.string.ops_lease_title else R.string.ops_lease_renter_tab,
-        onBack = null,
+        onBack = onBack.takeIf { host },
         actions = {
             if (host) LeaseTopAction(R.string.ops_lease_create) { onNavigate(OperationsPage.AddLease) }
         },
@@ -160,7 +162,11 @@ private fun LeaseList(
                 onAction(OperationsAction.SelectLease(lease.id))
                 onNavigate(destination)
             }
-            LeaseListCard(lease = lease, host = host, onOpen = ::open)
+            val agreementVersion = if (host && lease.status == LeaseStatus.Active) state.currentAgreementFor(lease)?.version else null
+            val hold = if (host && lease.status == LeaseStatus.AwaitingHandover) {
+                state.leaseHolds.lastOrNull { it.leaseId == lease.id }
+            } else null
+            LeaseListCard(lease, host, agreementVersion, hold, onOpen = ::open)
         }
         if (!host && filter == LeaseFilter.All) {
             LeaseAction(R.string.ops_lease_invite_redeem, kind = RentoraButtonKind.Outlined) {
@@ -171,7 +177,13 @@ private fun LeaseList(
 }
 
 @Composable
-private fun LeaseListCard(lease: OperationLease, host: Boolean, onOpen: (OperationsPage) -> Unit) {
+private fun LeaseListCard(
+    lease: OperationLease,
+    host: Boolean,
+    agreementVersion: Int?,
+    hold: OperationLeaseHold?,
+    onOpen: (OperationsPage) -> Unit,
+) {
     val waiting = lease.status == LeaseStatus.AwaitingHandover
     val pendingTerms = lease.status == LeaseStatus.PendingTerms
     val active = lease.status == LeaseStatus.Active
@@ -203,8 +215,17 @@ private fun LeaseListCard(lease: OperationLease, host: Boolean, onOpen: (Operati
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                if (waiting) LeaseSecondary(stringResource(R.string.ops_lease_pending_handover))
-                else Text(stringResource(R.string.ops_lease_monthly_rent, leaseMoney(lease.rent)), style = MaterialTheme.typography.labelLarge)
+                if (waiting) {
+                    LeaseSecondary(stringResource(R.string.ops_lease_pending_handover))
+                    when (hold?.status) {
+                        LeaseHoldStatus.Confirmed -> LeaseSecondary(stringResource(R.string.ops_lease_hold_confirmed, lease.room))
+                        LeaseHoldStatus.Held -> LeaseSecondary(stringResource(R.string.ops_lease_hold_deadline, HoldDeadlineDisplay.format(hold.expiresAt)))
+                        else -> Unit
+                    }
+                } else {
+                    Text(stringResource(R.string.ops_lease_monthly_rent, leaseMoney(lease.rent)), style = MaterialTheme.typography.labelLarge)
+                    agreementVersion?.let { LeaseSecondary(stringResource(R.string.ops_lease_version, it)) }
+                }
             }
             val (label, destination) = when {
                 waiting -> R.string.ops_lease_handover to OperationsPage.Handover

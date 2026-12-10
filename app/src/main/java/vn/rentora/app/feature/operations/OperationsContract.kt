@@ -318,7 +318,7 @@ sealed interface OperationsAction {
     data class ScheduleCheckout(val leaseId: String, val expectedVersion: Int) : OperationsAction
     data class AcknowledgeCheckout(val leaseId: String, val expectedVersion: Int) : OperationsAction
     data class FinishOccupancy(val leaseId: String, val expectedVersion: Int, val handoverComplete: Boolean, val externalEvidence: String? = null) : OperationsAction
-    data class PrepareSettlement(val leaseId: String) : OperationsAction
+    data class PrepareSettlement(val leaseId: String, val expected: SettlementSnapshot? = null) : OperationsAction
     data class ConfirmSettlement(val leaseId: String, val expected: SettlementSnapshot) : OperationsAction
     data class RecordExternalSettlement(val leaseId: String, val expected: SettlementSnapshot, val evidence: String) : OperationsAction
     data object DismissFeedback : OperationsAction

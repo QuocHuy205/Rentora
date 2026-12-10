@@ -156,7 +156,7 @@ internal fun reduceOperations(
         is OperationsAction.AcknowledgeCheckout -> if (host) state.failure(OperationFeedback.AccessDenied)
         else state.acknowledgeCheckout(scope.lease, action, now)
         is OperationsAction.FinishOccupancy -> state.finishOccupancy(action, now)
-        is OperationsAction.PrepareSettlement -> state.prepareSettlement(action.leaseId)
+        is OperationsAction.PrepareSettlement -> state.prepareSettlement(action.leaseId, action.expected)
         is OperationsAction.ConfirmSettlement -> {
             val target = scope.lease?.takeIf { !host && it.id == action.leaseId && it.linked }
             if (target == null) state.failure(OperationFeedback.AccessDenied) else state.confirmSettlement(target, action.expected)

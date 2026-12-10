@@ -59,6 +59,7 @@ internal fun LifecycleScreen(
     onNavigate: (OperationsPage) -> Unit,
     onAction: (OperationsAction) -> Unit,
     onBack: () -> Unit,
+    checkoutReadings: Map<MeterKind, Int>,
 ) {
     val lease = state.lease
     val title = stringResource(when (page) {
@@ -74,9 +75,13 @@ internal fun LifecycleScreen(
     val checkout = state.checkout
     val settlement = state.settlement
     val ledgerRevision = state.ledgerRevisions[lease?.id] ?: 0
+    val needsSettlement = settlement == null || settlement.ledgerRevision != ledgerRevision
+    val settlementPreview = lease?.takeIf {
+        page == OperationsPage.Settlement && host && it.status == LeaseStatus.Ended && needsSettlement
+    }?.let { state.previewSettlement(it.id) }
     var wantsCheckout by rememberSaveable(lease?.id) { mutableStateOf(false) }
     var inspected by rememberSaveable(lease?.id, checkout?.version, host) { mutableStateOf(false) }
-    var readings by rememberSaveable(lease?.id, checkout?.version, host) { mutableStateOf(false) }
+    var readings by rememberSaveable(lease?.id, checkout?.version, host, checkoutReadings) { mutableStateOf(false) }
     var keysReturned by rememberSaveable(lease?.id, checkout?.version, host) { mutableStateOf(false) }
     var recordExternalCheckout by rememberSaveable(lease?.id, checkout?.version) { mutableStateOf(false) }
     var recordExternalSettlement by rememberSaveable(lease?.id, settlement?.version, ledgerRevision) { mutableStateOf(false) }
@@ -137,12 +142,11 @@ internal fun LifecycleScreen(
                                     }
                                 }
                                 OperationsPage.Settlement -> {
-                                    val needsPreparation = settlement == null || settlement.ledgerRevision != ledgerRevision
-                                    if (needsPreparation && host && lease.status == LeaseStatus.Ended) {
+                                    if (settlementPreview != null) {
                                         LifecycleButton(R.string.operations_prepare_settlement) {
-                                            onAction(OperationsAction.PrepareSettlement(lease.id))
+                                            onAction(OperationsAction.PrepareSettlement(lease.id, settlementPreview))
                                         }
-                                    } else if (settlement != null && !settlement.confirmed && !needsPreparation) {
+                                    } else if (settlement != null && !settlement.confirmed && !needsSettlement) {
                                         if (!host && lease.linked) LifecycleButton(R.string.operations_confirm_settlement) {
                                             onAction(OperationsAction.ConfirmSettlement(lease.id, settlement))
                                         } else if (host && !lease.linked) LifecycleButton(R.string.operations_record_external_settlement) {
@@ -185,7 +189,8 @@ internal fun LifecycleScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                         Text(stringResource(R.string.operations_checkout_checklist), style = MaterialTheme.typography.titleLarge)
                         if (checkout != null) {
-                            Text(stringResource(R.string.operations_checkout_date, checkout.date))
+                            val dateLabel = parseOperationDate(checkout.date)?.operationDateLabel() ?: checkout.date
+                            Text(stringResource(R.string.operations_checkout_date, dateLabel))
                             if (checkout.note.isNotBlank()) Text(checkout.note, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (status == CheckoutStatus.Scheduled && lease.linked) {
@@ -193,7 +198,7 @@ internal fun LifecycleScreen(
                         }
                         if (status == CheckoutStatus.Scheduled && host) {
                             ChecklistRow(R.string.operations_inspect_room, inspected) { inspected = it }
-                            ChecklistRow(R.string.operations_close_readings, readings) { readings = it }
+                            ChecklistRow(R.string.operations_close_readings, readings, checkoutReadingLabel(checkoutReadings)) { readings = it }
                             ChecklistRow(R.string.operations_recover_keys, keysReturned) { keysReturned = it }
                         } else {
                             Text(stringResource(when (status) {
@@ -207,7 +212,9 @@ internal fun LifecycleScreen(
                             }
                         }
                     }
-                    OperationsPage.Settlement -> SettlementSummary(settlement, lease, ledgerRevision, state.settlementHistory[lease.id].orEmpty())
+                    OperationsPage.Settlement -> SettlementSummary(
+                        settlement, lease, ledgerRevision, state.settlementHistory[lease.id].orEmpty(), settlementPreview,
+                    )
                     else -> Unit
                 }
             }
@@ -365,18 +372,33 @@ private fun RenewalDecisionDialog(renewal: OperationAgreement, accept: Boolean, 
 }
 
 @Composable
-private fun SettlementSummary(snapshot: SettlementSnapshot?, lease: OperationLease, ledgerRevision: Long, history: List<SettlementSnapshot>) {
+private fun SettlementSummary(
+    snapshot: SettlementSnapshot?,
+    lease: OperationLease,
+    ledgerRevision: Long,
+    history: List<SettlementSnapshot>,
+    preview: SettlementSnapshot?,
+) {
     var showHistory by rememberSaveable(lease.id) { mutableStateOf(false) }
     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     Text(stringResource(R.string.operations_settlement_summary), style = MaterialTheme.typography.titleLarge)
-    LifecycleCard(emphasized = true) {
-        if (snapshot == null) {
-            Text(stringResource(if (lease.status == LeaseStatus.Ended) R.string.operations_settlement_waiting else R.string.operations_settlement_not_ready))
-        } else {
-            SettlementSnapshotTerms(snapshot)
-            if (snapshot.ledgerRevision != ledgerRevision) {
-                Text(stringResource(R.string.operations_settlement_ledger_changed), color = MaterialTheme.colorScheme.error)
+    if (snapshot != null || preview == null) {
+        LifecycleCard(emphasized = true) {
+            if (snapshot == null) {
+                val message = if (lease.status == LeaseStatus.Ended) R.string.operations_settlement_waiting else R.string.operations_settlement_not_ready
+                Text(stringResource(message))
+            } else {
+                SettlementSnapshotTerms(snapshot)
+                if (snapshot.ledgerRevision != ledgerRevision) {
+                    Text(stringResource(R.string.operations_settlement_ledger_changed), color = MaterialTheme.colorScheme.error)
+                }
             }
+        }
+    }
+    if (preview != null) {
+        LifecycleCard(emphasized = true) {
+            Text(stringResource(R.string.operations_settlement_preview), style = MaterialTheme.typography.titleMedium)
+            SettlementBalances(preview)
         }
     }
     if (history.isNotEmpty()) {
@@ -392,8 +414,7 @@ private fun SettlementSummary(snapshot: SettlementSnapshot?, lease: OperationLea
 @Composable
 private fun SettlementSnapshotTerms(snapshot: SettlementSnapshot, superseded: Boolean = false) {
     Text(stringResource(R.string.operations_settlement_version, snapshot.version), style = MaterialTheme.typography.labelLarge)
-    SettlementLine(R.string.operations_debt, snapshot.due)
-    SettlementLine(R.string.operations_refundable_deposit, snapshot.refundableDeposit)
+    SettlementBalances(snapshot)
     HorizontalDivider(color = MaterialTheme.colorScheme.outline)
     val label = when {
         snapshot.confirmed -> R.string.operations_settlement_confirmed
@@ -402,6 +423,12 @@ private fun SettlementSnapshotTerms(snapshot: SettlementSnapshot, superseded: Bo
     }
     Text(stringResource(label), color = MaterialTheme.colorScheme.primary)
     snapshot.externalEvidence?.let { Text(stringResource(R.string.operations_external_settlement_record, it)) }
+}
+
+@Composable
+private fun SettlementBalances(snapshot: SettlementSnapshot) {
+    SettlementLine(R.string.operations_debt, snapshot.due)
+    SettlementLine(R.string.operations_refundable_deposit, snapshot.refundableDeposit)
 }
 
 @Composable
@@ -425,16 +452,33 @@ private fun LifecycleCard(emphasized: Boolean = false, content: @Composable () -
 }
 
 @Composable
-private fun ChecklistRow(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) {
+private fun ChecklistRow(label: Int, checked: Boolean, supportingText: String? = null, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange).padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked, onCheckedChange = null)
-        Text(stringResource(label))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(label))
+            if (supportingText != null) {
+                Text(supportingText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
+
+@Composable
+private fun checkoutReadingLabel(readings: Map<MeterKind, Int>): String? = MeterKind.entries.mapNotNull { kind ->
+    val value = readings[kind] ?: return@mapNotNull null
+    val electricity = kind == MeterKind.Electricity
+    stringResource(
+        R.string.operations_checkout_reading,
+        stringResource(if (electricity) R.string.finance_electricity_short else R.string.finance_water_short),
+        formatNumber(value.toLong()),
+        stringResource(if (electricity) R.string.finance_electricity_unit else R.string.finance_water_unit),
+    )
+}.joinToString(" · ").takeIf(String::isNotEmpty)
 
 @Composable
 private fun LifecycleButton(label: Int, enabled: Boolean = true, onClick: () -> Unit) {

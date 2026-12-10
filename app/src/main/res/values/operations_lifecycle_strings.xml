@@ -56,8 +56,10 @@
     <string name="operations_checkout_empty">Chưa có ngày trả phòng đề xuất.</string>
     <string name="operations_inspect_room">Đã kiểm tra hiện trạng phòng và nội thất</string>
     <string name="operations_close_readings">Đã chốt chỉ số điện, nước cuối kỳ</string>
+    <string name="operations_checkout_reading">%1$s %2$s %3$s</string>
     <string name="operations_recover_keys">Đã thu hồi chìa khóa và thẻ gửi xe</string>
     <string name="operations_settlement_summary">Đối soát công nợ và tiền cọc</string>
+    <string name="operations_settlement_preview">Số dư trước khi gửi</string>
     <string name="operations_settlement_waiting">Đang chờ đề xuất đối soát.</string>
     <string name="operations_settlement_not_ready">Hoàn tất bàn giao lại trước khi đối soát.</string>
     <string name="operations_debt">Công nợ hóa đơn</string>

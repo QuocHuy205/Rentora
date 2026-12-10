@@ -99,6 +99,29 @@ class CheckoutReducerTest {
         assertTrue(confirmed.visibleTo(host = false).settlements.isEmpty())
     }
 
+    @Test
+    fun settlementPublishRejectsAmountsThatDifferFromThePreview() {
+        val fixture = fixture(status = LeaseStatus.Ended)
+        val draft = fixture.invoices.single().copy(id = "draft", rent = 200, status = InvoiceStatus.Draft)
+        val initial = fixture.copy(invoices = fixture.invoices + draft)
+        val preview = initial.previewSettlement(ParticipantLeaseId)
+        assertEquals(100L, preview.due)
+        assertEquals(50L, preview.refundableDeposit)
+
+        val paid = apply(initial, OperationsAction.RecordPayment("invoice", "receipt", 0, 25, OperationPaymentMethod.Cash))
+        val outdatedPublish = apply(paid, prepare.copy(expected = preview))
+        assertEquals(OperationFeedback.Conflict, outdatedPublish.feedback)
+        assertNull(outdatedPublish.settlement)
+
+        val current = paid.previewSettlement(ParticipantLeaseId)
+        val action = prepare.copy(expected = current)
+        val published = apply(paid, action)
+        assertEquals(75L, current.due)
+        assertEquals(50L, current.refundableDeposit)
+        assertEquals(current, published.settlement)
+        assertEquals(published, apply(published, action))
+    }
+
     private fun fixture(linked: Boolean = true, status: LeaseStatus = LeaseStatus.Active) = OperationsUiState(
         leases = listOf(OperationLease(
             ParticipantLeaseId, "Người thuê mẫu", "Nhà trọ mẫu", "P.301", "01/01/2027", 100L, status, linked,

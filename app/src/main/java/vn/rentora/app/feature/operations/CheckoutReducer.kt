@@ -72,12 +72,15 @@ internal fun OperationsUiState.finishOccupancy(action: OperationsAction.FinishOc
     ).saved()
 }
 
-internal fun OperationsUiState.prepareSettlement(leaseId: String): OperationsUiState {
+internal fun OperationsUiState.prepareSettlement(leaseId: String, expected: SettlementSnapshot?): OperationsUiState {
     val target = lease?.takeIf { it.id == leaseId && it.status == LeaseStatus.Ended }
         ?: return failure(OperationFeedback.Conflict)
     val previous = settlements[target.id]
-    if (previous != null && previous.terms() == settlementSnapshot(target.id, previous.version)) return saved()
-    val snapshot = settlementSnapshot(target.id, (previous?.version ?: 0) + 1)
+    if (previous != null && previous.terms() == settlementSnapshot(target.id, previous.version)) {
+        return if (expected == null || expected == previous.terms()) saved() else failure(OperationFeedback.Conflict)
+    }
+    val snapshot = previewSettlement(target.id)
+    if (expected != null && expected != snapshot) return failure(OperationFeedback.Conflict)
     val history = if (previous == null) settlementHistory
     else settlementHistory + (target.id to (settlementHistory[target.id].orEmpty() + previous))
     return copy(settlements = settlements + (target.id to snapshot), settlementHistory = history).saved()
@@ -106,6 +109,9 @@ internal fun OperationsUiState.confirmSettlement(
 }
 
 private fun SettlementSnapshot.terms() = copy(confirmed = false, externalEvidence = null)
+
+internal fun OperationsUiState.previewSettlement(leaseId: String): SettlementSnapshot =
+    settlementSnapshot(leaseId, (settlements[leaseId]?.version ?: 0) + 1)
 
 private fun OperationsUiState.settlementSnapshot(leaseId: String, version: Int) = SettlementSnapshot(
     due = invoices.filter { it.leaseId == leaseId && it.status != InvoiceStatus.Draft }.sumOf(OperationInvoice::outstanding),

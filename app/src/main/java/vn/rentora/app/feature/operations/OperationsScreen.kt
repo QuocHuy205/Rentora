@@ -58,7 +58,12 @@ internal fun OperationsScreen(
             OperationsPage.Deposit -> FinanceScreen(page, state, host, onNavigate, onAction, onBack)
 
             OperationsPage.Renewal, OperationsPage.Checkout, OperationsPage.Settlement ->
-                LifecycleScreen(page, state, host, canSeeFinance, onNavigate, onAction, onBack)
+                LifecycleScreen(
+                    page, state, host, canSeeFinance, onNavigate, onAction, onBack,
+                    checkoutReadings = if (page == OperationsPage.Checkout && host) {
+                        source.meters.filter { it.leaseId == state.lease?.id }.associate { it.kind to it.current }
+                    } else emptyMap(),
+                )
         }
         SnackbarHost(messages, modifier = Modifier.align(Alignment.BottomCenter))
     }
