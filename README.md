@@ -104,7 +104,7 @@ Migration nghiệp vụ ở `supabase/migrations/`. Bộ thử [DB-02](supabase/
 
 Hai project `rentora-db02-a/b` dùng API 55431/55531, PostgreSQL 55432/55532. Lane b bật Storage/Realtime local chỉ để nạp đủ fixture gốc cho test tương thích; không chạy lại nghiệm thu Foundation. Stop giữ volume. Test đóng/unlink account tổng hợp rồi xóa đúng Auth user đã tạo; lịch sử bất biến tổng hợp được giữ trong volume local. Không dùng runner này cho Hosted.
 
-Runner expose riêng `api` trong cluster thử sau migration và cấp quyền schema `auth` hẹp bằng quản trị local cho role helper/command. Hosted phải inventory role/ACL, kiểm các policy Auth và cấp prerequisite tương ứng trước khi cho dùng API; không dùng bypass RLS. DB-02 chưa deploy Hosted vì project được CLI báo INACTIVE. [Bằng chứng DB-02](RENTORA_IMPLEMENTATION_PROGRESS.md#db-02--security-baseline--identity) · [Kế hoạch database](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md)
+Runner expose riêng `api` trong cluster thử sau migration và cấp quyền schema `auth` hẹp bằng quản trị local cho role helper/command. Hosted phải cấp prerequisite tương ứng trước khi cho dùng API; không dùng bypass RLS. Hosted preflight read-only đã PASS sau khi chủ dự án resume project; migration/grants/exposure và runtime DB-02 trên Hosted chưa triển khai. [Bằng chứng DB-02](RENTORA_IMPLEMENTATION_PROGRESS.md#db-02--security-baseline--identity) · [Hosted preflight](RENTORA_IMPLEMENTATION_PROGRESS.md#db-02--hosted-preflight-read-only) · [Prerequisite deploy](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#10-db-02-hosted-preflight--pass-inventory-16122026-utc07)
 
 ## Kết nối dịch vụ dev khi có tài khoản
 

@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-01 PASS; DB-02 PARTIAL (local PASS, Hosted inventory BLOCKED) | Security/identity đã có 5 migration và test SQL/API trên hai project local. Hosted Dev INACTIVE, chưa inventory ACL hoặc deploy. Tiếp theo hoàn tất Hosted preflight khi project khả dụng; DB-03 local cần chốt G02. [Bằng chứng DB-02](#db-02--security-baseline--identity) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
+| 9. Database & Backend Implementation | DB-01 PASS; DB-02 local PASS và Hosted preflight PASS; Hosted chưa deploy | Kế thừa 5 migration và test local tại 8dfcbc4. Hosted ACTIVE_HEALTHY; inventory read-only hoàn tất, đã ghi khác biệt/default grants và prerequisite Auth/exposure. Hosted apply/runtime chưa chạy; DB-03 local cần chốt G02. [DB-02](#db-02--security-baseline--identity) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -67,7 +67,7 @@ Kiểm tra tài liệu: Git diff/whitespace, liên kết file local và Gitleaks
 
 ## DB-02 — Security Baseline & Identity
 
-**PARTIAL · 16/12/2026: implementation/test local PASS; Hosted security inventory BLOCKED.** Foundation CLOSED và UI MOCK FUNCTIONAL giữ nguyên; chưa nối Android Auth/repository hoặc triển khai nhà/thuê/tài chính.
+**Kết quả tại `8dfcbc4` · 16/12/2026: PARTIAL, implementation/test local PASS; Hosted security inventory BLOCKED.** Blocker inventory đã được xử lý trong [lượt preflight tiếp nối](#db-02--hosted-preflight-read-only); bằng chứng dưới đây giữ lịch sử nghiệm thu local. Foundation CLOSED và UI MOCK FUNCTIONAL giữ nguyên; chưa nối Android Auth/repository hoặc triển khai nhà/thuê/tài chính.
 
 Chuỗi migration tại [supabase/migrations](supabase/migrations): `20261216000100` security/identity/bootstrap/RLS/RPC/audit/key/outbox; `00200` Auth reader policies; `00300` api namespace USAGE cho anon, không mở identity; `00400` kiểm lại status sau chờ khóa; `00500` envelope RPC/replayed theo đặc tả. Thực hiện forward-only, không reset database. [Contract cụ thể](RENTORA_SYSTEM_DESIGN.md#162-mvp-1--identity-khám-phá-quản-lý-tin-và-báo-cáo)
 
@@ -86,7 +86,25 @@ Lệnh kiểm: `run.ps1 -Action Start/Test -Lane a`; `run.ps1 -Action Start/Test
 
 Quyền hẹp trên auth schema được quản trị local cấp ngoài migration vì migration role không quản trị schema provider. Các default ACL của provider creator supabase_admin giữ nguyên, không được dùng role đó tạo object nghiệp vụ mà bỏ qua inventory. [Quyết định kỹ thuật DB-02](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#9-cập-nhật-kỹ-thuật-db-02-16122026)
 
-**Còn lại:** hoàn tất inventory Hosted khi project khả dụng và review prerequisite/exposure trước deploy; không gán PASS Hosted từ bằng chứng local. Tiếp theo DB-03 — Property & permission scope sau khi chốt G02; G06/OD-05a giữ đúng checkpoint. Hosted Email Auth E2E vẫn DEFERRED tới Authentication, không ảnh hưởng kết quả local này.
+**Còn lại tại thời điểm `8dfcbc4`:** inventory Hosted và review prerequisite/exposure; đã hoàn tất phần đọc ở lượt tiếp nối bên dưới. Hosted apply/runtime vẫn chưa chạy. Tiếp theo DB-03 — Property & permission scope sau khi chốt G02; G06/OD-05a giữ đúng checkpoint. Hosted Email Auth E2E vẫn DEFERRED tới Authentication.
+
+## DB-02 — Hosted Preflight (read-only)
+
+**PASS inventory · 16/12/2026 (UTC+07).** Chủ dự án resume thủ công; CLI xác nhận Rentora-Dev ACTIVE_HEALTHY, ref mzrzxqsmdwnvkjgwejve, Singapore, PostgreSQL 17.12. Endpoint khớp cấu hình Dev. Blocker INACTIVE của lượt 8dfcbc4 đã hết.
+
+Các SELECT catalog chạy bằng `db query --remote=… --read-only`: current_user/session_user=supabase_read_only_user, transaction_read_only=on. `projects list` và `config diff` chỉ đọc; chỉ trích metadata quyền và cấu hình API, không lưu raw output/credentials. Role đọc quản trị có BYPASSRLS: không dùng kết quả này để tuyên bố client RLS đã PASS trên Hosted. Không đọc hàng người dùng, thử DDL, deploy hoặc thay dữ liệu/cấu hình; không khởi động local hoặc chạy lại test Foundation/UI.
+
+| Phạm vi | Kết quả thực tế |
+| --- | --- |
+| History/schema/grants api | Không có supabase_migrations.schema_migrations hoặc namespace supabase_migrations. private/api và 3 identity role chưa tồn tại; public/private/api không có table/view/sequence. Chưa có explicit api grants/RPC DB-02 để kiểm runtime; đây là baseline trước deploy. |
+| Exposure so với local | Hosted public + graphql_public, max_rows 1000; không có override exposure trong pg_db_role_setting. Root local public/100, cluster DB-02 đã test api-only. Chưa thêm api Hosted. |
+| Schema/default ACL | Client USAGE public/graphql_public/auth, không CREATE. postgres public table defaults còn Dxtm cho client; sequence defaults không còn client grant, khác local trước DB-02. Global function default còn PUBLIC EXECUTE. supabase_admin defaults vẫn rộng. Local đã harden creator postgres; không áp thay đổi nào lên Hosted. |
+| Existing functions | public.rls_auto_enable SECURITY DEFINER, pg_catalog search_path, PUBLIC EXECUTE, return event_trigger; ensure_rls chỉ tác động public khi DDL. graphql_public.graphql là invoker có client EXECUTE. Không coi các hàm này là helper DB-02; giữ nguyên. |
+| Roles/Auth prerequisites | anon/authenticated không login/bypass/superuser; 10 cặp membership/SET tới role đặc quyền đều false. auth.users/sessions RLS bật, không policy, client không SELECT. postgres có SELECT grant option, REFERENCES/TRIGGER nhưng không phải owner Auth, không có USAGE grant option schema auth; auth.uid/jwt invoker có PUBLIC EXECUTE hiện hữu. Cần quản trị schema cấp quyền hẹp cho helper khi deploy. |
+
+[Kế hoạch §10](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#10-db-02-hosted-preflight--pass-inventory-16122026-utc07) ghi inventory chi tiết và prerequisite: đúng migration creator, harden defaults/explicit grants, admin cấp auth USAGE/EXECUTE cho hai role runtime, review DDL quyền provider, thêm exposure api sau khi cấu hình quyền đầy đủ. Không expose private hoặc cấp bypass để xử lý quyền.
+
+**Kết luận:** phần pending read-only inventory hoàn tất; local PASS được kế thừa. Hosted migrations, role/helper grants và kiểm runtime sau deploy vẫn **NOT RUN**, cần lượt triển khai riêng. Chưa xác nhận Hosted backend PASS. DB-03 local tiếp theo cần chốt G02, không cần lặp DB-01. Đợt này chỉ đổi tài liệu, kiểm diff/liên kết/secret scan và tạo commit local, không push.
 
 ## Bằng chứng UI trên AVD
 
