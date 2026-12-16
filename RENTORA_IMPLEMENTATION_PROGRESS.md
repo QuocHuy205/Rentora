@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-01 audit PASS; chưa triển khai SQL nghiệp vụ | [Kế hoạch database](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) ghi hiện trạng, coverage S01–S22, invariant/quyền và lộ trình DB-02–DB-09. Tiếp theo DB-02: security baseline, identity, inventory quyền `public`/`api` và test local riêng trước Hosted Dev. |
+| 9. Database & Backend Implementation | DB-01 PASS; DB-02 PARTIAL (local PASS, Hosted inventory BLOCKED) | Security/identity đã có 5 migration và test SQL/API trên hai project local. Hosted Dev INACTIVE, chưa inventory ACL hoặc deploy. Tiếp theo hoàn tất Hosted preflight khi project khả dụng; DB-03 local cần chốt G02. [Bằng chứng DB-02](#db-02--security-baseline--identity) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -64,6 +64,29 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 **Tiếp theo: DB-02 — Security baseline & identity**, theo checklist §7 của kế hoạch: inventory quyền `public`/`api`, private schemas/command roles, account/profile và test local riêng. Chưa bắt đầu DB-02 trong lượt audit. Hosted Email Auth E2E giữ DEFERRED tới Authentication; không hạ yêu cầu Confirm email.
 
 Kiểm tra tài liệu: Git diff/whitespace, liên kết file local và Gitleaks cho hai tài liệu thay đổi; không thay Android, config, migrations hay fixture. Không push GitHub. Kết quả và commit local được ghi trong báo cáo DB-01.
+
+## DB-02 — Security Baseline & Identity
+
+**PARTIAL · 16/12/2026: implementation/test local PASS; Hosted security inventory BLOCKED.** Foundation CLOSED và UI MOCK FUNCTIONAL giữ nguyên; chưa nối Android Auth/repository hoặc triển khai nhà/thuê/tài chính.
+
+Chuỗi migration tại [supabase/migrations](supabase/migrations): `20261216000100` security/identity/bootstrap/RLS/RPC/audit/key/outbox; `00200` Auth reader policies; `00300` api namespace USAGE cho anon, không mở identity; `00400` kiểm lại status sau chờ khóa; `00500` envelope RPC/replayed theo đặc tả. Thực hiện forward-only, không reset database. [Contract cụ thể](RENTORA_SYSTEM_DESIGN.md#162-mvp-1--identity-khám-phá-quản-lý-tin-và-báo-cáo)
+
+| Hạng mục | Trạng thái và bằng chứng thực tế |
+| --- | --- |
+| Inventory trước migration local | PASS. Hai project riêng rentora-db02-a/b, PostgreSQL 17.12, creator postgres. public có default table Dxtm và sequence UPDATE cho anon/authenticated; schema private/api không có trong database trống. Có inventory role/function/ACL; lane b còn đo fixture trước migration. [SQL read-only](supabase/tests/db02/inventory.sql) |
+| RLS/grants/helper/default privileges | PASS. [security.sql](supabase/tests/db02/security.sql) đạt trên cả hai local: RLS 6 bảng; role không login/bypass/sở hữu bảng; fixed search_path; client không đọc Auth ID/system roles hoặc direct DML/DDL/TRUNCATE; không SET ROLE sang role helper/lệnh. Test dùng session_user authenticator với role anon/authenticated. Probe object mới bằng creator postgres xác nhận không còn mọi table privilege kể cả TRUNCATE/MAINTAIN, sequence SELECT/UPDATE/USAGE, function EXECUTE cho client; rollback probe. |
+| Identity/API regression | PASS. [identity.mjs](supabase/tests/db02/identity.mjs): **11 nhóm đạt trên mỗi lane**, dùng GoTrue password login và JWT thật qua PostgREST; A/B cách ly, metadata đổi mode/role không cấp quyền, JWT sửa payload bị 401; bootstrap verified/confirmation một lần; unverified không có account. Admin confirmation là fixture, không phải Email E2E. |
+| Version/transaction/concurrency/lifecycle | PASS trong 11 nhóm trên: same-key replay một commit/audit, khác payload 409, stale version 409, hai key tranh version chỉ một thắng; rollback không lưu profile/key/audit/job; retry key được. Restriction trong lúc RPC chờ account lock trả 403 và không ghi. Cùng JWT mất quyền sau restriction/ban/bỏ verification/thu hồi session; Auth ID không đổi, closed không rebind, audit không UPDATE/DELETE. |
+| Deletion contract | PASS local. Confirm bắt buộc; stale AMR dù iat mới và recovery-only đều PT403 STEP_UP_REQUIRED trong SQL context authenticated. Fresh password JWT qua API tạo một job/pending, replay envelope giữ kết quả committed và cờ replayed, profile write bị chặn. Không purge; Auth user còn tồn tại cho tới cleanup tổng hợp. OAuth/Android reauth integration chưa kiểm trong DB-02. |
+| Tái lập và tương thích Foundation | PASS. Lane a áp tiến dần; lane b từ database chưa có business migration, có fixture gốc, áp chuỗi versioned migration. Migration up lần sau applied=[] trên cả hai. **20** định nghĩa relation/function/policy fixture có fingerprint `106833eaceae2a76f9f4f7ffce2bf2a9` giữ nguyên qua DB-02; anon vẫn gọi được projection fixture. [Fingerprint SQL](supabase/tests/db02/foundation-fingerprint.sql). Không sửa hoặc chạy lại bộ nghiệm thu Foundation. |
+| Hosted Dev | BLOCKED. CLI projects list xác nhận Rentora-Dev ref mzrzxqsmdwnvkjgwejve, Singapore, PostgreSQL 17.12 nhưng status INACTIVE; db query --read-only trả `DbQueryUnexpectedStatusError`, HTTP 400: “Database is possibly not accessible at the moment”. Không resume project, cấp grant, đổi exposure hoặc apply lên Hosted. Schema/default/function ACL và helper prerequisite Hosted **NOT VERIFIED**; phải hoàn tất trước mọi Hosted apply. |
+| Cleanup | PASS local: mỗi lane còn 0 Auth user có email tổng hợp db02-…@example.test, account đã đóng/unlink và giữ lịch sử bất biến. Không xóa account/history để giả DB trống. Dừng đúng hai stack thử, giữ volume; không thay stack Foundation. |
+
+Lệnh kiểm: `run.ps1 -Action Start/Test -Lane a`; `run.ps1 -Action Start/Test -Lane b -WithFoundation`; SQL catalog bổ sung trên cả hai; Node syntax/PowerShell parse; Git diff/secret scan trước commit. [Hướng dẫn chạy](README.md#backend-nghiệp-vụ--db-02-local). Không chạy Gradle/AVD/UI QA trong DB-02.
+
+Quyền hẹp trên auth schema được quản trị local cấp ngoài migration vì migration role không quản trị schema provider. Các default ACL của provider creator supabase_admin giữ nguyên, không được dùng role đó tạo object nghiệp vụ mà bỏ qua inventory. [Quyết định kỹ thuật DB-02](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#9-cập-nhật-kỹ-thuật-db-02-16122026)
+
+**Còn lại:** hoàn tất inventory Hosted khi project khả dụng và review prerequisite/exposure trước deploy; không gán PASS Hosted từ bằng chứng local. Tiếp theo DB-03 — Property & permission scope sau khi chốt G02; G06/OD-05a giữ đúng checkpoint. Hosted Email Auth E2E vẫn DEFERRED tới Authentication, không ảnh hưởng kết quả local này.
 
 ## Bằng chứng UI trên AVD
 

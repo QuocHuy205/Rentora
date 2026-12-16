@@ -89,6 +89,23 @@ try {
 }
 ```
 
+## Backend nghiệp vụ — DB-02 local
+
+Migration nghiệp vụ ở `supabase/migrations/`. Bộ thử [DB-02](supabase/tests/db02/run.ps1) dùng project local riêng, không reset database hoặc thay cấu hình/fixture Foundation. Chạy bằng PowerShell 7 với Docker Desktop và CLI đã pin ở trên:
+
+```powershell
+.\supabase\tests\db02\run.ps1 -Action Start -Lane a
+.\supabase\tests\db02\run.ps1 -Action Test -Lane a
+.\supabase\tests\db02\run.ps1 -Action Start -Lane b -WithFoundation
+.\supabase\tests\db02\run.ps1 -Action Test -Lane b -WithFoundation
+.\supabase\tests\db02\run.ps1 -Action Stop -Lane a
+.\supabase\tests\db02\run.ps1 -Action Stop -Lane b
+```
+
+Hai project `rentora-db02-a/b` dùng API 55431/55531, PostgreSQL 55432/55532. Lane b bật Storage/Realtime local chỉ để nạp đủ fixture gốc cho test tương thích; không chạy lại nghiệm thu Foundation. Stop giữ volume. Test đóng/unlink account tổng hợp rồi xóa đúng Auth user đã tạo; lịch sử bất biến tổng hợp được giữ trong volume local. Không dùng runner này cho Hosted.
+
+Runner expose riêng `api` trong cluster thử sau migration và cấp quyền schema `auth` hẹp bằng quản trị local cho role helper/command. Hosted phải inventory role/ACL, kiểm các policy Auth và cấp prerequisite tương ứng trước khi cho dùng API; không dùng bypass RLS. DB-02 chưa deploy Hosted vì project được CLI báo INACTIVE. [Bằng chứng DB-02](RENTORA_IMPLEMENTATION_PROGRESS.md#db-02--security-baseline--identity) · [Kế hoạch database](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md)
+
 ## Kết nối dịch vụ dev khi có tài khoản
 
 ### Supabase và Google Auth

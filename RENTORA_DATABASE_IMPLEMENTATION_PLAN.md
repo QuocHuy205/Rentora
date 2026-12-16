@@ -151,3 +151,14 @@ Quan hệ chu kỳ xử lý bằng thứ tự tạo bảng rồi thêm FK/trigge
 | Thay đổi và kiểm tra | Chỉ tài liệu kế hoạch này và tiến độ. Kiểm diff/whitespace, liên kết file và secret scan trước commit; không chạy Gradle/AVD/cloud vì không đổi runtime. Kết quả kiểm thực tế ghi trong báo cáo bàn giao. |
 
 **Khuyến nghị tiếp theo: DB-02 — Security baseline & identity**, chưa triển khai trong lượt DB-01.
+
+## 9. Cập nhật kỹ thuật DB-02 (16/12/2026)
+
+DB-01 bên trên là snapshot audit tại fd23295. DB-02 đã có migration/test local; [tiến độ](RENTORA_IMPLEMENTATION_PROGRESS.md#db-02--security-baseline--identity) ghi kết quả và phần Hosted còn BLOCKED. Không coi các nhận xét "chưa có migration" của snapshot DB-01 là trạng thái hiện tại.
+
+- Bổ sung `identity_outbox` để request_account_deletion ghi job bền cùng account/audit/key trước khi có notification_outbox DB-05. Chưa có worker/purge hoặc chốt retention; không kéo notification hay Authentication vào DB-02.
+- Role tách `rentora_identity_read`, `rentora_identity_command`, `rentora_identity_bootstrap`, tất cả NOLOGIN/NOINHERIT/NOBYPASSRLS, không sở hữu bảng. PostgreSQL giữ creator admin-only membership ở postgres với INHERIT/SET=false; không client membership. Helper cần column grants và hai policy SELECT self/session trên Auth provider tables, cộng USAGE auth/EXECUTE auth.uid()/auth.jwt() do quản trị schema cấp. Đây là prerequisite deploy, không dùng bypass.
+- Migration creator đã thử là postgres. Default table/sequence privileges trong public/private/api và global function EXECUTE của creator được đóng với PUBLIC/anon/authenticated; default provider role supabase_admin giữ nguyên. Mọi role khác muốn tạo object nghiệp vụ phải inventory/harden defaults trước; không suy luận defaults kế thừa từ membership. Per-schema revoke không thay thế global revoke EXECUTE. [PostgreSQL default privileges](https://www.postgresql.org/docs/17/sql-alterdefaultprivileges.html)
+- Schema api cho anon USAGE phục vụ contract công khai hiện có/tương lai; identity không cấp anon SELECT/EXECUTE. Private chỉ authenticated USAGE và SELECT tối thiểu phục vụ invoker view/self helpers, ngoài Data API exposure. Cấu hình Foundation gốc giữ nguyên; runner set exposure api chỉ trong cluster thử.
+- Chốt tham số kỹ thuật reauthentication 5 phút theo AMR và chữ ký RPC/envelope tại thiết kế §16.2. Avatar/media, quyền nhà G02, draft/hold G06, billing OD-05a giữ mốc cũ; không có quyết định nghiệp vụ mới cho các nhóm đó.
+- Hosted Dev được CLI báo INACTIVE; không resume, apply migration, đổi exposure hay cấp quyền. Inventory ACL/role/exposure Hosted vẫn là cổng bắt buộc trước Hosted apply, không cần lặp audit DB-01. DB-03 local chỉ bắt đầu sau chốt G02.
