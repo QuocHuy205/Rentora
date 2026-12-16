@@ -47,13 +47,23 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | Chưa bắt đầu | Ở migration đầu tiên, đối chiếu quyền mặc định của `public` và explicit grants cho các contract `api`. Test local trước Hosted Dev. |
+| 9. Database & Backend Implementation | DB-01 audit PASS; chưa triển khai SQL nghiệp vụ | [Kế hoạch database](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) ghi hiện trạng, coverage S01–S22, invariant/quyền và lộ trình DB-02–DB-09. Tiếp theo DB-02: security baseline, identity, inventory quyền `public`/`api` và test local riêng trước Hosted Dev. |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
 | 13. Functional Testing | Chưa bắt đầu | Nghiệm thu AC-01–AC-12 trên chức năng thật, nhiều vai trò và trường hợp xung đột. |
 | 14. Security & Performance Review | Chưa bắt đầu | Kiểm quyền liên tài khoản/nhà, thông tin riêng tư, secret, cache, lỗi mạng, hiệu năng và trợ năng. |
 | 15. Application Finalization | Chưa bắt đầu | Kiểm đủ chức năng và chất lượng, đóng gói APK Debug, cập nhật hướng dẫn vận hành và ghi hạn chế còn lại. |
+
+## DB-01 — Backend Pre-Implementation Audit
+
+**PASS audit · 16/12/2026 · baseline `377055d`.** Đã đối chiếu năm tài liệu nền, cấu hình Supabase, fixture Foundation, model/repository/mock và test nghiệp vụ. Chưa có migration nghiệp vụ; chưa triển khai hoặc nghiệm thu backend thật. S01–S21 vẫn MOCK FUNCTIONAL, S22 vẫn chưa triển khai và chỉ có phạm vi backend. Kế thừa Foundation/UI QA cùng 82 unit test, không chạy lại.
+
+[Kế hoạch database](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) map đủ MVP/S01–S22, grants/RLS, invariant, transaction và roadmap DB-02–DB-09. Các điểm cần chốt trước nhóm bị ảnh hưởng: ma trận capability thành viên (G02), hồ sơ draft chưa hold trong mock so với start_tenancy có hold của đặc tả (G06), và chính sách billing OD-05a. Hosted default ACL/role helper cần inventory trước migration đầu; audit này không gọi cloud hoặc thay dữ liệu.
+
+**Tiếp theo: DB-02 — Security baseline & identity**, theo checklist §7 của kế hoạch: inventory quyền `public`/`api`, private schemas/command roles, account/profile và test local riêng. Chưa bắt đầu DB-02 trong lượt audit. Hosted Email Auth E2E giữ DEFERRED tới Authentication; không hạ yêu cầu Confirm email.
+
+Kiểm tra tài liệu: Git diff/whitespace, liên kết file local và Gitleaks cho hai tài liệu thay đổi; không thay Android, config, migrations hay fixture. Không push GitHub. Kết quả và commit local được ghi trong báo cáo DB-01.
 
 ## Bằng chứng UI trên AVD
 
