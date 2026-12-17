@@ -25,9 +25,13 @@ select pg_temp.assert_ok(not has_column_privilege('authenticated','private.accou
     and not has_table_privilege('authenticated','private.accounts','truncate')
     and not has_table_privilege('authenticated','private.system_role_assignments','select'), 'no identity, role, or write grants');
 select pg_temp.assert_ok(not has_table_privilege('authenticated','auth.users','select')
+    and not has_column_privilege('authenticated','auth.users','email','select')
+    and not has_column_privilege('anon','auth.users','email','select')
     and not has_table_privilege('anon','auth.sessions','select')
     and has_column_privilege('rentora_identity_read','auth.users','email_confirmed_at','select')
-    and not has_column_privilege('rentora_identity_read','auth.users','email','select')
+    and has_column_privilege('rentora_identity_read','auth.users','email','select')
+        = (to_regprocedure('private.current_verified_email_matches(text)') is not null)
+    and not has_column_privilege('rentora_identity_read','auth.users','encrypted_password','select')
     and not has_column_privilege('rentora_identity_read','auth.sessions','created_at','select'), 'provider reads are column-limited and never client-granted');
 select pg_temp.assert_ok(not has_schema_privilege('anon','public','create') and not has_schema_privilege('authenticated','api','create')
     and not has_schema_privilege('authenticated','private','create'), 'no client DDL');

@@ -6,6 +6,7 @@ import { assetRequest, boundedBytes, call, endpoint, MediaError, rpc, storagePat
 
 const byteLimit = 5 * 1024 * 1024;
 const pixelLimit = 12_000_000;
+const pdfEvidencePurposes = new Set(["report_evidence", "verification_evidence", "agreement_evidence", "handover_evidence"]);
 
 async function sanitize(bytes: Uint8Array, mime: string, purpose: string): Promise<Uint8Array> {
   if (mime === "image/png") {
@@ -24,7 +25,7 @@ async function sanitize(bytes: Uint8Array, mime: string, purpose: string): Promi
     // jpeg-js can copy EXIF and comments from the decoder result into the output.
     return new Uint8Array(jpeg.encode({ width: image.width, height: image.height, data: image.data }, 85).data);
   }
-  if (mime === "application/pdf" && (purpose === "report_evidence" || purpose === "verification_evidence")) {
+  if (mime === "application/pdf" && pdfEvidencePurposes.has(purpose)) {
     // Keep exact evidence bytes in the private bucket. The signed route forces download.
     const source = Buffer.from(bytes);
     if (!/^%PDF-[12]\.[0-9]/.test(source.toString("ascii", 0, 8)) || !/%%EOF\s*$/.test(source.subarray(-128).toString("ascii"))) throw new Error("Invalid PDF");

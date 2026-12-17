@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-05 local PASS. Hosted deploy/runtime NOT RUN | Event infrastructure, hội thoại, lịch xem, yêu cầu thuê, report message và private Broadcast đã đạt local. Tiếp theo DB-06 sau khi chốt G06. [DB-05](#db-05--communication--event-infrastructure) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
+| 9. Database & Backend Implementation | DB-06 local PASS. Hosted deploy/runtime NOT RUN | Tenancy, hold, link khách ngoài, điều khoản, bàn giao và chỉ số ban đầu đã đạt local. G06 đã chốt. Tiếp theo DB-07 sau khi chốt OD-05a. [DB-06](#db-06--tenancy-holds--handover) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -163,6 +163,23 @@ Lệnh tái lập nằm trong [runner DB-04](supabase/tests/db04/run.ps1). Clean
 Đã sửa lỗi kiểm token PostgreSQL bằng kiểm độ dài byte riêng với tập ký tự. Lỗi ACL khi report message được xử lý bằng helper khóa có scope và role sở hữu quyền conversation. [Runner DB-05](supabase/tests/db05/run.ps1)
 
 Hosted deploy/runtime **NOT RUN**. DB-09 và OD-07a giữ live FCM, consent/danh mục push và worker vận hành. OD-03a giữ lead time/giờ khóa lịch trước pilot. **Tiếp theo DB-06** sau khi chốt G06, hoàn tất contract G03/G04 phần thuê và gắn conversion với hold, occupancy và archive guard. [Kế hoạch DB-05/06](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#13-db-05--communication--event-infrastructure)
+
+## DB-06 — Tenancy, Holds & Handover
+
+**PASS local** từ baseline `97ae6b9`. Chín migration `20261219002400`–`20261219003200` và Edge `finalize-media` hỗ trợ nghiệp vụ thuê và chứng cứ. G06 chốt draft cục bộ. Manifest G03/G04 định nghĩa persistence, chữ ký, actor, lỗi và grant của DB-06. [Contract DB-06](RENTORA_SYSTEM_DESIGN.md#1641-db-06--contract-và-persistence)
+
+| Phép kiểm | Bằng chứng |
+| --- | --- |
+| Migration | `rentora-db06-a` có dữ liệu request approved, listing và owner từ baseline DB-05 trước khi áp DB-06. Hash khớp khi tiếp tục nâng cấp sau lỗi quyền schema Auth. `rentora-db06-b` bắt đầu bằng database mới. Mỗi lane đạt 32 migration, lượt cuối 0 pending. |
+| Scope và link | SQL catalog/RLS cùng **12 nhóm API/Storage/Realtime trên mỗi lane**. Kiểm 8 tổ hợp G02, FK chéo nhà, unauth/unlinked, JWT cũ mất quyền replay và cấp URL. Claim kiểm email Auth hiện tại, hết hạn, revoke, cùng key replay và cạnh tranh một lần nhận. |
+| Hold và điều khoản | Hai start cạnh tranh chỉ một thành công. Hold thất bại giữ request approved. Range kề hợp lệ. Release/expire giữ history và rehold cùng tenancy. Confirmed sống qua deadline cũ. Offer và acceptances bất biến, có kiểm hash/version/side. |
+| Bàn giao và sự kiện | Linked cần hai bên hiện hành, khách ngoài cần PDF đã kiểm riêng theo tenancy/purpose. Người cũ còn ở sau mốc kết thúc kế hoạch chặn activation tiếp theo. Race với archive và lỗi sau outbox cho thấy occupancy, hai chỉ số, confirmation, audit và event cùng commit hoặc rollback. WebSocket thật chỉ truyền ID/kind/version và kiểm scope người nhận. |
+| Hồi quy | Mỗi lane đạt SQL DB-02–05 và **55 nhóm** hồi quy, gồm 11 DB-02, 15 DB-03, 14 DB-04, 15 DB-05. DB-02 kiểm quyền cột email mới chỉ dành cho identity helper. DB-05 trên schema mới xác minh approval vẫn chưa tạo tenancy. |
+| Cleanup | Mỗi lane có 0 Auth user thử, 0 Storage object ở các bucket nghiệp vụ, 0 hold/confirmed, 0 occupancy, 0 job pending/leased, 0 installation active và 0 listing published. Giữ lịch sử nghiệp vụ/audit. |
+
+Các lỗi phát hiện khi chạy local đã được sửa, gồm quyền row lock thiếu, policy làm snapshot hết hạn trả lỗi sai, và PDF tenancy chưa có trong allowlist Edge. [Runner DB-06](supabase/tests/db06/run.ps1)
+
+Hosted deploy/runtime **NOT RUN**. OD-04a giữ phê duyệt chứng cứ thật. DB-09 giữ kênh giao invite và worker. **Tiếp theo DB-07** sau khi chốt OD-05a, đặc tả kỳ thu/công tơ và quyền finance. DB-07 kế thừa accepted agreement, meter/readings ban đầu và guard archive. [Kế hoạch DB-06/07](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#14-db-06--tenancy-holds--handover)
 
 ## Bằng chứng UI trên AVD
 

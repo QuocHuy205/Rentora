@@ -3,8 +3,8 @@ import {readFileSync} from 'node:fs';
 import {randomUUID,createHmac} from 'node:crypto';
 import {spawnSync,spawn} from 'node:child_process';
 const s=JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''));
-assert.match(s.url,/^http:\/\/127\.0\.0\.1:(55631|55731|55831|55931|56031|56131)$/);
-assert.match(s.container,/^supabase_db_rentora-db0[345]-[ab]$/);
+assert.match(s.url,/^http:\/\/127\.0\.0\.1:(55631|55731|55831|55931|56031|56131|56231|56331)$/);
+assert.match(s.container,/^supabase_db_rentora-db0[3456]-[ab]$/);
 const actors=[],properties=[];let checks=0;
 function sql(text,code,user='postgres'){
  const r=spawnSync('docker',['exec','-i',s.container,'psql','-XAtq','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate','-U',user,'-d','postgres'],{input:text,encoding:'utf8',timeout:15000});
@@ -171,7 +171,7 @@ try{
   assert.ok(['accepted','canceled'].includes(sql(`select status from private.property_transfers where id='${proposal.resource_id}'`)));
  });
  await test('archive guard fails closed for future dependencies; archive is atomic/versioned and retains history',async()=>{
-  const dependency=sql("select to_regclass('private.listings') is not null;")==='t'?'room_allocations':'listings';
+  const dependency=sql("select case when to_regclass('private.tenancies') is not null then 'invoices' when to_regclass('private.listings') is not null then 'room_allocations' else 'listings' end;");
   const currentVersion=await version(b,pb.id);
   asClient(b,`do $$ begin
     perform api.archive_asset('${pb.id}','property','${pb.id}',${currentVersion},'${key()}');

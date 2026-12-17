@@ -153,6 +153,23 @@ Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a nâng cấp dữ liệu t
 
 Project `rentora-db05-a/b` dùng API 56031/56131 và database 56032/56132. Runner cấu hình Realtime private-only cho tenant local, kiểm JWT, Data API, WebSocket, Storage, Edge và hồi quy DB-02–04. Dùng `-SkipRegression` khi chỉ kiểm lại DB-05. `Stop` giữ volume, fixture không reset database. Việc bật Realtime private-only trên Hosted thuộc lượt triển khai riêng.
 
+## Backend nghiệp vụ — DB-06 local
+
+Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a tạo dữ liệu DB-05 trước khi áp DB-06 rồi so hash. Lane b bắt đầu từ database mới. [Contract DB-06](RENTORA_SYSTEM_DESIGN.md#1641-db-06--contract-và-persistence)
+
+```powershell
+.\supabase\tests\db06\run.ps1 Start a
+.\supabase\tests\db06\run.ps1 Prepare a -Upgrade
+.\supabase\tests\db06\run.ps1 Test a
+.\supabase\tests\db06\run.ps1 Start b
+.\supabase\tests\db06\run.ps1 Prepare b
+.\supabase\tests\db06\run.ps1 Test b
+.\supabase\tests\db06\run.ps1 Stop a
+.\supabase\tests\db06\run.ps1 Stop b
+```
+
+Project `rentora-db06-a/b` dùng API 56231/56331 và database 56232/56332. `Prepare` cấu hình helper Auth và Realtime private-only cho tenant local. Suite dùng JWT, Storage/Edge với PDF tổng hợp, WebSocket thật và hồi quy DB-02–05. Lời mời dùng digest fixture và claim qua Data API. DB-09 phụ trách kênh giao email. `-SkipRegression` dùng khi kiểm lại DB-06. `Stop` giữ volume và lịch sử nghiệp vụ.
+
 ## Kết nối dịch vụ dev khi có tài khoản
 
 ### Supabase và Google Auth

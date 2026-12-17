@@ -4,8 +4,8 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
 const settings=JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''));
-assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56031|56131)$/);
-assert.match(settings.container,/^supabase_db_rentora-db05-[ab]$/);
+assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56031|56131|56231|56331)$/);
+assert.match(settings.container,/^supabase_db_rentora-db0[56]-[ab]$/);
 const actors=[], houses=[];
 let passed=0;
 const key=()=>randomUUID();
@@ -308,7 +308,11 @@ try {
     assert.deepEqual(race.map(x=>x.status).sort(),[200,409]);
     const approved=await answer(other,'submit_rental_request',rentalInput(listing));
     assert.equal((await answer(manager,'decide_rental_request',decide(approved.resource_id))).status,'approved');
-    assert.equal(sql("select num_nonnulls(to_regclass('private.room_allocations'),to_regclass('private.tenancies'));"),'0');
+    if(sql("select to_regclass('private.tenancies') is not null;")==='t'){
+      assert.equal(sql(`select count(*) from private.tenancies where source_request_id='${approved.resource_id}';`),'0');
+    }else{
+      assert.equal(sql("select num_nonnulls(to_regclass('private.room_allocations'),to_regclass('private.tenancies'));"),'0');
+    }
     expect(await rpc(owner,'decide_rental_request',decide(approved.resource_id,'decline',2)),409,'INVALID_TRANSITION');
     const declinedCandidate=race[0].status===200?await answer(renter,'withdraw_rental_request',decide(rental.resource_id,null,2)):race[1].data;
     assert.equal(declinedCandidate.status,'withdrawn');
