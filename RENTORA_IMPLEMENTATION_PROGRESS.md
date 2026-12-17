@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-03 local PASS; G02 RESOLVED; Hosted chưa deploy | Kế thừa DB-02 local và preflight tại c906a7d. Đã triển khai property scope, bốn migration DB-03, SQL + 15 nhóm API DB-03 và 11 nhóm regression DB-02 đạt mỗi lane. Tiếp theo DB-04 publication/media/moderation. [DB-03](#db-03--property--permission-scope) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
+| 9. Database & Backend Implementation | DB-04 local PASS. Hosted deploy/runtime NOT RUN | Publication, Storage/Edge và S22 backend đã đạt local trên hai lane. Kế thừa G02 và Hosted preflight. Tiếp theo DB-05 communication và event infrastructure. [DB-04](#db-04--publication-media--moderation) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -128,6 +128,25 @@ TOTP chỉ bật trong config của hai project thử dưới .rentora-local; kh
 **Giới hạn/mốc sau:** chưa import địa bàn thật, chưa nối UI/mock/repository; giá/cọc trên room form ghép từ listing ở DB-04/Data Integration. DB-04 phải thay archive guard để xét listing; DB-06/07/08 phải bổ sung phân bổ/occupancy/nghĩa vụ bất biến theo đặc tả. OD-04a chứng cứ quyền sở hữu thực tế vẫn trước pilot. G06/OD-05a/Email E2E giữ nguyên checkpoint, không chặn kết quả local DB-03. Hosted deployment/runtime **NOT RUN**; toàn bộ prerequisite §10 kế hoạch và preflight c906a7d được giữ, không truy cập lại Hosted.
 
 Lệnh: [run.ps1](supabase/tests/db03/run.ps1) Start/Test lane a với Upgrade; Start/Test lane b full chain; kiểm syntax Node/PowerShell, diff/liên kết/secret scan trước commit. Không Gradle/AVD. **Tiếp theo DB-04**, không mở rộng sang giai đoạn đó trong lượt DB-03.
+
+## DB-04 — Publication, Media & Moderation
+
+**PASS local** tại baseline f613bc1. Năm migration `20261217001000`–`20261217001400` thêm schema, marketplace, moderation, media/avatar/archive và guardrail quyền/giới hạn ký. `finalize-media` và `get-media-url` chạy trên Edge Runtime với Storage thật. [Contract](RENTORA_SYSTEM_DESIGN.md#1621-db-04--publication-media-và-moderation)
+
+| Phạm vi | Bằng chứng thực tế |
+| --- | --- |
+| Môi trường và migration | Local rentora-db04-a/b, cổng API 55831/55931. A áp 9 migration DB-02/03 và bảo toàn hash property/owner có dữ liệu trước upgrade, rồi áp DB-04. B áp chuỗi trên database mới. Hai lane áp tiếp guardrail `01400`, và `migration up` cuối báo 0 pending. |
+| SQL và API | SQL catalog DB-04 + **14 nhóm API/security mỗi lane**. Scope G02 tách listings, anon published-only, allowlist, giá biết/không biết, cursor ký và ổn định, favorites marker, review sau edit và expiry, duplicate/replay. SQL role anon/authenticated và JWT thật qua PostgREST. |
+| Storage và Edge | Upload scope/path/expiry/quota, chặn đọc trực tiếp, overwrite/copy/delete, FK attachment và staged asset chưa ready. Edge kiểm byte/MIME, loại marker metadata PNG và EXIF/comment JPEG. PDF giữ nguyên byte và đọc qua URL tải chứng cứ có scope. Avatar version/FK và upsert profile giữ contract DB-02. URL mới bị từ chối sau pause, expiry hoặc thu hồi quyền tương ứng. Kiểm giới hạn ký 429. |
+| Moderation và badge | TOTP local cấp AAL2 thật. AAL1, moderator khác scope và self-moderation bị từ chối. Báo cáo dedupe, queue/claim đúng case, chứng cứ riêng, quyết định immutable. Badge hết hạn, stale revision và đổi owner đều rút khỏi public projection. |
+| Transaction và tích hợp | Rollback không để audit/key rời, retry giữ kết quả. Archive đồng thời publication chốt listing archived. Phòng đổi diện tích qua DB-03 làm tin quay về review và chống duyệt version cũ. Archive nhà và listing rollback cùng nhau. Test guard DB-03 dùng version hiện hành và xác nhận mã ARCHIVE_GUARD_UPGRADE_REQUIRED để tránh nhầm với stale version. |
+| Regression | SQL DB-02/03 cùng **11 nhóm DB-02** và **15 nhóm DB-03** đạt trên mỗi lane với schema hoàn chỉnh. Lượt sửa JPEG cuối kiểm lại 14 nhóm DB-04 trên cả hai lane. Foundation, UI và Hosted preflight kế thừa bằng chứng trước đó. |
+
+Phát hiện trong lúc kiểm tra mã encoder. `jpeg-js` có thể ghi lại EXIF và comment nếu nhận nguyên object decoder. Bản cuối chuyển riêng pixel và kích thước, với fixture JPEG tổng hợp xác nhận marker vắng mặt trong bản tải qua signed URL. [Mã encoder](https://raw.githubusercontent.com/jpeg-js/jpeg-js/v0.4.4/lib/encoder.js)
+
+Giới hạn dev và các mốc còn lại nằm trong [kế hoạch §12](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#12-db-04--publication-media--moderation). OD-01a/OD-02a giữ cổng pilot cho bản đồ và quy trình chứng cứ/badge. DB-09 xử lý lịch expiry, retention, cleanup original/staged/rejected/orphan và giải phóng quota. Hosted deployment/runtime **NOT RUN**. DB-05 là checkpoint tiếp theo.
+
+Lệnh tái lập nằm trong [runner DB-04](supabase/tests/db04/run.ps1). Cleanup dùng Storage API cho path tổng hợp của lượt, archive nhà và đóng/unlink đúng test account. Kiểm cuối mỗi lane ghi nhận 14 migration, 0 Auth user tổng hợp, 0 Storage object trong ba bucket DB-04 và 0 listing published. Cả hai stack đã dừng và giữ volume lịch sử nghiệp vụ/audit.
 
 ## Bằng chứng UI trên AVD
 

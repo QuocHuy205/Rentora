@@ -121,6 +121,21 @@ Runner expose riêng `api` trong cluster thử sau migration và cấp quyền s
 
 Project rentora-db03-a/b dùng API 55631/55731, database 55632/55732. Lane a kiểm upgrade từ DB-02 có identity; lane b full chain. Runner chạy SQL/DB-03 API và regression identity DB-02. TOTP chỉ bật cho synthetic users trong config local riêng để kiểm signed AAL2 thật; token/secret chỉ truyền trong bộ nhớ, không log. Stop giữ volume. Cleanup archive tài sản của lượt thử trước khi đóng/unlink account, xóa đúng Auth user của lượt; giữ audit/business history. Không chạy lại Foundation/UI/preflight hoặc thay cấu hình cloud.
 
+## Backend nghiệp vụ — DB-04 local
+
+DB-04 dùng project riêng có Auth TOTP, Storage private và Edge. Lane a kiểm upgrade có dữ liệu DB-03. Lane b cài từ database mới. [Contract](RENTORA_SYSTEM_DESIGN.md#1621-db-04--publication-media-và-moderation) · [Bằng chứng](RENTORA_IMPLEMENTATION_PROGRESS.md#db-04--publication-media--moderation)
+
+```powershell
+.\supabase\tests\db04\run.ps1 -Action Start -Lane a
+.\supabase\tests\db04\run.ps1 -Action Test -Lane a -Upgrade
+.\supabase\tests\db04\run.ps1 -Action Start -Lane b
+.\supabase\tests\db04\run.ps1 -Action Test -Lane b
+.\supabase\tests\db04\run.ps1 -Action Stop -Lane a
+.\supabase\tests\db04\run.ps1 -Action Stop -Lane b
+```
+
+API ở 55831/55931, database ở 55832/55932. Runner cấp prerequisite đã chốt cho hai role DB-02 trong cluster riêng, kiểm DB-04 và regression DB-02/03. `-SkipRegression` dùng khi chỉ kiểm lại Edge/DB-04. Edge tải các dependency npm đã pin khi cần. Fixture dọn đúng path tổng hợp qua Storage API và giữ volume khi dừng. Hosted deployment có checklist riêng trong kế hoạch.
+
 ## Kết nối dịch vụ dev khi có tài khoản
 
 ### Supabase và Google Auth
