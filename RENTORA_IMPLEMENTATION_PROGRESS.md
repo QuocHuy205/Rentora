@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-04 local PASS. Hosted deploy/runtime NOT RUN | Publication, Storage/Edge và S22 backend đã đạt local trên hai lane. Kế thừa G02 và Hosted preflight. Tiếp theo DB-05 communication và event infrastructure. [DB-04](#db-04--publication-media--moderation) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
+| 9. Database & Backend Implementation | DB-05 local PASS. Hosted deploy/runtime NOT RUN | Event infrastructure, hội thoại, lịch xem, yêu cầu thuê, report message và private Broadcast đã đạt local. Tiếp theo DB-06 sau khi chốt G06. [DB-05](#db-05--communication--event-infrastructure) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -147,6 +147,22 @@ Phát hiện trong lúc kiểm tra mã encoder. `jpeg-js` có thể ghi lại EX
 Giới hạn dev và các mốc còn lại nằm trong [kế hoạch §12](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#12-db-04--publication-media--moderation). OD-01a/OD-02a giữ cổng pilot cho bản đồ và quy trình chứng cứ/badge. DB-09 xử lý lịch expiry, retention, cleanup original/staged/rejected/orphan và giải phóng quota. Hosted deployment/runtime **NOT RUN**. DB-05 là checkpoint tiếp theo.
 
 Lệnh tái lập nằm trong [runner DB-04](supabase/tests/db04/run.ps1). Cleanup dùng Storage API cho path tổng hợp của lượt, archive nhà và đóng/unlink đúng test account. Kiểm cuối mỗi lane ghi nhận 14 migration, 0 Auth user tổng hợp, 0 Storage object trong ba bucket DB-04 và 0 listing published. Cả hai stack đã dừng và giữ volume lịch sử nghiệp vụ/audit.
+
+## DB-05 — Communication & Event Infrastructure
+
+**PASS local** từ baseline `5cd1190`. Chín migration `20261218001500`–`20261218002300` thêm inbox/outbox và installation, conversation/message, viewing slot, rental request, moderation đích message, private Broadcast và các guardrail. [Contract và chính sách](RENTORA_SYSTEM_DESIGN.md#1631-db-05--contract-local-của-kết-nối-và-sự-kiện)
+
+| Phép kiểm | Bằng chứng |
+| --- | --- |
+| Reproducibility | `rentora-db05-a` nâng cấp từ 14 migration DB-04. Hash listing/report/favorite/owner tổng hợp khớp sau nâng cấp. `rentora-db05-b` áp từ database mới. Mỗi lane kết thúc ở 23 migration và `migration up` báo 0 pending. |
+| DB-05 SQL và API | Mỗi lane đạt SQL catalog/RLS cùng **15 nhóm API/runtime**. JWT thật qua Data API, ID/seq đồng thời, cursor đọc/catch-up, expiry, hẹn kề/chồng, rollback khi đổi lịch, approve/withdraw race. Kiểm schema chưa có allocation/tenancy sau approve. AAL2 TOTP thật cho case evidence và quyết định immutable. |
+| Inbox, outbox và Realtime | Lỗi cưỡng bức ở constraint trigger cuối transaction rollback business, audit, operation key, inbox và outbox. Retry cùng key chỉ có một event. Kiểm claim song song, lease hết hạn, stale ack và revoke binding. WebSocket thật chặn public join và client publish, chặn topic chéo user/thread. Server gửi đủ ba trường invalidation. Reconnect bắt kịp từ seq, JWT cũ mất quyền sau chuyển chủ ở API lẫn join mới. |
+| Hồi quy | Trên mỗi lane, SQL DB-02/03/04 cùng **11 + 15 + 14 nhóm** tương ứng đều đạt. Sau migration giới hạn đóng hội thoại theo archive, chạy lại toàn bộ DB-05 trên hai lane. Ca riêng xác nhận `out_of_service` dừng intake và giữ hội thoại đang trao đổi, còn archive đóng hội thoại và giữ lịch sử. |
+| Cleanup | Hai lane có 0 Auth user tổng hợp, 0 Storage object ở các bucket DB-04, 0 listing published, 0 installation active, 0 job pending/leased. Giữ volume và lịch sử nghiệp vụ/audit. |
+
+Đã sửa lỗi kiểm token PostgreSQL bằng kiểm độ dài byte riêng với tập ký tự. Lỗi ACL khi report message được xử lý bằng helper khóa có scope và role sở hữu quyền conversation. [Runner DB-05](supabase/tests/db05/run.ps1)
+
+Hosted deploy/runtime **NOT RUN**. DB-09 và OD-07a giữ live FCM, consent/danh mục push và worker vận hành. OD-03a giữ lead time/giờ khóa lịch trước pilot. **Tiếp theo DB-06** sau khi chốt G06, hoàn tất contract G03/G04 phần thuê và gắn conversion với hold, occupancy và archive guard. [Kế hoạch DB-05/06](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#13-db-05--communication--event-infrastructure)
 
 ## Bằng chứng UI trên AVD
 

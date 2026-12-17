@@ -136,6 +136,23 @@ DB-04 dùng project riêng có Auth TOTP, Storage private và Edge. Lane a kiể
 
 API ở 55831/55931, database ở 55832/55932. Runner cấp prerequisite đã chốt cho hai role DB-02 trong cluster riêng, kiểm DB-04 và regression DB-02/03. `-SkipRegression` dùng khi chỉ kiểm lại Edge/DB-04. Edge tải các dependency npm đã pin khi cần. Fixture dọn đúng path tổng hợp qua Storage API và giữ volume khi dừng. Hosted deployment có checklist riêng trong kế hoạch.
 
+## Backend nghiệp vụ — DB-05 local
+
+Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a nâng cấp dữ liệu tổng hợp DB-04, đối chiếu listing/report/favorite và owner trước/sau. Lane b cài từ database mới. Chạy `Prepare` một lần cho mỗi stack mới và chạy lại khi có migration mới. [Contract DB-05](RENTORA_SYSTEM_DESIGN.md#1631-db-05--contract-local-của-kết-nối-và-sự-kiện)
+
+```powershell
+.\supabase\tests\db05\run.ps1 Start a
+.\supabase\tests\db05\run.ps1 Prepare a -Upgrade
+.\supabase\tests\db05\run.ps1 Test a
+.\supabase\tests\db05\run.ps1 Start b
+.\supabase\tests\db05\run.ps1 Prepare b
+.\supabase\tests\db05\run.ps1 Test b
+.\supabase\tests\db05\run.ps1 Stop a
+.\supabase\tests\db05\run.ps1 Stop b
+```
+
+Project `rentora-db05-a/b` dùng API 56031/56131 và database 56032/56132. Runner cấu hình Realtime private-only cho tenant local, kiểm JWT, Data API, WebSocket, Storage, Edge và hồi quy DB-02–04. Dùng `-SkipRegression` khi chỉ kiểm lại DB-05. `Stop` giữ volume, fixture không reset database. Việc bật Realtime private-only trên Hosted thuộc lượt triển khai riêng.
+
 ## Kết nối dịch vụ dev khi có tài khoản
 
 ### Supabase và Google Auth
