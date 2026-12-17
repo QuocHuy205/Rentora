@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 
 const settings = JSON.parse(readFileSync(0, 'utf8').replace(/^\uFEFF/, ''));
-assert.match(settings.url, /^http:\/\/127\.0\.0\.1:(55431|55531)$/);
-assert.match(settings.container, /^supabase_db_rentora-db02-[ab]$/);
+assert.match(settings.url, /^http:\/\/127\.0\.0\.1:(55431|55531|55631|55731)$/);
+assert.match(settings.container, /^supabase_db_rentora-db0[23]-[ab]$/);
 assert.ok(settings.publishableKey && settings.serverKey, 'Local keys missing');
 let checks = 0;
 const actors = [];

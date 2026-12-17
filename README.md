@@ -106,6 +106,21 @@ Hai project `rentora-db02-a/b` dùng API 55431/55531, PostgreSQL 55432/55532. La
 
 Runner expose riêng `api` trong cluster thử sau migration và cấp quyền schema `auth` hẹp bằng quản trị local cho role helper/command. Hosted phải cấp prerequisite tương ứng trước khi cho dùng API; không dùng bypass RLS. Hosted preflight read-only đã PASS sau khi chủ dự án resume project; migration/grants/exposure và runtime DB-02 trên Hosted chưa triển khai. [Bằng chứng DB-02](RENTORA_IMPLEMENTATION_PROGRESS.md#db-02--security-baseline--identity) · [Hosted preflight](RENTORA_IMPLEMENTATION_PROGRESS.md#db-02--hosted-preflight-read-only) · [Prerequisite deploy](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#10-db-02-hosted-preflight--pass-inventory-16122026-utc07)
 
+## Backend nghiệp vụ — DB-03 local
+
+[G02 và contract nhà/phòng](RENTORA_SYSTEM_DESIGN.md#154-g02--ma-trận-quyền-nhà-đã-chốt-tại-db-03) đã triển khai local; [bằng chứng DB-03](RENTORA_IMPLEMENTATION_PROGRESS.md#db-03--property--permission-scope). Dùng hai project mới, không reset hoặc áp lên Hosted:
+
+```powershell
+.\supabase\tests\db03\run.ps1 -Action Start -Lane a
+.\supabase\tests\db03\run.ps1 -Action Test -Lane a -Upgrade
+.\supabase\tests\db03\run.ps1 -Action Start -Lane b
+.\supabase\tests\db03\run.ps1 -Action Test -Lane b
+.\supabase\tests\db03\run.ps1 -Action Stop -Lane a
+.\supabase\tests\db03\run.ps1 -Action Stop -Lane b
+```
+
+Project rentora-db03-a/b dùng API 55631/55731, database 55632/55732. Lane a kiểm upgrade từ DB-02 có identity; lane b full chain. Runner chạy SQL/DB-03 API và regression identity DB-02. TOTP chỉ bật cho synthetic users trong config local riêng để kiểm signed AAL2 thật; token/secret chỉ truyền trong bộ nhớ, không log. Stop giữ volume. Cleanup archive tài sản của lượt thử trước khi đóng/unlink account, xóa đúng Auth user của lượt; giữ audit/business history. Không chạy lại Foundation/UI/preflight hoặc thay cấu hình cloud.
+
 ## Kết nối dịch vụ dev khi có tài khoản
 
 ### Supabase và Google Auth
