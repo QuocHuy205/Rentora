@@ -5,8 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
 
 const settings=JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''));
-assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56431|56531)$/);
-assert.match(settings.container,/^supabase_db_rentora-db07-[ab]$/);
+assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56431|56531|56631|56731)$/);
+assert.match(settings.container,/^supabase_db_rentora-db0[78]-[ab]$/);
 const actors=[], houses=[], assets=[];
 let passed=0;
 const key=()=>randomUUID();

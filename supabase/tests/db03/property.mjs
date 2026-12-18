@@ -3,8 +3,8 @@ import {readFileSync} from 'node:fs';
 import {randomUUID,createHmac} from 'node:crypto';
 import {spawnSync,spawn} from 'node:child_process';
 const s=JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''));
-assert.match(s.url,/^http:\/\/127\.0\.0\.1:(55631|55731|55831|55931|56031|56131|56231|56331|56431|56531)$/);
-assert.match(s.container,/^supabase_db_rentora-db0[34567]-[ab]$/);
+assert.match(s.url,/^http:\/\/127\.0\.0\.1:(55631|55731|55831|55931|56031|56131|56231|56331|56431|56531|56631|56731)$/);
+assert.match(s.container,/^supabase_db_rentora-db0[345678]-[ab]$/);
 const actors=[],properties=[];let checks=0;
 function sql(text,code,user='postgres'){
  const r=spawnSync('docker',['exec','-i',s.container,'psql','-XAtq','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate','-U',user,'-d','postgres'],{input:text,encoding:'utf8',timeout:15000});
@@ -170,16 +170,18 @@ try{
   assert.equal(sql(`select count(*) from private.property_memberships where property_id='${p.id}' and is_active_owner`),'1');
   assert.ok(['accepted','canceled'].includes(sql(`select status from private.property_transfers where id='${proposal.resource_id}'`)));
  });
- await test('archive guard fails closed for future dependencies; archive is atomic/versioned and retains history',async()=>{
-  const dependency=sql("select case when to_regclass('private.deposit_entries') is not null then 'settlements' when to_regclass('private.tenancies') is not null then 'invoices' when to_regclass('private.listings') is not null then 'room_allocations' else 'listings' end;");
+ await test('archive honors implemented dependencies, stays atomic/versioned and retains history',async()=>{
+  const dependency=sql("select case when to_regclass('private.settlements') is not null then '' when to_regclass('private.deposit_entries') is not null then 'settlements' when to_regclass('private.tenancies') is not null then 'invoices' when to_regclass('private.listings') is not null then 'room_allocations' else 'listings' end;");
   const currentVersion=await version(b,pb.id);
-  asClient(b,`do $$ begin
-    perform api.archive_asset('${pb.id}','property','${pb.id}',${currentVersion},'${key()}');
-    raise exception 'archive guard did not reject';
-    exception when sqlstate 'PT409' then
-      if sqlerrm<>'ARCHIVE_GUARD_UPGRADE_REQUIRED' then raise;end if;
-    end $$`,undefined,`create table private.${dependency}(db03_guard_probe boolean);`);
-  assert.equal(sql(`select to_regclass('private.${dependency}') is null`),'t');
+  if(dependency){
+    asClient(b,`do $$ begin
+      perform api.archive_asset('${pb.id}','property','${pb.id}',${currentVersion},'${key()}');
+      raise exception 'archive guard did not reject';
+      exception when sqlstate 'PT409' then
+        if sqlerrm<>'ARCHIVE_GUARD_UPGRADE_REQUIRED' then raise;end if;
+      end $$`,undefined,`create table private.${dependency}(db03_guard_probe boolean);`);
+    assert.equal(sql(`select to_regclass('private.${dependency}') is null`),'t');
+  }
   const body={p_property_id:pb.id,p_kind:'property',p_asset_id:pb.id,p_expected_version:await version(b,pb.id),p_idempotency_key:key()};
   asClient(b,`select api.archive_asset('${pb.id}','property','${pb.id}',${body.p_expected_version},'${body.p_idempotency_key}');select 1/0`,'22012');
   assert.equal(expect(await rpc(b,'get_property',{p_property_id:pb.id})).status,'active');

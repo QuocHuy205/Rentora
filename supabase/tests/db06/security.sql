@@ -20,7 +20,7 @@ begin
     if not routine.prosecdef or not ('search_path=""'=any(routine.proconfig)) or has_function_privilege('anon',routine.oid,'EXECUTE') then
       raise exception 'Unsafe routine %',routine.proname;
     end if;
-    if routine.proname in ('expire_tenancy_holds','set_tenancy_invite_digest') then
+    if routine.proname in ('expire_tenancy_holds','set_tenancy_invite_digest','expire_renewal') then
       if has_function_privilege('authenticated',routine.oid,'EXECUTE') or not has_function_privilege('service_role',routine.oid,'EXECUTE') then
         raise exception 'Worker privilege %',routine.proname;
       end if;

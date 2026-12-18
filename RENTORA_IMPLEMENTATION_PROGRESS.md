@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-07 local PASS cho các trường hợp có căn cứ hợp đồng. Hosted deploy/runtime NOT RUN | OD-05a đã chốt. Đạt kỳ tháng, công tơ, hóa đơn, khoản thực thu và sổ cọc. Kỳ lẻ, phí theo người và phí một lần thiếu dữ liệu trong agreement DB-06. Tiếp theo DB-08. [DB-07](#db-07--billing-actual-receipts--deposits) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
+| 9. Database & Backend Implementation | DB-08 local PASS cho phạm vi đã duyệt. Hosted deploy/runtime NOT RUN | Bảo trì, gia hạn, checkout, đối soát và thống kê đã đạt local. Giữ ranh giới OD-05a cho kỳ thiếu căn cứ. Tiếp theo DB-09. [DB-08](#db-08--maintenance-renewal-checkout-settlement--statistics) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -196,6 +196,23 @@ Hosted deploy/runtime **NOT RUN**. OD-04a giữ phê duyệt chứng cứ thật
 Khi test phát hành, snapshot guard đã được sửa để đối chiếu ngày nguồn thay vì giá trị range sinh sau trigger. Đã bổ sung guard cho dòng đến sau issue, hoàn cọc của hồ sơ hủy và đảo thực thu sau archive. [Runner DB-07](supabase/tests/db07/run.ps1)
 
 Hosted deploy/runtime **NOT RUN**. Kỳ lẻ, phí theo người và phí một lần trả lỗi khi agreement hiện tại thiếu căn cứ đã chấp nhận. **Tiếp theo DB-08** với đọc cuối kỳ, gia hạn và khóa snapshot công nợ/cọc, giữ hai revision tài chính, nguồn bút toán và thống kê thực thu. [Kế hoạch DB-07/08](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#15-db-07--billing-actual-receipts--deposits)
+
+## DB-08 — Maintenance, Renewal, Checkout, Settlement & Statistics
+
+**PASS local** từ baseline `9714949`. 11 migration `20261219004200`–`20261219005200` cập nhật vòng đời, billing theo term hiệu lực, chứng cứ, archive và thống kê. G03/G04 hoàn tất cho phạm vi này. [Contract DB-08](RENTORA_SYSTEM_DESIGN.md#1643-db-08--contract-vòng-đời-và-đối-soát)
+
+| Phép kiểm | Bằng chứng |
+| --- | --- |
+| Migration | `rentora-db08-a` tạo fixture trên 41 migration DB-07. Hash invoice/dòng, thực thu, cọc và ledger revisions khớp khi tiếp tục nâng cấp. `rentora-db08-b` bắt đầu từ database mới. Cả hai đạt 52 migration, 0 pending. |
+| Bảo trì và gia hạn | JWT thật kiểm transition, timeline immutable, quyền rooms và chứng cứ. Hai lệnh tranh gia hạn so với checkout hoặc giữ phòng chỉ một thắng. Range/pointer giữ nguyên khi bị xung đột hoặc bên ký trước đã mất quyền. Kỳ cũ vẫn dùng giá đã chấp nhận của kỳ đó. |
+| Checkout và đối soát | Linked và external dùng xác nhận riêng. Đổi proposal giữ xác nhận cũ trong lịch sử. Checkout cùng ngày giữ range không rỗng, checkout sớm nhả occupancy dù còn nợ/cọc. Đã thử khách mới nhận phòng và kỳ cuối vẫn dùng cùng nguồn chỉ số. Lỗi sau outbox rollback cả checkout. Đối soát chạy race với issue/void/post/reverse/refund, giữ snapshot cũ và báo `LEDGER_CHANGED` dù tổng tiền bằng nhau. |
+| Stats và query plan | JWT scope phân biệt rooms/finance. Overstay vẫn đếm occupancy, claim và cọc tách khỏi net receipt, có ca biên ngày Việt Nam. `EXPLAIN ANALYZE` trên fixture có thêm 800 phòng và 800 receipt ngoài phạm vi chọn `stats_property_room` ở cả hai lane. Optimizer dùng thêm `payments_tenancy_id_client_receipt_id_key` ở A, `tenancy_property_page` và `tenancy_actual_occupancy` ở B. Dữ liệu plan được rollback. |
+| Kiểm thử | SQL/RLS và **17 nhóm DB-08 mỗi lane** qua JWT, Data API, Storage/Edge và WebSocket. **81 nhóm hồi quy DB-02–07 mỗi lane** (11 + 15 + 14 + 15 + 12 + 14). Revoked JWT bị chặn đọc, replay hoặc ký URL mới theo scope. |
+| Cleanup | Mỗi lane có 0 Auth user tổng hợp, 0 tệp ở bucket nghiệp vụ, 0 phân bổ held/confirmed, 0 occupancy, 0 claim chờ, 0 outbox pending/leased, 0 installation active và 0 listing published. Giữ volume và lịch sử audit. |
+
+Đã sửa lỗi phân giải biến SQL trong validation reading, kiểm lại quyền của hai bên khi gia hạn chốt, và khóa tạo nghĩa vụ đối soát mới sau archive. Giữ kỳ lẻ, phí theo người, phí một lần và kỳ cắt giữa hai điều khoản ở lỗi thiếu căn cứ. Checkout vẫn kết thúc chiếm dụng và trả trạng thái final billing còn thiếu. [Runner DB-08](supabase/tests/db08/run.ps1)
+
+**Tiếp theo DB-09.** Giữ Hosted deploy/runtime **NOT RUN**. Hoàn tất kiểm thử xuyên checkpoint, vận hành expiry/email/FCM, đối chiếu grant/Storage/Realtime khi có lượt Hosted riêng và duyệt OD-04a trước dùng chứng cứ thật. [Kế hoạch DB-08/09](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#16-db-08--maintenance-renewal-checkout-settlement--statistics)
 
 ## Bằng chứng UI trên AVD
 

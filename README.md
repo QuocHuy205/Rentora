@@ -187,6 +187,23 @@ Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a tạo hồ sơ DB-06 đan
 
 Project `rentora-db07-a/b` dùng API 56431/56531 và database 56432/56532. Dùng `-SkipRegression` khi chỉ kiểm lại DB-07 hoặc action `Regression` để kiểm DB-02–06. Runner sử dụng JWT, ảnh/PDF Storage–Edge và Realtime private-only. `Stop` giữ volume và lịch sử, dữ liệu fixture được giới hạn trong hai project local.
 
+## Backend nghiệp vụ — DB-08 local
+
+Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a kiểm nâng cấp dữ liệu DB-07 gồm invoice đã phát hành, dòng hóa đơn, khoản thực thu, cọc và revision. Lane b cài từ database mới. [Contract DB-08](RENTORA_SYSTEM_DESIGN.md#1643-db-08--contract-vòng-đời-và-đối-soát)
+
+```powershell
+.\supabase\tests\db08\run.ps1 Start a
+.\supabase\tests\db08\run.ps1 Prepare a -Upgrade
+.\supabase\tests\db08\run.ps1 Test a
+.\supabase\tests\db08\run.ps1 Start b
+.\supabase\tests\db08\run.ps1 Prepare b
+.\supabase\tests\db08\run.ps1 Test b
+.\supabase\tests\db08\run.ps1 Stop a
+.\supabase\tests\db08\run.ps1 Stop b
+```
+
+Hai project `rentora-db08-a/b` dùng API 56631/56731 và database 56632/56732. `Test` chạy nghiệm thu DB-08 và hồi quy DB-02–07. `-SkipRegression` chỉ chạy DB-08. Runner dùng JWT, Storage/Edge và Realtime private-only. `Stop` giữ volume và lịch sử tổng hợp.
+
 ## Kết nối dịch vụ dev khi có tài khoản
 
 ### Supabase và Google Auth
