@@ -4,8 +4,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
 const settings=JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''));
-assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56231|56331)$/);
-assert.match(settings.container,/^supabase_db_rentora-db06-[ab]$/);
+assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56231|56331|56431|56531)$/);
+assert.match(settings.container,/^supabase_db_rentora-db0[67]-[ab]$/);
 const actors=[], houses=[], assets=[];
 let passed=0;
 const key=()=>randomUUID();

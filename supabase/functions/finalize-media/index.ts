@@ -6,7 +6,7 @@ import { assetRequest, boundedBytes, call, endpoint, MediaError, rpc, storagePat
 
 const byteLimit = 5 * 1024 * 1024;
 const pixelLimit = 12_000_000;
-const pdfEvidencePurposes = new Set(["report_evidence", "verification_evidence", "agreement_evidence", "handover_evidence"]);
+const pdfEvidencePurposes = new Set(["report_evidence", "verification_evidence", "agreement_evidence", "handover_evidence", "payment_proof"]);
 
 async function sanitize(bytes: Uint8Array, mime: string, purpose: string): Promise<Uint8Array> {
   if (mime === "image/png") {
