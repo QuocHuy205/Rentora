@@ -8,7 +8,6 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import java.time.LocalDate
-import javax.inject.Singleton
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,7 +33,6 @@ internal fun roomArtwork(key: String): Int? = when (key) {
 @InstallIn(SingletonComponent::class)
 object MarketDemoModule {
     @Provides
-    @Singleton
     fun provideMarketplaceRepository(@ApplicationContext context: Context): MarketplaceRepository =
         marketplaceRepository { context.hasActiveNetwork() }
 

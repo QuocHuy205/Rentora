@@ -48,7 +48,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
 | 9. Database & Backend Implementation | DB-09 LOCAL PASS. Hosted Dev PARTIAL ở vận hành lịch | Hosted đã áp 59/59, parity 144 hợp đồng và 12 nhóm nghiệm thu Hosted đạt. Authentication Integration có thể bắt đầu trên Dev. Lịch worker và gửi live còn ngoài nghiệm thu. [DB-09](#db-09--backend-integration-acceptance) · [Kết quả Hosted](#hosted-auth-recovery-va-trien-khai) |
-| 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
+| 10. Authentication Integration | AUTH-01 PASS trên Dev, tiếp theo AUTH-02 | [AUTH-01](#auth-01--authentication-core--session-integration) · [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md) |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
 | 13. Functional Testing | Chưa bắt đầu | Nghiệm thu AC-01–AC-12 trên chức năng thật, nhiều vai trò và trường hợp xung đột. |
@@ -316,6 +316,16 @@ Baseline `7f45f64`. **Cổng phục hồi PASS. Hosted Dev PARTIAL về vận h�
 | AC-12 | Retry/idempotency, rollback slot xung đột và cleanup tiếp tục sau gián đoạn. Đọc lại bản sao Auth đạt. Khôi phục runtime đầy đủ và hành vi offline Android chưa kiểm. |
 
 GO chỉ áp dụng cho Authentication Integration trên Rentora-Dev. Hosted Email Auth E2E, Android, chạy lịch worker và provider live có cổng riêng. [Runbook Hosted](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
+
+## AUTH-01 — Authentication Core & Session Integration
+
+Baseline `579175a`. **AUTH-01 PASS trên Rentora-Dev.** Supabase Kotlin Auth, PKCE và Android Keystore hiện có điều khiển phiên. App đọc Auth user thật rồi dùng JWT của đúng phiên gọi `api.me`. Auth user ID và Rentora account ID được quản lý riêng. Trạng thái lỗi mạng, hồ sơ thiếu, hạn chế, chờ xóa và phiên bị từ chối đều đóng lối vào màn hình riêng tư. Hồ sơ chưa hoàn tất có thể cập nhật qua `api.upsert_profile` với version và khóa idempotency.
+
+- Đổi tài khoản, thu hồi hoặc đăng xuất làm mất hiệu lực trạng thái riêng tư và thao tác đang chờ. Kết quả của phiên cũ bị loại khi SDK đã đổi phiên. SDK điều phối refresh và ghi bản xoay token bằng Keystore. Khi offline, đăng xuất vẫn xóa phiên cục bộ. Chế độ Người thuê/Chủ trọ chỉ là lựa chọn trình bày. Nghiệp vụ tiếp tục dùng mock trong các kho dữ liệu riêng theo phiên.
+- **Gradle PASS.** `:app:testDebugUnitTest` đạt 95 test, gồm 13 test AUTH-01. `:core:network:testDebugUnitTest` đạt 2 test. `:app:assembleDebug`, `:app:assembleDebugAndroidTest` và `:app:lintDebug` thành công. Hồ sơ thiếu, chờ xóa, phản hồi cũ đến trễ và lỗi xóa phiên cục bộ có kiểm thử ở lớp quản lý phiên.
+- **Rentora-Dev PASS, 5 nhóm.** Hai JWT thật xác nhận trigger bootstrap, hồ sơ ban đầu chưa hoàn tất, Auth user ID khác Rentora account ID, và view `api.me` chỉ trả trường đã duyệt. Khách bị từ chối, lọc account khác trả rỗng, token được xoay, tài khoản restricted vẫn đọc được trạng thái của mình nhưng cập nhật hồ sơ trả 403. Thu hồi phiên làm JWT cũ mất quyền ngay. Script xác nhận hai Auth user tổng hợp đã được xóa và tài khoản đã được đóng. Lịch sử nghiệp vụ bất biến được giữ.
+- **AVD PASS, 9 nhóm trên `Rentora_Auth01_API_33`.** Khởi động khách, khám phá và điều hướng yêu cầu đăng nhập, đăng nhập bằng fixture Dev và lưu hồ sơ, dừng tiến trình rồi khôi phục phiên và refresh, giao diện theo phiên và chuyển chế độ, khởi động offline, đăng xuất và đổi tài khoản, chặn tài khoản restricted, chặn phiên đã thu hồi và xóa phiên cục bộ. Keystore xác nhận khóa không thể xuất và phiên lưu dưới dạng mã hóa.
+- **Mốc tiếp theo AUTH-02.** Triển khai đăng ký, xác minh, đăng nhập email và khôi phục mật khẩu. Nghiệm thu bằng hộp thư được phép nhận thư trên Dev hoặc SMTP riêng đã được phê duyệt. Kết quả từ tài khoản tổng hợp do Admin xác nhận chỉ chứng minh vòng đời phiên. Confirm email vẫn là yêu cầu. AUTH-03 xử lý OAuth/callback/App Links và liên kết. AUTH-04 xử lý vòng đời tài khoản và nghiệm thu bảo mật.
 
 ## Bằng chứng UI trên AVD
 

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import vn.rentora.app.R
+import vn.rentora.app.feature.auth.ProfileSaveResult
 import vn.rentora.core.designsystem.RentoraButton
 import vn.rentora.core.designsystem.RentoraButtonKind
 import vn.rentora.core.designsystem.RentoraShapes
@@ -76,9 +77,11 @@ internal fun RentoraAccountScreen(
     onReports: (() -> Unit)? = null,
     onDiagnostics: (() -> Unit)? = null,
     onChangePassword: (() -> Unit)? = null,
-    onMockDelete: () -> Unit = onSignOut,
+    onMockDelete: (() -> Unit)? = onSignOut,
     savedCount: Int = 0,
     accountModel: AccountViewModel = viewModel(),
+    verifiedProfile: AccountUiState? = null,
+    onSaveVerifiedProfile: (suspend (String, String?) -> ProfileSaveResult)? = null,
     onVerification: (() -> Unit)? = null,
     onSimulateSessionExpiry: (() -> Unit)? = null,
 ) {
@@ -96,7 +99,7 @@ internal fun RentoraAccountScreen(
         ) {
             if (signedIn) {
                 SignedInAccount(
-                    state = state,
+                    state = verifiedProfile ?: state,
                     hostMode = hostMode,
                     themePreference = themePreference,
                     onScreenChange = onScreenChange,
@@ -134,8 +137,9 @@ internal fun RentoraAccountScreen(
             modifier = modifier,
         )
         AccountScreen.Profile -> AccountProfile(
-            state = state,
+            state = verifiedProfile ?: state,
             onSave = accountModel::saveProfile,
+            onSaveVerified = onSaveVerifiedProfile,
             onBack = onBack,
             modifier = modifier,
         )
@@ -147,15 +151,13 @@ internal fun RentoraAccountScreen(
         )
         AccountScreen.Privacy -> AccountPrivacy(
             onChangePassword = onChangePassword,
-            onDelete = { onScreenChange(AccountScreen.DeleteAccount) },
+            onDelete = onMockDelete?.let { { onScreenChange(AccountScreen.DeleteAccount) } },
             onBack = onBack,
             modifier = modifier,
         )
-        AccountScreen.DeleteAccount -> AccountDeletion(
-            onConfirm = onMockDelete,
-            onBack = onBack,
-            modifier = modifier,
-        )
+        AccountScreen.DeleteAccount -> if (onMockDelete != null) {
+            AccountDeletion(onConfirm = onMockDelete, onBack = onBack, modifier = modifier)
+        }
         AccountScreen.Legal -> AccountLegal(onBack = onBack, modifier = modifier)
     }
 }

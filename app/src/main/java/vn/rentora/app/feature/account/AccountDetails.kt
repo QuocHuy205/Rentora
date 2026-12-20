@@ -75,6 +75,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import vn.rentora.app.R
+import vn.rentora.app.feature.auth.ProfileSaveResult
 import vn.rentora.core.designsystem.RentoraButton
 import vn.rentora.core.designsystem.RentoraButtonKind
 import vn.rentora.core.designsystem.RentoraShapes
@@ -174,12 +175,15 @@ internal fun AccountProfile(
     onSave: (String, String, String?) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onSaveVerified: (suspend (String, String?) -> ProfileSaveResult)? = null,
 ) {
     var name by rememberSaveable(state.name) { mutableStateOf(state.name) }
     var phone by rememberSaveable(state.phone) { mutableStateOf(state.phone) }
     var avatar by remember(state.avatar) { mutableStateOf(state.avatar) }
     var checkingPhoto by remember { mutableStateOf(false) }
     var invalidPhoto by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<ProfileSaveResult?>(null) }
     val scope = rememberCoroutineScope()
     val resolver = LocalContext.current.contentResolver
     val photoPicker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
@@ -194,7 +198,9 @@ internal fun AccountProfile(
         }
     }
     val nameValid = name.trim().length in 1..80
-    val phoneValid = phone.isBlank() || phone.count(Char::isDigit) in 9..15
+    val formattedPhone = phone.filter { it in '0'..'9' || it == '+' }
+    val phoneValid = phone.isBlank() || if (onSaveVerified == null) phone.count(Char::isDigit) in 9..15
+        else e164.matches(formattedPhone)
 
     AccountDetailPage(
         title = R.string.account_profile_title,
@@ -204,10 +210,20 @@ internal fun AccountProfile(
             RentoraButton(
                 text = stringResource(R.string.account_profile_save),
                 onClick = {
-                    onSave(name, phone, avatar)
-                    onBack()
+                    if (onSaveVerified == null) {
+                        onSave(name, phone, avatar)
+                        onBack()
+                    } else {
+                        saving = true
+                        saveError = null
+                        scope.launch {
+                            val result = onSaveVerified(name.trim(), formattedPhone.ifBlank { null })
+                            saving = false
+                            if (result == ProfileSaveResult.Saved) onBack() else saveError = result
+                        }
+                    }
                 },
-                enabled = nameValid && phoneValid && !checkingPhoto,
+                enabled = nameValid && phoneValid && !checkingPhoto && !saving,
                 modifier = Modifier.fillMaxWidth(),
             )
         },
@@ -217,13 +233,15 @@ internal fun AccountProfile(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AccountAvatar(rememberAccountAvatar(avatar), initials = null)
-            RentoraButton(
-                text = stringResource(R.string.account_profile_change_photo),
-                onClick = { photoPicker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                kind = RentoraButtonKind.Text,
-                minHeight = RentoraSizes.touchTarget,
-                enabled = !checkingPhoto,
-            )
+            if (onSaveVerified == null) {
+                RentoraButton(
+                    text = stringResource(R.string.account_profile_change_photo),
+                    onClick = { photoPicker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                    kind = RentoraButtonKind.Text,
+                    minHeight = RentoraSizes.touchTarget,
+                    enabled = !checkingPhoto,
+                )
+            }
             if (invalidPhoto) {
                 Text(
                     stringResource(R.string.account_profile_photo_error),
@@ -245,8 +263,22 @@ internal fun AccountProfile(
             label = stringResource(R.string.account_profile_phone),
             value = phone,
             onChange = { phone = it.filter { character -> character.isDigit() || character in "+ -()." }.take(25) },
-            errorMessage = if (!phoneValid) stringResource(R.string.account_profile_phone_error) else null,
+            errorMessage = if (!phoneValid) stringResource(
+                if (onSaveVerified != null) R.string.auth_profile_phone_e164 else R.string.account_profile_phone_error,
+            ) else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
+        )
+        val error = when (saveError) {
+            ProfileSaveResult.InvalidInput -> R.string.auth_profile_invalid
+            ProfileSaveResult.Conflict -> R.string.auth_profile_conflict
+            ProfileSaveResult.Denied -> R.string.nav_access_denied_message
+            ProfileSaveResult.Unavailable -> R.string.auth_identity_unavailable
+            else -> null
+        }
+        if (error != null) Text(
+            stringResource(error),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            color = MaterialTheme.colorScheme.error,
         )
         AccountInput(
             label = stringResource(R.string.account_profile_email),
@@ -256,6 +288,8 @@ internal fun AccountProfile(
         )
     }
 }
+
+private val e164 = Regex("^\\+[1-9][0-9]{7,14}$")
 
 @Composable
 internal fun rememberAccountAvatar(path: String?): ImageBitmap? {
@@ -367,7 +401,7 @@ private fun AccountCheck(checked: Boolean) {
 @Composable
 internal fun AccountPrivacy(
     onChangePassword: (() -> Unit)?,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {

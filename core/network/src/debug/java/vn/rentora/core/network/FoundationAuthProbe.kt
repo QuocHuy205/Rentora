@@ -23,6 +23,20 @@ class FoundationAuthProbe(
 
     suspend fun initialize() = auth.awaitInitialization()
 
+    suspend fun openFixtureSession(credential: Credential) {
+        signInWith(credential)
+        assertIdentity(credential)
+        assertEncryptedStorage(credential)
+    }
+
+    suspend fun rotateFixtureSession() {
+        val previous = checkNotNull(auth.currentSessionOrNull()).refreshToken
+        auth.refreshCurrentSession()
+        check(previous != checkNotNull(auth.currentSessionOrNull()).refreshToken)
+    }
+
+    suspend fun verifyFixtureLogout() = assertCleared()
+
     suspend fun signIn(verified: Credential, unverified: Credential) {
         check(connection.checkAuthHealth())
         check(auth.currentSessionOrNull() == null)

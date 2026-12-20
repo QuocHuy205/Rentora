@@ -67,4 +67,13 @@
     <string name="auth_email_verified">Xác minh email thành công</string>
     <string name="auth_email_verified_description">Tài khoản Rentora của bạn đã sẵn sàng để khám phá phòng và kết nối với chủ trọ.</string>
     <string name="auth_start_exploring">Bắt đầu khám phá</string>
+    <string name="auth_identity_unavailable">Chưa thể kết nối với tài khoản</string>
+    <string name="auth_logout_retry">Chưa thể xóa phiên trên thiết bị. Hãy thử đăng xuất lại.</string>
+    <string name="auth_profile_missing">Chưa tìm thấy hồ sơ Rentora</string>
+    <string name="auth_profile_missing_description">Hãy thử đồng bộ lại hồ sơ để tiếp tục.</string>
+    <string name="auth_account_restricted">Tài khoản đang bị hạn chế</string>
+    <string name="auth_pending_deletion">Yêu cầu xóa tài khoản đang được xử lý.</string>
+    <string name="auth_profile_phone_e164">Nhập số điện thoại kèm mã quốc gia, ví dụ +84912345678.</string>
+    <string name="auth_profile_invalid">Vui lòng kiểm tra lại tên và số điện thoại.</string>
+    <string name="auth_profile_conflict">Hồ sơ vừa thay đổi. Hãy kiểm tra thông tin mới trước khi lưu lại.</string>
 </resources>

@@ -223,6 +223,14 @@ Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a cài mới ở cổng API
 
 **Rentora-Dev Hosted** đã áp 59 migration và rerun báo 0 migration. Data API chỉ expose `api`. Ba bucket media private, Realtime private-only và hai Edge media đã cấu hình. Bản sao phục hồi Auth nằm ngoài Git. Trạng thái nghiệm thu, giới hạn worker và các cổng email/FCM nằm trong báo cáo triển khai. [Bằng chứng triển khai](RENTORA_IMPLEMENTATION_PROGRESS.md#hosted-auth-recovery-va-trien-khai)
 
+## Authentication trên Dev
+
+AUTH-01 dùng lại Supabase Auth PKCE và Android Keystore. Khi khởi động hoặc đổi phiên, app xác minh Auth user và đọc `api.me` trước khi mở màn hình riêng tư. Hồ sơ Dev dùng `upsert_profile`. Dữ liệu nghiệp vụ vẫn dùng mock. Chế độ Người thuê/Chủ trọ chỉ đổi giao diện. Debug có thể chạy UI demo khi cấu hình `disabled` hoặc mở một kịch bản QA.
+
+Chạy unit test với `.\gradlew.bat :app:testDebugUnitTest :core:network:testDebugUnitTest`. Script `supabase/validation/hosted/auth01.ps1` kiểm Auth/Data API trên Rentora-Dev bằng fixture tổng hợp và xác minh dọn tài khoản. Để kiểm AVD, cài APK Debug môi trường `dev` và APK kiểm thử lên AVD riêng `Rentora_Auth01_API_33`. Truyền serial của thiết bị qua `-Emulator emulator-<port>`. Credential tổng hợp đến APK kiểm thử qua socket tạm trong bộ nhớ. Credential quản trị chỉ dùng ở máy chạy script.
+
+AUTH-02 xử lý Email Auth, AUTH-03 xử lý Google OAuth và liên kết, AUTH-04 hoàn tất vòng đời tài khoản. Nghiệm thu Email Auth đầu cuối cần hộp thư nhận được thư thật từ Dev. SMTP mặc định chỉ gửi tới địa chỉ đủ điều kiện trong nhóm dự án. [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md)
+
 ## Kết nối dịch vụ dev khi có tài khoản
 
 ### Supabase và Google Auth

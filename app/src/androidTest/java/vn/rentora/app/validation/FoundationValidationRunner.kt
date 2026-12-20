@@ -25,10 +25,12 @@ import vn.rentora.core.network.HostedEmailAuthProbe
 
 class FoundationValidationRunner : Instrumentation() {
     private var mode: String? = null
+    private var fixtureSocket: String? = null
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         mode = arguments?.getString("mode")
+        fixtureSocket = arguments?.getString("fixture_socket")
         start()
     }
 
@@ -43,6 +45,8 @@ class FoundationValidationRunner : Instrumentation() {
                             entryPoint().connection().checkAuthHealth())
                         "cloud_offline" -> check(BuildConfig.RENTORA_ENVIRONMENT == "dev" &&
                             !entryPoint().connection().checkAuthHealth())
+                        "auth01_guest", "auth01_sign_in", "auth01_restore", "auth01_offline",
+                        "auth01_switch", "auth01_restricted", "auth01_revoked" -> runAuth01(mode.orEmpty(), fixtureSocket)
                         "local_health" -> check(BuildConfig.RENTORA_ENVIRONMENT == "local" &&
                             entryPoint().connection().checkAuthHealth())
                         "google_restore" -> GoogleOAuthProbe(entryPoint().connection()).verifyRestoredSession()

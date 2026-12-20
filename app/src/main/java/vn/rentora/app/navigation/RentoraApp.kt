@@ -20,17 +20,28 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -47,10 +58,12 @@ import vn.rentora.app.BuildConfig
 import vn.rentora.app.R
 import vn.rentora.app.feature.account.AccountScreen
 import vn.rentora.app.feature.account.AccountThemePreference
+import vn.rentora.app.feature.account.AccountUiState
 import vn.rentora.app.feature.account.AccountViewModel
 import vn.rentora.app.feature.account.RentoraAccountScreen
 import vn.rentora.app.feature.auth.AuthPage
 import vn.rentora.app.feature.auth.AuthScreen
+import vn.rentora.app.feature.auth.AccountSession
 import vn.rentora.app.feature.connection.ConnectionMode
 import vn.rentora.app.feature.connection.ConnectionRoute
 import vn.rentora.app.feature.connection.ConnectionScreen
@@ -94,7 +107,9 @@ import vn.rentora.core.designsystem.RentoraTheme
 @Composable
 internal fun RentoraApp(uiScenario: String? = null, onDarkTheme: (Boolean) -> Unit) {
     val appModel: RentoraAppViewModel = viewModel()
-    val app by appModel.uiState.collectAsStateWithLifecycle()
+    val mock = BuildConfig.DEBUG && (uiScenario != null || BuildConfig.RENTORA_ENVIRONMENT == "disabled")
+    val app by (if (mock) appModel.mockUiState else appModel.uiState).collectAsStateWithLifecycle()
+    if (!mock) LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { appModel.retrySession() }
     val dark = when (app.theme) {
         ThemePreference.System -> isSystemInDarkTheme()
         ThemePreference.Light -> false
@@ -103,21 +118,37 @@ internal fun RentoraApp(uiScenario: String? = null, onDarkTheme: (Boolean) -> Un
     SideEffect { onDarkTheme(dark) }
     RentoraTheme(darkTheme = dark) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            RentoraNavHost(app, appModel, uiScenario)
+            if (mock) {
+                RentoraNavHost(app, appModel, uiScenario, mock = true)
+            } else {
+                // Start real navigation from a public destination after process recreation.
+                CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
+                    key(app.sessionBoundary) { RentoraNavHost(app, appModel, uiScenario, mock = false) }
+                }
+            }
         }
     }
 }
 
-private enum class ProtectedAction { Favorites, Favorite, Notifications, Report, Reports, Chat, Viewing, Request }
+internal enum class ProtectedAction { Favorites, Favorite, Notifications, Report, Reports, Chat, Viewing, Request }
+
+internal fun ProtectedAction.canResumeAfterSignIn(mock: Boolean) = mock || this != ProtectedAction.Favorite
 
 @Composable
-private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiScenario: String?) {
+private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiScenario: String?, mock: Boolean) {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
-    val market: MarketplaceViewModel = viewModel()
+    val ownedModels = remember {
+        object : ViewModelStoreOwner { override val viewModelStore = ViewModelStore() }
+    }
+    DisposableEffect(ownedModels) { onDispose { ownedModels.viewModelStore.clear() } }
+    val market: MarketplaceViewModel = if (mock) viewModel() else viewModel(ownedModels) {
+        appModel.createMarketplaceViewModel()
+    }
     val marketFeed by market.uiState.collectAsStateWithLifecycle()
-    val operations: OperationsViewModel = viewModel { OperationsViewModel(uiScenario) }
-    val management: ManagementViewModel = viewModel {
+    val businessOwner = if (mock) checkNotNull(LocalViewModelStoreOwner.current) else ownedModels
+    val operations: OperationsViewModel = viewModel(businessOwner) { OperationsViewModel(uiScenario) }
+    val management: ManagementViewModel = viewModel(businessOwner) {
         ManagementViewModel(
             managementRepository(enableConnections = true, enableOperations = true, leaseState = operations.uiState, scenario = uiScenario),
         )
@@ -128,8 +159,8 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
     } else emptySet()
     val unpublishedListingIds by rememberUpdatedState(currentUnpublishedListingIds)
     val marketState by rememberUpdatedState(marketFeed.withoutPublicListings(currentUnpublishedListingIds))
-    val account: AccountViewModel = viewModel()
-    val connections: ConnectionViewModel = viewModel()
+    val account: AccountViewModel = if (mock) viewModel() else viewModel(ownedModels) { AccountViewModel(SavedStateHandle()) }
+    val connections: ConnectionViewModel = viewModel(businessOwner) { ConnectionViewModel() }
     LaunchedEffect(uiScenario) { connections.selectDebugScenario(uiScenario) }
     val mode = if (app.hostMode) ConnectionMode.Host else ConnectionMode.Renter
     var pendingAction by rememberSaveable { mutableStateOf<ProtectedAction?>(null) }
@@ -228,31 +259,35 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
         nav.popBackStack()
     }
 
-    fun endMockSession(expired: Boolean = false) {
+    fun endSession(expired: Boolean = false) {
         pendingAction = null
         pendingId = null
         authCompleted = false
+        if (!mock) {
+            appModel.signOut(mock = false)
+            return
+        }
         connectionTab = ConnectionTab.Chats
         account.clearMockSession()
         connections.reset()
         management.reset()
         market.clearPrivateState()
         operations.resetMockState()
-        appModel.signOut()
+        appModel.signOut(mock = true)
         rootTabRoutes.filter { it != ExploreRoute }.forEach { nav.clearBackStack(it) }
         nav.navigate(AccountRoute) { popUpTo(ExploreRoute); launchSingleTop = true }
         if (expired) nav.open(authRoute(AuthPage.SessionExpired.name))
     }
 
     LaunchedEffect(app.signedIn, authCompleted, entry?.destination?.route) {
-        if (app.signedIn && authCompleted && entry?.destination?.route == AuthPattern) {
+        if (app.signedIn && (authCompleted || !mock) && entry?.destination?.route == AuthPattern) {
             val action = pendingAction
             val id = pendingId
             pendingAction = null
             pendingId = null
             authCompleted = false
             nav.popBackStack()
-            if (action != null) perform(action, id, resumeAfterSignIn = true)
+            if (action?.canResumeAfterSignIn(mock) == true) perform(action, id, resumeAfterSignIn = true)
         }
     }
 
@@ -302,8 +337,9 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                                     onNotifications = { requireAccount(ProtectedAction.Notifications) },
                                     onFavorites = { requireAccount(ProtectedAction.Favorites) },
                                     onReports = { requireAccount(ProtectedAction.Reports) },
-                                    onSignOut = { endMockSession() },
-                                    onSimulateSessionExpiry = if (BuildConfig.DEBUG) ({ endMockSession(expired = true) }) else null,
+                                    onSignOut = { endSession() },
+                                    mock = mock,
+                                    onSimulateSessionExpiry = if (mock) ({ endSession(expired = true) }) else null,
                                 )
                             }
                             composable(MessagesRoute) {
@@ -363,7 +399,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                                     onBack = { nav.popBackStack() },
                                     onExplore = {
                                         nav.popBackStack()
-                                        if (app.hostMode) appModel.switchMode()
+                                        if (app.hostMode) appModel.switchMode(mock)
                                         nav.switchTab(ExploreRoute)
                                     },
                                     onListing = ::openListing,
@@ -375,9 +411,11 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                         composable(AuthPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
                             val page = AuthPage.entries.firstOrNull { it.name == backStack.argument("page") } ?: AuthPage.SignIn
                             BackHandler(onBack = ::cancelAuth)
-                            AuthScreen(
-                                page,
-                                BuildConfig.DEBUG,
+                            if (!mock && app.session !in setOf(AccountSession.Guest, AccountSession.Ended) && !app.signedIn) {
+                                SessionAccessPanel(app.session, appModel::retrySession, { endSession() }, ::cancelAuth)
+                            } else AuthScreen(
+                                if (!mock && app.session == AccountSession.Ended) AuthPage.SessionExpired else page,
+                                mock,
                                 appModel.mockEmailVerification,
                                 onClose = ::cancelAuth,
                                 onExplore = {
@@ -393,12 +431,13 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                         composable(AccountPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
                             val page = AccountScreen.entries.firstOrNull { it.name == backStack.argument("page") }
                             val guestPage = page == AccountScreen.Appearance || page == AccountScreen.Legal
-                            if (page != null && (app.signedIn || guestPage)) {
+                            if (page != null && (mock || page != AccountScreen.DeleteAccount) && (app.signedIn || guestPage)) {
                                 AccountDestination(page, app, appModel, account, nav, marketState.savedIds.size,
                                     onNotifications = { requireAccount(ProtectedAction.Notifications) },
                                     onFavorites = { requireAccount(ProtectedAction.Favorites) },
                                     onReports = { requireAccount(ProtectedAction.Reports) },
-                                    onSignOut = { endMockSession() },
+                                    onSignOut = { endSession() },
+                                    mock = mock,
                                 )
                             } else AccessDenied { nav.popBackStack() }
                         }
@@ -457,34 +496,72 @@ private fun AccountDestination(
     onFavorites: () -> Unit,
     onReports: () -> Unit,
     onSignOut: () -> Unit,
+    mock: Boolean,
     onSimulateSessionExpiry: (() -> Unit)? = null,
 ) {
+    if (!mock && page == AccountScreen.Account && !app.signedIn &&
+        app.session != AccountSession.Guest && app.session != AccountSession.Ended
+    ) {
+        SessionAccessPanel(app.session, model::retrySession, onSignOut) { nav.switchTab(ExploreRoute) }
+        return
+    }
+    val identity = (app.session as? AccountSession.Active)?.identity
     RentoraAccountScreen(
         screen = page,
         signedIn = app.signedIn,
         hostMode = app.hostMode,
         themePreference = AccountThemePreference.valueOf(app.theme.name),
         onThemePreferenceChange = { model.setTheme(ThemePreference.valueOf(it.name)) },
-        onScreenChange = { nav.open(accountRoute(it.name)) },
+        onScreenChange = {
+            if (mock || it != AccountScreen.DeleteAccount) nav.open(accountRoute(it.name))
+        },
         onBack = { nav.popBackStack() },
         onSignIn = { nav.open(authRoute(AuthPage.SignIn.name)) },
         onSignUp = { nav.open(authRoute(AuthPage.SignUp.name)) },
         onSwitchMode = {
-            model.switchMode()
+            model.switchMode(mock)
             nav.switchTab(if (app.hostMode) ExploreRoute else DashboardRoute)
         },
         onOpenNotifications = onNotifications,
         onFavorites = onFavorites,
         onReports = onReports,
         onSignOut = onSignOut,
-        onChangePassword = { nav.open(authRoute(AuthPage.ForgotPassword.name)) },
-        onMockDelete = onSignOut,
+        onChangePassword = if (mock) ({ nav.open(authRoute(AuthPage.ForgotPassword.name)) }) else null,
+        onMockDelete = onSignOut.takeIf { mock },
         savedCount = if (app.signedIn) savedCount else 0,
         onDiagnostics = if (BuildConfig.DEBUG) ({ nav.open(DiagnosticsRoute) }) else null,
         accountModel = account,
+        verifiedProfile = identity?.let { AccountUiState(name = it.name, phone = it.phone.orEmpty(), email = it.email.orEmpty()) },
+        onSaveVerifiedProfile = if (identity != null) model::saveProfile else null,
         onVerification = if (app.hostMode) ({ nav.open(managementRoute(ManagementDestination.Verification)) }) else null,
         onSimulateSessionExpiry = onSimulateSessionExpiry,
     )
+}
+
+@Composable
+private fun SessionAccessPanel(session: AccountSession, retry: () -> Unit, signOut: () -> Unit, back: () -> Unit) {
+    val (title, message, action) = when (session) {
+        AccountSession.Initializing, AccountSession.SigningOut ->
+            Triple(R.string.auth_authenticating, R.string.auth_authenticating_description, R.string.nav_return)
+        AccountSession.Unavailable ->
+            Triple(R.string.auth_identity_unavailable, R.string.foundation_supabase_session_unavailable, R.string.market_retry)
+        AccountSession.SignOutFailed ->
+            Triple(R.string.auth_identity_unavailable, R.string.auth_logout_retry, R.string.account_sign_out)
+        AccountSession.MissingProfile ->
+            Triple(R.string.auth_profile_missing, R.string.auth_profile_missing_description, R.string.market_retry)
+        is AccountSession.Restricted ->
+            Triple(R.string.auth_account_restricted, if (session.pendingDeletion) R.string.auth_pending_deletion
+                else R.string.nav_access_denied_message, R.string.account_sign_out)
+        else -> Triple(R.string.nav_access_denied_title, R.string.nav_access_denied_message, R.string.account_sign_out)
+    }
+    val onAction = when (action) {
+        R.string.market_retry -> retry
+        R.string.account_sign_out -> signOut
+        else -> back
+    }
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        MarketMessage(RentoraSymbol.Lock, stringResource(title), stringResource(message), stringResource(action), onAction)
+    }
 }
 
 @Composable
