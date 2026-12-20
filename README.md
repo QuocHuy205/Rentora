@@ -219,6 +219,8 @@ Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a cài mới ở cổng API
 
 `Test` chạy kiểm kê quyền, nhóm DB-09 và hồi quy DB-02–08. Để kiểm riêng, dùng `-SkipRegression` hoặc `-Action Regression`. `-Action Catalog` in quyền hợp đồng và `-Action Stop` dừng lane chỉ định, giữ volume. Test dùng transports tổng hợp và đặt lại allowlist push sau chạy. [Nghiệm thu và runbook Hosted](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
 
+**Hosted Dev nghiệp vụ đang BLOCKED trước migration đầu tiên.** CLI xác minh đúng Rentora-Dev. Quyền cấp lại Auth helper và đường áp DDL trong schema managed chưa đáp ứng cổng triển khai. Tích hợp Authentication với Hosted chờ gỡ chặn và chạy smoke. [Kết quả Hosted Dev](RENTORA_IMPLEMENTATION_PROGRESS.md#hosted-dev--deployment-va-backend-acceptance)
+
 ## Kết nối dịch vụ dev khi có tài khoản
 
 ### Supabase và Google Auth

@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-09 LOCAL PASS cho phạm vi đã duyệt. Hosted deploy/runtime NOT RUN | Hồi quy và nghiệm thu tích hợp backend hoàn tất trên hai lane local. Lượt Hosted riêng dùng runbook; tích hợp Android và gửi live có nghiệm thu riêng. [DB-09](#db-09--backend-integration-acceptance) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
+| 9. Database & Backend Implementation | DB-09 LOCAL PASS. Hosted Dev BLOCKED trước apply | Hai lane đã qua nghiệm thu local. Lượt Hosted xác nhận đúng project và history, còn chặn ở quyền triển khai trong schema do nhà cung cấp quản lý. [DB-09](#db-09--backend-integration-acceptance) · [Hosted Dev](#hosted-dev--deployment-va-backend-acceptance) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -243,6 +243,25 @@ Hai lane đối chiếu 144 contract API cùng owner/quyền, kiểm RLS/grants,
 | AC-12 | DB-02–08 rollback/replay và khôi phục theo cursor. DB-09 retry provider, lease recovery, dead-letter và tiếp tục khi dọn Storage gián đoạn. | Hosted restore/RPO/RTO, thử offline/cache và retry Android. |
 
 Tài khoản cần xóa giữ yêu cầu trong `identity_outbox`. OD-06 còn giữ chính sách retention, legal hold và purge. Cleanup tự động giới hạn các path chuẩn có asset/intent làm căn cứ. Các object không xác định được nguồn phải được đối chiếu riêng. Hosted runtime, lịch worker Hosted và provider live chưa chạy. OD-02a/OD-03a/OD-04a/OD-07a giữ cổng đã chốt. [Manifest 144 contract](supabase/tests/db09/API_PERMISSIONS.md)
+
+<a id="hosted-dev--deployment-va-backend-acceptance"></a>
+
+## Hosted Dev — Deployment và Backend Acceptance
+
+**BLOCKED trước apply**, baseline `86154c5`. Lượt này dùng Supabase CLI 3.5.0 để đọc project, cấu hình và catalog. SQL chạy dưới `supabase_read_only_user` với `transaction_read_only=on`. DB-09 local vẫn PASS theo bằng chứng đã chốt.
+
+| Phạm vi | Trạng thái và bằng chứng Hosted |
+| --- | --- |
+| Đích triển khai | **PASS định danh.** Rentora-Dev `mzrzxqsmdwnvkjgwejve`, ACTIVE_HEALTHY, Singapore `ap-southeast-1`, PostgreSQL `17.12`, build `17.12.0.002`. CLI đọc được project cùng sự hiện diện của publishable/server API key. Quyền truy cập API không thay thế quyền DDL trong database. |
+| History và kế hoạch | **PASS đối chiếu.** Chưa có bảng migration history, schema `api`/`private`, role Rentora hoặc trùng tên ba bucket nghiệp vụ. Repo có 58 version duy nhất, có transaction marker, từ `20261216000100` đến `20261219005800`. **0/58 migration được áp** trong lượt này. CLI dry-run triển khai và rerun no-op trên Hosted chưa chạy. |
+| Quyền triển khai | **BLOCKED.** `postgres` thiếu grant option để cấp `USAGE` trên `auth` và `EXECUTE` trên `auth.uid()`/`auth.jwt()`. Bảng Auth thuộc `supabase_auth_admin`. `postgres` không thừa hưởng hoặc SET được role đó và không SET được `supabase_admin`. Catalog cũng không cho thấy `postgres` kiểm soát owner của `storage.objects` hoặc `realtime.messages`. Việc áp policy tại các schema managed chưa được chứng minh. |
+| Defaults và API | **PASS inventory, parity NOT RUN.** Default ACL của `postgres` trong `public` còn 12 entry cho anon/authenticated/service_role. Data API đang expose `public,graphql_public`, max rows 1000. GET `listing_detail` với profile `api` trả HTTP 406/PGRST106. Chưa tạo defaults mới, đổi exposure hay đối chiếu runtime 144 contract. |
+| Foundation và Auth | **PASS kiểm tra cấu hình hiện hành.** `GET /auth/v1/settings` trả HTTP 200, `mailer_autoconfirm=false`, Google OAuth bật. Catalog còn `ensure_rls` và `public.rls_auto_enable()`. Lượt này không tạo fixture, không thay cấu hình hay dữ liệu Foundation. Hosted Email Auth E2E vẫn hoãn đến Authentication Integration. |
+| Storage, Realtime, Edge và worker | **NOT RUN nghiệp vụ.** Danh sách Edge không có function triển khai, catalog không có `pg_cron`. Lượt này chưa deploy Edge, bật lịch, gọi worker hay tạo dữ liệu tổng hợp. Provider email/FCM chỉ có bằng chứng giả lập từ local DB-09. OD-06, OD-07a, OD-04a và OD-05a giữ nguyên. |
+
+**AC-01–AC-12 Hosted đều NOT RUN.** HTTP 406 và kiểm tra Auth settings là bằng chứng tiền triển khai. Smoke qua JWT, Data API, Storage, Realtime, Edge, luồng nghiệp vụ và manual worker chờ migration và cấu hình. Android vẫn có nghiệm thu riêng.
+
+**Authentication Integration với Hosted Dev đang BLOCKED.** Điều kiện mở lại là đường cấp quyền hẹp và áp DDL được Supabase hỗ trợ, kèm điểm phục hồi đã xác nhận. Sau đó dry-run, apply theo thứ tự, đối chiếu ACL, cấu hình dịch vụ và chạy smoke trước khi bật lịch đủ điều kiện. [Runbook Hosted và điều kiện tiếp tục](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
 
 ## Bằng chứng UI trên AVD
 
