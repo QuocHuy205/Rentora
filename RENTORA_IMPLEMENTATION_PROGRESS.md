@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-09 LOCAL PASS. Sửa tương thích Hosted đã kiểm local | Hosted Dev 0 migration, chờ xác nhận điểm phục hồi, dry-run với executor được hỗ trợ và nghiệm thu runtime trong lượt riêng. [DB-09](#db-09--backend-integration-acceptance) · [Hosted Compatibility Fix](#hosted-compatibility-fix) |
+| 9. Database & Backend Implementation | DB-09 LOCAL PASS. Hosted Dev BLOCKED ở điểm phục hồi Auth | Hosted 0/59. Dry-run và phép thử DDL rollback đã qua. Chờ bản sao phục hồi Auth được xác nhận trước apply và nghiệm thu runtime. [DB-09](#db-09--backend-integration-acceptance) · [Hosted Dev Deployment Retry](#hosted-dev-deployment-retry) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -270,6 +270,19 @@ Tài khoản cần xóa giữ yêu cầu trong `identity_outbox`. OD-06 còn gi�
 Private adapter giữ session/subject hiện hành, email invite, AMR và AAL2. Các role Rentora thiếu quyền Auth trực tiếp và client thiếu EXECUTE trên adapter. PostgreSQL đọc lại status và policy hiện hành khi JWT bị thu hồi hoặc khi client replay. Mỗi lane đạt **98 nhóm hồi quy DB-02–08 + 10 nhóm DB-09**, kiểm kê SQL và **0 migration pending** khi chạy lại. Bao phủ JWT giả mạo hoặc lệch session, AAL2 khi chuyển chủ/kiểm duyệt, lời mời, Storage/Edge và WebSocket private. Cả hai khớp 144 chữ ký, owner và quyền API theo manifest. [Manifest](supabase/tests/db09/API_PERMISSIONS.md)
 
 Hosted Dev giữ **0/59 version** cho chuỗi hiện tại. Chưa xác minh đường dry-run/apply với credential Hosted hoặc điểm phục hồi. Các trigger/policy cần thiết có đường được Supabase tài liệu hóa. Khi gặp lỗi quyền thực thi, ghi chính xác câu lệnh và SQLSTATE trước khi đề nghị nhà cung cấp hỗ trợ. Confirm email, Email Auth E2E, OD-06/07a và cổng gửi provider thật giữ mốc hiện hành. [Runbook và chiến lược migration](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#tuong-thich-hosted)
+
+## Hosted Dev Deployment Retry
+
+**BLOCKED ở cổng phục hồi Auth**, baseline `ad997ca`. Rentora-Dev `mzrzxqsmdwnvkjgwejve` đang ACTIVE_HEALTHY ở Singapore, PostgreSQL 17.12. Read-only catalog xác nhận chưa có bảng migration history, schema nghiệp vụ, role Rentora hoặc bucket trùng tên.
+
+| Cổng | Trạng thái và bằng chứng |
+| --- | --- |
+| CLI và kế hoạch migration | **PASS.** CLI 3.5.0 chạy `db push --dry-run --skip-vault` với đúng ref, trả 59 file khớp chính xác thứ tự Git từ `20261216000100` đến `20261219005900`. Đây là kết quả lập kế hoạch. |
+| Quyền DDL | **PASS probe.** SQL thực thi với role `postgres` tạo role NOLOGIN, FK tham chiếu `auth.users`, trigger bootstrap Auth, policy INSERT Storage và policy SELECT/INSERT Realtime trong giao dịch rollback. Truy vấn sau đó xác nhận role, schema, trigger và policy thử đã biến mất. Quyền đọc cột Auth và quyền gọi sender Realtime hiện hành cũng khớp catalog. |
+| Điểm phục hồi | **BLOCKED một phần.** Dump schema-only `public` ngoài Git có hàm Foundation và SHA-256 khớp khi đọc lại. Storage có 0 bucket và 0 object. Hosted Auth có 1 user và 1 identity. CLI xác nhận 0 bản sao vật lý và PITR tắt. Cơ chế xét duyệt tự động chặn export Auth vì dữ liệu nhận dạng có thể chứa email và thông tin nhạy cảm. Chờ người dùng xác nhận bản sao Auth đã có hoặc cho phép lưu bản sao logic mã hóa cục bộ, ngoài Git. |
+| Triển khai và nghiệm thu | **NOT RUN.** 0/59 migration đã áp. Rerun sau apply, parity 144 hợp đồng và AC-01–AC-12 Hosted chưa chạy. Edge list trống. Auth settings trả HTTP 200 với Confirm email và Google OAuth bật. Lượt thử lại giữ cấu hình và lịch worker hiện hành, không tạo tài khoản hay tài nguyên nghiệp vụ tổng hợp. |
+
+**Authentication Integration với Hosted — NO-GO hiện tại.** Xác nhận điểm phục hồi Auth trước lần ghi đầu tiên, sau đó kiểm lại history, áp migrations và chạy smoke. Hosted Email Auth E2E và gửi email/FCM thật giữ nguyên cổng phê duyệt. [Runbook](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
 
 ## Bằng chứng UI trên AVD
 
