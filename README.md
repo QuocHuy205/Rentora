@@ -221,7 +221,7 @@ Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a cài mới ở cổng API
 
 **Tương thích Hosted Dev** dùng adapter `private` cho Auth và Realtime. Để tái lập từ đầu, dùng runner trên với `-Compatibility` cho cả `Start`, `Prepare` và `Test`. Lane a cài mới 59 version. Lane b nạp nguyên 58 version tại `eb8b44e` từ Git, tạo dữ liệu tổng hợp rồi áp riêng `05900`. Trên Hosted, checklist triển khai, điểm phục hồi và smoke vẫn cần xác nhận trong lượt được phê duyệt riêng. [Chiến lược migration và DDL](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#tuong-thich-hosted)
 
-**Hosted Dev Deployment Retry** đã qua dry-run 59 version và kiểm quyền tạo FK, trigger Auth, policy Storage/Realtime bằng giao dịch rollback. Hosted còn 0 migration và chờ xác nhận bản phục hồi Auth trước apply. [Bằng chứng triển khai](RENTORA_IMPLEMENTATION_PROGRESS.md#hosted-dev-deployment-retry)
+**Rentora-Dev Hosted** đã áp 59 migration và rerun báo 0 migration. Data API chỉ expose `api`. Ba bucket media private, Realtime private-only và hai Edge media đã cấu hình. Bản sao phục hồi Auth nằm ngoài Git. Trạng thái nghiệm thu, giới hạn worker và các cổng email/FCM nằm trong báo cáo triển khai. [Bằng chứng triển khai](RENTORA_IMPLEMENTATION_PROGRESS.md#hosted-auth-recovery-va-trien-khai)
 
 ## Kết nối dịch vụ dev khi có tài khoản
 

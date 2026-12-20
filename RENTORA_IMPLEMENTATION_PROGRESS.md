@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-09 LOCAL PASS. Hosted Dev BLOCKED ở điểm phục hồi Auth | Hosted 0/59. Dry-run và phép thử DDL rollback đã qua. Chờ bản sao phục hồi Auth được xác nhận trước apply và nghiệm thu runtime. [DB-09](#db-09--backend-integration-acceptance) · [Hosted Dev Deployment Retry](#hosted-dev-deployment-retry) |
+| 9. Database & Backend Implementation | DB-09 LOCAL PASS. Hosted Dev PARTIAL ở vận hành lịch | Hosted đã áp 59/59, parity 144 hợp đồng và 12 nhóm nghiệm thu Hosted đạt. Authentication Integration có thể bắt đầu trên Dev. Lịch worker và gửi live còn ngoài nghiệm thu. [DB-09](#db-09--backend-integration-acceptance) · [Kết quả Hosted](#hosted-auth-recovery-va-trien-khai) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -282,7 +282,40 @@ Hosted Dev giữ **0/59 version** cho chuỗi hiện tại. Chưa xác minh đư
 | Điểm phục hồi | **BLOCKED một phần.** Dump schema-only `public` ngoài Git có hàm Foundation và SHA-256 khớp khi đọc lại. Storage có 0 bucket và 0 object. Hosted Auth có 1 user và 1 identity. CLI xác nhận 0 bản sao vật lý và PITR tắt. Cơ chế xét duyệt tự động chặn export Auth vì dữ liệu nhận dạng có thể chứa email và thông tin nhạy cảm. Chờ người dùng xác nhận bản sao Auth đã có hoặc cho phép lưu bản sao logic mã hóa cục bộ, ngoài Git. |
 | Triển khai và nghiệm thu | **NOT RUN.** 0/59 migration đã áp. Rerun sau apply, parity 144 hợp đồng và AC-01–AC-12 Hosted chưa chạy. Edge list trống. Auth settings trả HTTP 200 với Confirm email và Google OAuth bật. Lượt thử lại giữ cấu hình và lịch worker hiện hành, không tạo tài khoản hay tài nguyên nghiệp vụ tổng hợp. |
 
-**Authentication Integration với Hosted — NO-GO hiện tại.** Xác nhận điểm phục hồi Auth trước lần ghi đầu tiên, sau đó kiểm lại history, áp migrations và chạy smoke. Hosted Email Auth E2E và gửi email/FCM thật giữ nguyên cổng phê duyệt. [Runbook](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
+**Authentication Integration với Hosted — NO-GO tại lượt thử lại.** Điểm phục hồi Auth, migration và smoke được giải quyết ở lượt tiếp theo dưới đây. Hosted Email Auth E2E và gửi email/FCM thật giữ nguyên cổng phê duyệt. [Runbook](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
+
+<a id="hosted-auth-recovery-va-trien-khai"></a>
+
+## Hosted Auth Recovery và triển khai
+
+Baseline `7f45f64`. **Cổng phục hồi PASS. Hosted Dev PARTIAL về vận hành lịch. Authentication Integration — GO trên Dev.** Bản sao Auth logic bao phủ một user và một identity, đã kiểm quan hệ FK và SHA-256 sau giải mã. DPAPI CurrentUser giữ khóa trong hồ sơ Windows, file ngoài Git có ACL chỉ người dùng hiện tại. Tài liệu restore giữ rõ giới hạn của bản sao theo bảng, phiên và provider. Lượt này không chạy restore lên Hosted. [Runbook phục hồi](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#điểm-phục-hồi-auth-cho-lượt-triển-khai-lại)
+
+| Phạm vi | Bằng chứng |
+| --- | --- |
+| Deployment | Rentora-Dev tại Singapore. **59/59 migration** commit theo thứ tự, rerun áp **0 migration**. Fingerprint Auth user, identity và hàm Foundation khớp trước/sau. |
+| Quyền và cấu hình | Khớp **144 hợp đồng** về chữ ký, owner, EXECUTE/SELECT. Kiểm kê xác nhận RLS trên bảng private, fixed search path và adapter Auth ngoài quyền gọi trực tiếp của client. Data API expose `api` và trả 406 cho profile `private`. Ba bucket media private, Realtime `private_only=true`. |
+| Edge | `finalize-media` và `get-media-url` ACTIVE, gateway `verify_jwt=false` đúng hai hàm theo phê duyệt. Handler finalize trả 401 khi thiếu JWT. Sign cho asset lạ trả 404. JWT thật chạy upload, finalize, ký và bị từ chối ký mới sau revoke. |
+| Worker | Expiry listing, dọn Storage và phục hồi cleanup sau gián đoạn đã chạy thủ công bằng service RPC. Cron chưa bật và chưa có lịch Node worker được cấu hình. Không chạy invitation email hay push dispatcher live. SQL cuối ghi nhận 0 delivery sent. |
+| Cleanup | Dọn 11 Auth user tổng hợp qua các lượt thử. Chỉ còn user và identity gốc. Không còn area test active, listing test public hoặc object staging. Giữ lịch sử cư trú, audit, sổ và 4 asset ready của fixture nghiệp vụ theo ranh giới bảo toàn chứng cứ. Confirm email và Google OAuth vẫn bật. |
+
+### AC-01–AC-12 — 12 nhóm Hosted đã qua
+
+| AC | Bằng chứng đại diện trên Hosted |
+| --- | --- |
+| AC-01 | Guest đọc projection của tin public, trường địa chỉ chính xác bị loại, favorite và tin hết hạn biến mất khỏi projection. |
+| AC-02 | Admin-confirmed fixture có identity riêng, JWT thật bootstrap, anonymous bị từ chối, logout thu hồi phiên và truy cập cũ mất hiệu lực. |
+| AC-03 | Hai tài khoản tách scope. Thu hồi membership chặn đọc, lặp lệnh và ký mới bằng JWT cũ. |
+| AC-04 | Báo cáo tổng hợp, moderator AAL1 bị từ chối. TOTP lên AAL2 rồi claim và resolve. Account ngoài case bị từ chối. |
+| AC-05 | WebSocket private nhận payload tối thiểu. Reconnect và cursor lấy tin bị lỡ. Hai lệnh song song cùng message ID chỉ tạo một tin, sai body trả 409. |
+| AC-06 | Hai xác nhận song song cho slot chồng nhau chỉ tạo một slot confirmed. Đề xuất thua vẫn ở trạng thái proposed. |
+| AC-07 | Approved request chưa tạo allocation. JWT khách bị từ chối ở RPC chỉ dành cho service. Gửi FCM live chưa chạy. |
+| AC-08 | Chuyển yêu cầu thành hold, hai lệnh cạnh tranh cùng key giữ một allocation. Chốt điều khoản và bàn giao hai phía. |
+| AC-09 | Liên kết khách ngoài qua digest tổng hợp. JWT email sai bị từ chối, đúng người nhận claim một lần và replay trả receipt cũ. |
+| AC-10 | Công tơ, hóa đơn metered, payment claim, thực thu và đảo khoản thu chạy bằng Data API/Storage thật. |
+| AC-11 | Cọc độc lập, bảo trì, gia hạn, checkout, hóa đơn cuối, settlement và bàn giao người tiếp theo. |
+| AC-12 | Retry/idempotency, rollback slot xung đột và cleanup tiếp tục sau gián đoạn. Đọc lại bản sao Auth đạt. Khôi phục runtime đầy đủ và hành vi offline Android chưa kiểm. |
+
+GO chỉ áp dụng cho Authentication Integration trên Rentora-Dev. Hosted Email Auth E2E, Android, chạy lịch worker và provider live có cổng riêng. [Runbook Hosted](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
 
 ## Bằng chứng UI trên AVD
 
