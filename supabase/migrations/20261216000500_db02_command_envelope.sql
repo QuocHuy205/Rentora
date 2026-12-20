@@ -8,7 +8,7 @@ create or replace function api.upsert_profile(p_display_name text,p_phone_e164 t
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare v_account private.accounts; v_profile private.profiles; v_hash bytea; v_prior private.operation_keys; v_result jsonb;
 begin
-    if auth.uid() is null then raise exception using errcode='PT401',message='AUTH_REQUIRED'; end if;
+    if private.auth_request_uid() is null then raise exception using errcode='PT401',message='AUTH_REQUIRED'; end if;
     select * into v_account from private.accounts where id=private.current_account_id() for update;
     if not found or v_account.status<>'active' then raise exception using errcode='PT403',message='FORBIDDEN'; end if;
     if p_idempotency_key is null or p_expected_version is null or p_expected_version<1 or p_display_name is null
@@ -39,7 +39,7 @@ create or replace function api.request_account_deletion(p_confirm boolean,p_expe
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare v_account private.accounts; v_hash bytea; v_prior private.operation_keys; v_result jsonb; v_job uuid;
 begin
-    if auth.uid() is null then raise exception using errcode='PT401',message='AUTH_REQUIRED'; end if;
+    if private.auth_request_uid() is null then raise exception using errcode='PT401',message='AUTH_REQUIRED'; end if;
     select * into v_account from private.accounts where id=private.self_account_id() for update;
     if not found or v_account.status not in ('active','pending_deletion') then raise exception using errcode='PT403',message='FORBIDDEN'; end if;
     if p_confirm is distinct from true or p_idempotency_key is null or p_expected_version is null or p_expected_version<1 then
@@ -52,11 +52,7 @@ begin
         return v_prior.result || jsonb_build_object('replayed',true);
     end if;
     if v_account.status<>'active' then raise exception using errcode='PT409',message='INVALID_TRANSITION'; end if;
-    -- Signed AMR is the authentication event, unlike iat which refresh advances.
-    -- Five-minute technical freshness window, never accept recovery/refresh alone.
-    if not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(auth.jwt()->'amr')='array' then auth.jwt()->'amr' else '[]'::jsonb end) m
-        where m->>'method' in ('password','oauth','totp','mfa/totp','mfa/phone')
-          and (case when m->>'timestamp' ~ '^[0-9]{1,12}$' then (m->>'timestamp')::numeric end) between extract(epoch from statement_timestamp())-300 and extract(epoch from statement_timestamp())) then
+    if not private.auth_recent_proof() then
         raise exception using errcode='PT403',message='STEP_UP_REQUIRED';
     end if;
     if v_account.version<>p_expected_version then raise exception using errcode='PT409',message='VERSION_CONFLICT'; end if;

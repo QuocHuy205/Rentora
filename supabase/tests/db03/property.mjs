@@ -4,7 +4,7 @@ import {randomUUID,createHmac} from 'node:crypto';
 import {spawnSync,spawn} from 'node:child_process';
 const s=JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''));
 assert.match(s.url,/^http:\/\/127\.0\.0\.1:(55631|55731|55831|55931|56031|56131|56231|56331|56431|56531|56631|56731|56831|56931)$/);
-assert.match(s.container,/^supabase_db_rentora-db0[3456789]-[ab]$/);
+assert.match(s.container,/^supabase_db_rentora-db0[3456789]-[abde]$/);
 const actors=[],properties=[];let checks=0;
 function sql(text,code,user='postgres'){
  const r=spawnSync('docker',['exec','-i',s.container,'psql','-XAtq','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate','-U',user,'-d','postgres'],{input:text,encoding:'utf8',timeout:15000});

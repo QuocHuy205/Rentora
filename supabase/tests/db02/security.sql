@@ -28,11 +28,10 @@ select pg_temp.assert_ok(not has_table_privilege('authenticated','auth.users','s
     and not has_column_privilege('authenticated','auth.users','email','select')
     and not has_column_privilege('anon','auth.users','email','select')
     and not has_table_privilege('anon','auth.sessions','select')
-    and has_column_privilege('rentora_identity_read','auth.users','email_confirmed_at','select')
-    and has_column_privilege('rentora_identity_read','auth.users','email','select')
-        = (to_regprocedure('private.current_verified_email_matches(text)') is not null)
-    and not has_column_privilege('rentora_identity_read','auth.users','encrypted_password','select')
-    and not has_column_privilege('rentora_identity_read','auth.sessions','created_at','select'), 'provider reads are column-limited and never client-granted');
+    and not has_schema_privilege('rentora_identity_read','auth','usage')
+    and not has_schema_privilege('rentora_identity_command','auth','usage')
+    and not has_any_column_privilege('rentora_identity_read','auth.users','select')
+    and not has_any_column_privilege('rentora_identity_read','auth.sessions','select'), 'provider reads use private adapters with no direct grants');
 select pg_temp.assert_ok(not has_schema_privilege('anon','public','create') and not has_schema_privilege('authenticated','api','create')
     and not has_schema_privilege('authenticated','private','create'), 'no client DDL');
 create table public.db02_default_probe(id bigint);
@@ -58,6 +57,9 @@ do $$ begin
     begin insert into private.system_role_assignments(account_id,role) values(gen_random_uuid(),'moderator'); raise exception 'role escalation allowed'; exception when insufficient_privilege then null; end;
     begin update private.profiles set display_name='Spoof'; raise exception 'direct profile update allowed'; exception when insufficient_privilege then null; end;
     begin execute 'set local role rentora_identity_read'; raise exception 'helper role escalation allowed'; exception when insufficient_privilege then null; end;
+    begin perform private.auth_verified_subject(null); raise exception 'private Auth adapter directly callable'; exception when insufficient_privilege then null; end;
+    begin perform private.auth_request_uid(); raise exception 'private Auth adapter directly callable'; exception when insufficient_privilege then null; end;
+    begin perform private.auth_recent_proof(); raise exception 'private Auth adapter directly callable'; exception when insufficient_privilege then null; end;
 end $$;
 reset role;
 reset session authorization;

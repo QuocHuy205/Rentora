@@ -1,5 +1,5 @@
--- DB-02 only. Managed auth schema USAGE for the two caller-context roles is a
--- separate admin prerequisite (see tests/db02/run.ps1); never use BYPASSRLS.
+-- DB-02. Auth access stays behind private, request-bound adapters owned by
+-- the postgres migration creator. Business commands retain their own roles.
 begin;
 create schema if not exists private;
 create schema if not exists api;
@@ -95,17 +95,36 @@ alter table private.identity_outbox enable row level security;
 revoke all on private.accounts, private.profiles, private.system_role_assignments, private.operation_keys, private.audit_events, private.identity_outbox from public, anon, authenticated;
 
 grant select (id,auth_user_id,status) on private.accounts to rentora_identity_read;
-grant select (id,email_confirmed_at,is_anonymous,banned_until,deleted_at) on auth.users to rentora_identity_read;
-grant select (id,user_id) on auth.sessions to rentora_identity_read;
 create policy identity_reader on private.accounts for select to rentora_identity_read using (true);
--- No policy on provider tables is changed. Their managed ACL/RLS is checked by tests.
-create function private.self_account_id() returns uuid language sql stable security definer set search_path='' as $$
-    select a.id from private.accounts a join auth.users u on u.id=a.auth_user_id
+
+create function private.auth_verified_subject(p_email text) returns uuid
+language sql stable security definer set search_path='' as $$
+    select u.id from auth.users u
     where u.id=auth.uid() and u.email_confirmed_at is not null
       and not coalesce(u.is_anonymous,false) and u.deleted_at is null
       and (u.banned_until is null or u.banned_until <= statement_timestamp())
+      and (p_email is null or lower(btrim(u.email))=p_email)
       and exists (select 1 from auth.sessions s where s.user_id=u.id and s.id::text=auth.jwt()->>'session_id')
-      and a.status <> 'closed'
+$$;
+create function private.auth_request_uid() returns uuid
+language sql stable security definer set search_path='' as $$ select auth.uid() $$;
+create function private.auth_recent_proof() returns boolean
+language sql stable security definer set search_path='' as $$
+    -- iat can advance on refresh. Use only the signed authentication event.
+    select exists (select 1 from jsonb_array_elements(
+        case when jsonb_typeof(auth.jwt()->'amr')='array' then auth.jwt()->'amr' else '[]'::jsonb end) m
+      where m->>'method' in ('password','oauth','totp','mfa/totp','mfa/phone')
+        and (case when m->>'timestamp' ~ '^[0-9]{1,12}$' then (m->>'timestamp')::numeric end)
+          between extract(epoch from statement_timestamp())-300 and extract(epoch from statement_timestamp()))
+$$;
+revoke all on function private.auth_verified_subject(text),private.auth_request_uid(),private.auth_recent_proof()
+  from public,anon,authenticated,service_role;
+grant execute on function private.auth_verified_subject(text) to rentora_identity_read;
+grant execute on function private.auth_request_uid(),private.auth_recent_proof() to rentora_identity_command;
+
+create function private.self_account_id() returns uuid language sql stable security definer set search_path='' as $$
+    select a.id from private.accounts a
+    where a.auth_user_id=private.auth_verified_subject(null) and a.status <> 'closed'
 $$;
 create function private.current_account_id() returns uuid language sql stable security definer set search_path='' as $$
     select a.id from private.accounts a where a.id=private.self_account_id() and a.status='active'
@@ -185,7 +204,7 @@ create function api.upsert_profile(p_display_name text,p_phone_e164 text,p_expec
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare v_account private.accounts; v_profile private.profiles; v_hash bytea; v_prior private.operation_keys; v_result jsonb;
 begin
-    if auth.uid() is null then raise exception using errcode='PT401',message='AUTH_REQUIRED'; end if;
+    if private.auth_request_uid() is null then raise exception using errcode='PT401',message='AUTH_REQUIRED'; end if;
     select * into v_account from private.accounts where id=private.current_account_id() for update;
     if not found then raise exception using errcode='PT403',message='FORBIDDEN'; end if;
     if p_idempotency_key is null or p_expected_version is null or p_expected_version<1 or p_display_name is null
@@ -216,7 +235,7 @@ create function api.request_account_deletion(p_confirm boolean,p_expected_versio
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare v_account private.accounts; v_hash bytea; v_prior private.operation_keys; v_result jsonb; v_job uuid;
 begin
-    if auth.uid() is null then raise exception using errcode='PT401',message='AUTH_REQUIRED'; end if;
+    if private.auth_request_uid() is null then raise exception using errcode='PT401',message='AUTH_REQUIRED'; end if;
     select * into v_account from private.accounts where id=private.self_account_id() for update;
     if not found or v_account.status not in ('active','pending_deletion') then raise exception using errcode='PT403',message='FORBIDDEN'; end if;
     if p_confirm is distinct from true or p_idempotency_key is null or p_expected_version is null or p_expected_version<1 then
@@ -229,11 +248,7 @@ begin
         return v_prior.result;
     end if;
     if v_account.status<>'active' then raise exception using errcode='PT409',message='INVALID_TRANSITION'; end if;
-    -- Signed AMR is the authentication event, unlike iat which refresh advances.
-    -- Five-minute technical freshness window, never accept recovery/refresh alone.
-    if not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(auth.jwt()->'amr')='array' then auth.jwt()->'amr' else '[]'::jsonb end) m
-        where m->>'method' in ('password','oauth','totp','mfa/totp','mfa/phone')
-          and (case when m->>'timestamp' ~ '^[0-9]{1,12}$' then (m->>'timestamp')::numeric end) between extract(epoch from statement_timestamp())-300 and extract(epoch from statement_timestamp())) then
+    if not private.auth_recent_proof() then
         raise exception using errcode='PT403',message='STEP_UP_REQUIRED';
     end if;
     if v_account.version<>p_expected_version then raise exception using errcode='PT409',message='VERSION_CONFLICT'; end if;

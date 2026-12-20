@@ -111,7 +111,6 @@ commit;
         Sql "update private.tenancies set status='ended' where id='$tenancy';update private.room_allocations set state='released',released_at=statement_timestamp() where tenancy_id='$tenancy';update private.properties set status='archived' where id='$property';update private.accounts set status='closed',closed_at=statement_timestamp(),auth_user_id=null where auth_user_id in ('$seed','$applicant');delete from auth.users where id in ('$seed','$applicant');" | Out-Null
         Write-Output 'PASS DB-07 invoice snapshot/lines, actual receipt, deposit and ledger revisions preserved'
     }
-    Sql 'grant usage on schema auth to rentora_identity_read,rentora_identity_command;grant execute on function auth.uid(),auth.jwt() to rentora_identity_read,rentora_identity_command;' 'supabase_admin'|Out-Null
     Sql "alter role authenticator set pgrst.db_schemas='api';notify pgrst,'reload config';notify pgrst,'reload schema';"|Out-Null
     if((Sql "select count(*) from _realtime.tenants where external_id='realtime-dev';") -ne '1'){throw 'Unexpected local Realtime tenant'}
     Sql "update _realtime.tenants set private_only=true where external_id='realtime-dev';" 'supabase_admin'|Out-Null

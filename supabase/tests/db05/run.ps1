@@ -91,7 +91,6 @@ commit;
         Sql "update private.properties set status='archived' where id='$property';update private.accounts set status='closed',closed_at=statement_timestamp(),auth_user_id=null where auth_user_id='$seed';delete from auth.users where id='$seed';" | Out-Null
         Write-Output 'PASS DB-04 existing listing/report/favorite and owner preserved across upgrade'
     }
-    Sql 'grant usage on schema auth to rentora_identity_read,rentora_identity_command;grant execute on function auth.uid(),auth.jwt() to rentora_identity_read,rentora_identity_command;' 'supabase_admin'|Out-Null
     Sql "alter role authenticator set pgrst.db_schemas='api';notify pgrst,'reload config';notify pgrst,'reload schema';"|Out-Null
     if((Sql "select count(*) from _realtime.tenants where external_id='realtime-dev';") -ne '1'){throw 'Unexpected local Realtime tenant'}
     Sql "update _realtime.tenants set private_only=true where external_id='realtime-dev';" 'supabase_admin'|Out-Null

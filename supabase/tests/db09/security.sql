@@ -2,6 +2,37 @@ begin;
 do $$
 declare routine record; relation record; role_name name; column_name name;
 begin
+  for role_name in select rolname from pg_roles where rolname like 'rentora\_%' escape '\' loop
+    if has_schema_privilege(role_name,'auth','USAGE') or has_any_column_privilege(role_name,'auth.users','SELECT')
+      or has_any_column_privilege(role_name,'auth.sessions','SELECT') then raise exception 'Direct Auth grant for %',role_name; end if;
+  end loop;
+  if has_schema_privilege('rentora_communication','realtime','USAGE')
+    or has_table_privilege('rentora_communication','realtime.messages','INSERT')
+    or exists(select 1 from pg_policy where polname in ('rentora_db02_identity_user','rentora_db02_identity_session','rentora_db05_emit')) then
+    raise exception 'Legacy managed schema grants or policies';
+  end if;
+  for routine in select p.oid,p.proowner,p.prosecdef,p.proconfig from pg_proc p where p.oid in (
+    'private.auth_verified_subject(text)'::regprocedure,'private.auth_request_uid()'::regprocedure,
+    'private.auth_recent_proof()'::regprocedure,'private.property_aal2()'::regprocedure,
+    'private.emit_notification_invalidation()'::regprocedure,'private.emit_message_invalidation()'::regprocedure,
+    'private.emit_closed_conversation()'::regprocedure) loop
+    if routine.proowner<>'postgres'::regrole or not routine.prosecdef or not coalesce('search_path=""'=any(routine.proconfig),false)
+      or has_function_privilege('anon',routine.oid,'EXECUTE')
+      or has_function_privilege('authenticated',routine.oid,'EXECUTE')
+      or has_function_privilege('service_role',routine.oid,'EXECUTE') then
+      raise exception 'Unsafe provider adapter %',routine.oid::regprocedure;
+    end if;
+  end loop;
+  if not has_function_privilege('rentora_identity_read','private.auth_verified_subject(text)','EXECUTE')
+    or has_function_privilege('rentora_identity_command','private.auth_verified_subject(text)','EXECUTE')
+    or not has_function_privilege('rentora_identity_command','private.auth_request_uid()','EXECUTE')
+    or not has_function_privilege('rentora_identity_command','private.auth_recent_proof()','EXECUTE')
+    or has_function_privilege('rentora_identity_read','private.auth_recent_proof()','EXECUTE')
+    or has_function_privilege('rentora_communication','private.emit_notification_invalidation()','EXECUTE')
+    or has_function_privilege('rentora_communication','private.emit_message_invalidation()','EXECUTE')
+    or has_function_privilege('rentora_communication','private.emit_closed_conversation()','EXECUTE') then
+    raise exception 'Unexpected provider adapter caller';
+  end if;
   foreach role_name in array array['anon','authenticated','service_role']::name[] loop
     if has_schema_privilege(role_name,'private','CREATE')
        or (role_name<>'authenticated' and has_schema_privilege(role_name,'private','USAGE')) then

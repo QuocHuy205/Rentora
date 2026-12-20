@@ -104,7 +104,7 @@ Migration nghiệp vụ ở `supabase/migrations/`. Bộ thử [DB-02](supabase/
 
 Hai project `rentora-db02-a/b` dùng API 55431/55531, PostgreSQL 55432/55532. Lane b bật Storage/Realtime local chỉ để nạp đủ fixture gốc cho test tương thích; không chạy lại nghiệm thu Foundation. Stop giữ volume. Test đóng/unlink account tổng hợp rồi xóa đúng Auth user đã tạo; lịch sử bất biến tổng hợp được giữ trong volume local. Không dùng runner này cho Hosted.
 
-Runner expose riêng `api` trong cluster thử sau migration và cấp quyền schema `auth` hẹp bằng quản trị local cho role helper/command. Hosted phải cấp prerequisite tương ứng trước khi cho dùng API; không dùng bypass RLS. Hosted preflight read-only đã PASS sau khi chủ dự án resume project; migration/grants/exposure và runtime DB-02 trên Hosted chưa triển khai. [Bằng chứng DB-02](RENTORA_IMPLEMENTATION_PROGRESS.md#db-02--security-baseline--identity) · [Hosted preflight](RENTORA_IMPLEMENTATION_PROGRESS.md#db-02--hosted-preflight-read-only) · [Prerequisite deploy](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#10-db-02-hosted-preflight--pass-inventory-16122026-utc07)
+Runner expose riêng `api` trong cluster thử sau migration. Role nghiệp vụ dùng adapter `private` để kiểm Auth hiện hành, với quyền EXECUTE tường minh. Hosted deploy và runtime chờ lượt riêng. [Bằng chứng DB-02](RENTORA_IMPLEMENTATION_PROGRESS.md#db-02--security-baseline--identity) · [Tương thích Hosted](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#tuong-thich-hosted)
 
 ## Backend nghiệp vụ — DB-03 local
 
@@ -134,7 +134,7 @@ DB-04 dùng project riêng có Auth TOTP, Storage private và Edge. Lane a kiể
 .\supabase\tests\db04\run.ps1 -Action Stop -Lane b
 ```
 
-API ở 55831/55931, database ở 55832/55932. Runner cấp prerequisite đã chốt cho hai role DB-02 trong cluster riêng, kiểm DB-04 và regression DB-02/03. `-SkipRegression` dùng khi chỉ kiểm lại Edge/DB-04. Edge tải các dependency npm đã pin khi cần. Fixture dọn đúng path tổng hợp qua Storage API và giữ volume khi dừng. Hosted deployment có checklist riêng trong kế hoạch.
+API ở 55831/55931, database ở 55832/55932. Runner kiểm DB-04 và regression DB-02/03 trong cluster riêng. `-SkipRegression` dùng khi chỉ kiểm lại Edge/DB-04. Edge tải các dependency npm đã pin khi cần. Fixture dọn đúng path tổng hợp qua Storage API và giữ volume khi dừng. Hosted deployment có checklist riêng trong kế hoạch.
 
 ## Backend nghiệp vụ — DB-05 local
 
@@ -219,7 +219,7 @@ Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a cài mới ở cổng API
 
 `Test` chạy kiểm kê quyền, nhóm DB-09 và hồi quy DB-02–08. Để kiểm riêng, dùng `-SkipRegression` hoặc `-Action Regression`. `-Action Catalog` in quyền hợp đồng và `-Action Stop` dừng lane chỉ định, giữ volume. Test dùng transports tổng hợp và đặt lại allowlist push sau chạy. [Nghiệm thu và runbook Hosted](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
 
-**Hosted Dev nghiệp vụ đang BLOCKED trước migration đầu tiên.** CLI xác minh đúng Rentora-Dev. Quyền cấp lại Auth helper và đường áp DDL trong schema managed chưa đáp ứng cổng triển khai. Tích hợp Authentication với Hosted chờ gỡ chặn và chạy smoke. [Kết quả Hosted Dev](RENTORA_IMPLEMENTATION_PROGRESS.md#hosted-dev--deployment-va-backend-acceptance)
+**Tương thích Hosted Dev** dùng adapter `private` cho Auth và Realtime. Để tái lập từ đầu, dùng runner trên với `-Compatibility` cho cả `Start`, `Prepare` và `Test`. Lane a cài mới 59 version. Lane b nạp nguyên 58 version tại `eb8b44e` từ Git, tạo dữ liệu tổng hợp rồi áp riêng `05900`. Trên Hosted, checklist triển khai, điểm phục hồi và smoke vẫn cần xác nhận trong lượt được phê duyệt riêng. [Chiến lược migration và DDL](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#tuong-thich-hosted)
 
 ## Kết nối dịch vụ dev khi có tài khoản
 

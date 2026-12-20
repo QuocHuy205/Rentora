@@ -2,14 +2,12 @@ begin;
 grant rentora_tenancy,rentora_identity_read to current_user with set true,inherit false;
 grant create on schema private,api to rentora_tenancy;
 grant create on schema private to rentora_identity_read;
-grant select(email) on auth.users to rentora_identity_read;
 set local role rentora_identity_read;
 create function private.current_verified_email_matches(p_email text) returns boolean
 language plpgsql stable security definer set search_path='' as $$
 begin
-  return private.current_account_id() is not null and exists(
-    select 1 from auth.users u where u.id=auth.uid() and lower(btrim(u.email))=p_email
-      and u.email_confirmed_at is not null);
+  return p_email is not null and private.current_account_id() is not null
+    and private.auth_verified_subject(p_email) is not null;
 end
 $$;
 revoke all on function private.current_verified_email_matches(text) from public,anon,authenticated,service_role;

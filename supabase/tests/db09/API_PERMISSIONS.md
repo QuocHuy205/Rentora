@@ -2,6 +2,8 @@
 
 Hai lane local có cùng catalog. Cột quyền ghi EXECUTE đối với hàm và SELECT đối với view. Dấu gạch ngang biểu thị role không có quyền tương ứng.
 
+Các adapter tương thích Hosted nằm trong `private`, do `postgres` sở hữu, với `SECURITY DEFINER` và `search_path=''`. `auth_verified_subject(text)` chỉ cấp cho `rentora_identity_read`. `auth_request_uid()` và `auth_recent_proof()` chỉ cấp cho `rentora_identity_command`. `property_aal2()` giữ EXECUTE cho `rentora_property_command` và `rentora_publication`. Ba hàm phát Broadcast chỉ thông qua trigger. `anon`, `authenticated` và `service_role` đều thiếu EXECUTE trực tiếp trên các adapter này.
+
 | Contract | Owner | anon | authenticated | service_role |
 | --- | --- | --- | --- | --- |
 | `api.accept_agreement(p_agreement_version_id uuid, p_terms_hash text, p_expected_version bigint, p_idempotency_key uuid)` | rentora_tenancy | - | yes | - |

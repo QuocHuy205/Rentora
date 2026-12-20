@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process';
 
 const settings = JSON.parse(readFileSync(0, 'utf8').replace(/^\uFEFF/, ''));
 assert.match(settings.url, /^http:\/\/127\.0\.0\.1:(55431|55531|55631|55731|55831|55931|56031|56131|56231|56331|56431|56531|56631|56731|56831|56931)$/);
-assert.match(settings.container, /^supabase_db_rentora-db0[23456789]-[ab]$/);
+assert.match(settings.container, /^supabase_db_rentora-db0[23456789]-[abde]$/);
 assert.ok(settings.publishableKey && settings.serverKey, 'Local keys missing');
 let checks = 0;
 const actors = [];
@@ -165,6 +165,8 @@ try {
     sql(`update auth.users set banned_until=null where id='${a.id}'`);
     const claims = {...a.claims, sub: unverified.id};
     assert.match(asActor(a,'select private.current_account_id() is null',false,claims),/\nt$/);
+    const mismatchedSession = {...a.claims, session_id: b.claims.session_id};
+    assert.match(asActor(a,'select private.current_account_id() is null',false,mismatchedSession),/\nt$/);
   });
   await test('identity cannot be reassigned or unlinked active; Auth deletion is restricted; audit immutable', async () => {
     sql(`update private.accounts set auth_user_id='${unverified.id}' where id='${a.account}'`,{fails:true,expectedCode:'23514'});

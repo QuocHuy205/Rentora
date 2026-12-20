@@ -3,8 +3,9 @@ create role rentora_publication nologin noinherit nosuperuser nocreatedb nocreat
 grant rentora_publication,rentora_identity_read,rentora_property_read to current_user with set true,inherit false;
 grant usage on schema api,private,extensions to rentora_publication;
 grant execute on function extensions.digest(text,text) to rentora_publication;
+grant execute on function private.property_aal2() to rentora_publication;
 set local role rentora_identity_read;
-grant execute on function private.current_account_id(),private.property_aal2() to rentora_publication;
+grant execute on function private.current_account_id() to rentora_publication;
 reset role;
 set local role rentora_property_read;
 grant execute on function private.is_property_member(uuid,text) to rentora_publication;

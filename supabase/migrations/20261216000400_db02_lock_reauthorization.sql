@@ -8,7 +8,7 @@ create or replace function api.upsert_profile(p_display_name text,p_phone_e164 t
 returns jsonb language plpgsql security definer set search_path='' as $$
 declare v_account private.accounts; v_profile private.profiles; v_hash bytea; v_prior private.operation_keys; v_result jsonb;
 begin
-    if auth.uid() is null then raise exception using errcode='PT401',message='AUTH_REQUIRED'; end if;
+    if private.auth_request_uid() is null then raise exception using errcode='PT401',message='AUTH_REQUIRED'; end if;
     select * into v_account from private.accounts where id=private.current_account_id() for update;
     if not found or v_account.status<>'active' then raise exception using errcode='PT403',message='FORBIDDEN'; end if;
     if p_idempotency_key is null or p_expected_version is null or p_expected_version<1 or p_display_name is null

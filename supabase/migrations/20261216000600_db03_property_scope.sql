@@ -237,7 +237,6 @@ revoke all on function api.list_properties(uuid,integer),api.get_property(uuid),
 grant execute on function api.list_properties(uuid,integer),api.get_property(uuid),api.list_rooms(uuid,uuid,integer),api.room_references(uuid),api.get_property_members(uuid),api.list_property_transfers() to authenticated;
 alter function private.is_property_member(uuid,text) owner to rentora_property_read;
 alter function private.property_command_scope(uuid) owner to rentora_property_read;
-alter function private.property_aal2() owner to rentora_identity_read;
 alter function api.list_properties(uuid,integer) owner to rentora_property_read;
 alter function api.get_property(uuid) owner to rentora_property_read;
 alter function api.list_rooms(uuid,uuid,integer) owner to rentora_property_read;

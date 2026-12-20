@@ -9,7 +9,7 @@ import { cleanMedia, dispatchInvitationEmail, dispatchPush, expireOperations } f
 
 const config = JSON.parse(readFileSync(0, 'utf8').replace(/^\uFEFF/, ''));
 assert.match(config.url, /^http:\/\/127\.0\.0\.1:(56831|56931)$/);
-assert.equal(config.container, 'supabase_db_rentora-db09-' + (config.url.endsWith('56831') ? 'a' : 'b'));
+assert.match(config.container, config.url.endsWith('56831') ? /^supabase_db_rentora-db09-[ae]$/ : /^supabase_db_rentora-db09-[bd]$/);
 const service = serviceClient(config.url, config.serverKey);
 const worker = service.rpc;
 const cleanup = new Map();
@@ -213,6 +213,17 @@ try {
     const frameFor = sent => frame => frame.event==='broadcast' && frame.payload?.payload?.id===sent.id;
     try {
       assert.equal(first.status,'ok');
+      // A fresh local Realtime tenant starts its WAL reader on the first join.
+      // Wait for that reader before asserting delivery of the first test event.
+      const deadline = Date.now()+10000;
+      const replicationReady = () => sql("select exists(select 1 from pg_replication_slots where slot_type='logical' "+
+        "and active and slot_name like 'supabase_realtime_messages_replication_slot%' and confirmed_flush_lsn is not null)::int;")==='1';
+      let ready = replicationReady();
+      while (!ready && Date.now()<deadline) {
+        await new Promise(resolve=>setTimeout(resolve,150));
+        ready = replicationReady();
+      }
+      assert.ok(ready,'Realtime Broadcast replication became ready');
       const initial = await message();
       const frame = await first.waitFor(frameFor(initial));
       assert.deepEqual(Object.keys(frame.payload.payload).sort(),['id','kind','seq']);

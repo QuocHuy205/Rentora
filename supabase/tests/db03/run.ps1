@@ -56,7 +56,6 @@ if($Action -eq 'Test'){
         Sql "update private.accounts set status='closed',closed_at=statement_timestamp() where auth_user_id='$seed';update private.accounts set auth_user_id=null where auth_user_id='$seed';delete from auth.users where id='$seed';"|Out-Null
         Write-Output 'PASS DB-02 existing identity preserved across upgrade'
     }
-    Sql 'grant usage on schema auth to rentora_identity_read,rentora_identity_command;grant execute on function auth.uid(),auth.jwt() to rentora_identity_read,rentora_identity_command;' 'supabase_admin'|Out-Null
     Sql "alter role authenticator set pgrst.db_schemas='api';notify pgrst,'reload config';notify pgrst,'reload schema';"|Out-Null
     Sql (Get-Content -Raw (Join-Path $root 'supabase/tests/db02/security.sql')) 'supabase_admin'
     Sql (Get-Content -Raw (Join-Path $PSScriptRoot 'security.sql')) 'supabase_admin'

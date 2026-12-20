@@ -20,7 +20,9 @@ select pg_temp.assert_ok(has_function_privilege('rentora_property_read','private
 select pg_temp.assert_ok((select bool_and(p.proconfig @> array['search_path=""'] and p.proowner<>c.relowner)
  from pg_proc p join pg_namespace n on n.oid=p.pronamespace cross join pg_class c
  where c.oid='private.properties'::regclass and n.nspname in('api','private') and p.prosecdef
- and p.proname in('is_property_member','property_command_scope','property_aal2','create_property','update_property','save_room','archive_asset','change_property_membership','transfer_property','get_property','list_properties','list_rooms','room_references','get_property_members','list_property_transfers')),'definers fixed path and not table owner');
+ and p.proname in('is_property_member','property_command_scope','create_property','update_property','save_room','archive_asset','change_property_membership','transfer_property','get_property','list_properties','list_rooms','room_references','get_property_members','list_property_transfers')),'business definers fixed path and not table owner');
+select pg_temp.assert_ok((select p.prosecdef and p.proowner='postgres'::regrole and p.proconfig @> array['search_path=""']
+ from pg_proc p where p.oid='private.property_aal2()'::regprocedure),'AAL2 request adapter fixed path and postgres owner');
 select pg_temp.assert_ok((select condeferrable and condeferred from pg_constraint where conrelid='private.properties'::regclass and conname='property_active_owner_fk'),'deferred owner FK');
 select pg_temp.assert_ok(exists(select 1 from pg_constraint where conrelid='private.audit_events'::regclass and conname='audit_room_scope_fk'),'scoped room composite FK');
 insert into private.areas(code,parent_code,name,is_active) values('db03_sql',null,'Synthetic',true),('db03_sql_hidden',null,'Hidden',false);

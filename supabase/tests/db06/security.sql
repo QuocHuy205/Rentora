@@ -27,7 +27,7 @@ begin
     elsif not has_function_privilege('authenticated',routine.oid,'EXECUTE') then raise exception 'Missing explicit grant %',routine.proname; end if;
   end loop;
   if has_column_privilege('rentora_tenancy','auth.users','email','SELECT')
-     or not has_column_privilege('rentora_identity_read','auth.users','email','SELECT')
+     or has_column_privilege('rentora_identity_read','auth.users','email','SELECT')
      or has_function_privilege('authenticated','private.current_verified_email_matches(text)','EXECUTE') then raise exception 'Unsafe Auth email grant'; end if;
   if not exists(select 1 from pg_constraint where conrelid='private.room_allocations'::regclass and contype='x')
      or not exists(select 1 from pg_constraint where conname='current_agreement_scope' and convalidated)

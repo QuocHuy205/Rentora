@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 
 const settings=JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''));
 assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56631|56731|56831|56931)$/);
-assert.match(settings.container,/^supabase_db_rentora-db0[89]-[ab]$/);
+assert.match(settings.container,/^supabase_db_rentora-db0[89]-[abde]$/);
 const actors=[], houses=[], assets=[];
 let passed=0;
 const key=()=>randomUUID();

@@ -1,11 +1,6 @@
 begin;
 grant rentora_communication to current_user with set true,inherit false;
 grant create on schema private to rentora_communication;
-grant usage on schema realtime to rentora_communication;
-grant insert on realtime.messages to rentora_communication;
-create policy rentora_db05_emit on realtime.messages for insert to rentora_communication with check(
-  private and extension='broadcast' and event='invalidate' and (
-    topic ~ '^(conversation|user):[0-9a-f-]{36}$'));
 create policy rentora_db05_client_no_publish on realtime.messages as restrictive for insert to anon,authenticated with check(false);
 set local role rentora_communication;
 create function private.authorize_communication_topic(p_topic text) returns boolean
@@ -20,7 +15,10 @@ begin
   return private.is_conversation_member(target);
 end $$;
 grant execute on function private.authorize_communication_topic(text) to authenticated,postgres;
+reset role;
 
+-- These postgres-owned adapters are attached only as row triggers. They use
+-- the provider's supported sender and accept no caller-supplied topic/body.
 create function private.emit_notification_invalidation() returns trigger
 language plpgsql security definer set search_path='' as $$
 begin
@@ -43,8 +41,8 @@ begin
     'invalidate','conversation:'||new.id::text,true);
   return new;
 end $$;
-grant execute on function private.emit_notification_invalidation(),private.emit_message_invalidation(),private.emit_closed_conversation() to postgres;
-reset role;
+revoke all on function private.emit_notification_invalidation(),private.emit_message_invalidation(),private.emit_closed_conversation()
+  from public,anon,authenticated,service_role;
 create policy rentora_db05_read on realtime.messages for select to authenticated using(
   extension='broadcast' and topic=realtime.topic() and private.authorize_communication_topic(realtime.topic()));
 create trigger db05_notification_invalidation after insert on private.notifications for each row execute function private.emit_notification_invalidation();
@@ -52,8 +50,7 @@ create trigger db05_message_invalidation after insert or update of hidden_at on 
 create trigger db05_conversation_close_invalidation after update of status on private.conversations
  for each row when (old.status='open' and new.status='closed') execute function private.emit_closed_conversation();
 set local role rentora_communication;
-revoke execute on function private.authorize_communication_topic(text),private.emit_notification_invalidation(),
- private.emit_message_invalidation(),private.emit_closed_conversation() from postgres;
+revoke execute on function private.authorize_communication_topic(text) from postgres;
 reset role;
 revoke create on schema private from rentora_communication;
 revoke rentora_communication from current_user;

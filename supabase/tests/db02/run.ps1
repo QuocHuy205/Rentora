@@ -63,10 +63,6 @@ if ($Action -eq 'Test') {
     Copy-Item (Join-Path $root 'supabase/migrations/*.sql') $migrationDir
     & $cli migration up --workdir $work 2>$null
     if ($LASTEXITCODE -ne 0) { throw 'Migration failed' }
-    # auth belongs to a provider role; schema grants need its administrator.
-    'grant usage on schema auth to rentora_identity_read, rentora_identity_command; grant execute on function auth.uid(), auth.jwt() to rentora_identity_read, rentora_identity_command;' |
-        & docker exec -i $container psql -X -q -v ON_ERROR_STOP=1 -U supabase_admin -d postgres
-    if ($LASTEXITCODE -ne 0) { throw 'Managed auth schema prerequisite failed' }
     # Only this isolated cluster: do not change the root Foundation config or Hosted.
     "alter role authenticator set pgrst.db_schemas='api'; notify pgrst,'reload config'; notify pgrst,'reload schema';" |
         & docker exec -i $container psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres

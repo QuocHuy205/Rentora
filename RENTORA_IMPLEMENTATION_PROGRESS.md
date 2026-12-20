@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-09 LOCAL PASS. Hosted Dev BLOCKED trước apply | Hai lane đã qua nghiệm thu local. Lượt Hosted xác nhận đúng project và history, còn chặn ở quyền triển khai trong schema do nhà cung cấp quản lý. [DB-09](#db-09--backend-integration-acceptance) · [Hosted Dev](#hosted-dev--deployment-va-backend-acceptance) |
+| 9. Database & Backend Implementation | DB-09 LOCAL PASS. Sửa tương thích Hosted đã kiểm local | Hosted Dev 0 migration, chờ xác nhận điểm phục hồi, dry-run với executor được hỗ trợ và nghiệm thu runtime trong lượt riêng. [DB-09](#db-09--backend-integration-acceptance) · [Hosted Compatibility Fix](#hosted-compatibility-fix) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -261,7 +261,15 @@ Tài khoản cần xóa giữ yêu cầu trong `identity_outbox`. OD-06 còn gi�
 
 **AC-01–AC-12 Hosted đều NOT RUN.** HTTP 406 và kiểm tra Auth settings là bằng chứng tiền triển khai. Smoke qua JWT, Data API, Storage, Realtime, Edge, luồng nghiệp vụ và manual worker chờ migration và cấu hình. Android vẫn có nghiệm thu riêng.
 
-**Authentication Integration với Hosted Dev đang BLOCKED.** Điều kiện mở lại là đường cấp quyền hẹp và áp DDL được Supabase hỗ trợ, kèm điểm phục hồi đã xác nhận. Sau đó dry-run, apply theo thứ tự, đối chiếu ACL, cấu hình dịch vụ và chạy smoke trước khi bật lịch đủ điều kiện. [Runbook Hosted và điều kiện tiếp tục](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
+**Authentication Integration với Hosted Dev chưa sẵn sàng tại lượt này.** Bản sửa tiếp theo thay đường cấp quyền trực tiếp bằng adapter và giữ gate xác nhận điểm phục hồi cùng runtime. [Hosted Compatibility Fix](#hosted-compatibility-fix)
+
+## Hosted Compatibility Fix
+
+**PASS cho sửa tương thích local**, baseline `eb8b44e`. Fresh `rentora-db09-e` dùng executor `postgres` NOSUPERUSER, không có grant option `USAGE auth` và không SET được owner Auth. Áp đủ 59 migration. Fixture Auth có trước giữ nguyên fingerprint và có đúng một account/profile sau bootstrap. ACL schema provider và định nghĩa Auth/Realtime giữ nguyên. Upgrade `rentora-db09-d` áp nguyên 58 version từ Git rồi chỉ áp `05900`. Fingerprint Auth link, profile, điều khoản, hóa đơn, thực thu, cọc và timeline bảo trì khớp sau nâng cấp.
+
+Private adapter giữ session/subject hiện hành, email invite, AMR và AAL2. Các role Rentora thiếu quyền Auth trực tiếp và client thiếu EXECUTE trên adapter. PostgreSQL đọc lại status và policy hiện hành khi JWT bị thu hồi hoặc khi client replay. Mỗi lane đạt **98 nhóm hồi quy DB-02–08 + 10 nhóm DB-09**, kiểm kê SQL và **0 migration pending** khi chạy lại. Bao phủ JWT giả mạo hoặc lệch session, AAL2 khi chuyển chủ/kiểm duyệt, lời mời, Storage/Edge và WebSocket private. Cả hai khớp 144 chữ ký, owner và quyền API theo manifest. [Manifest](supabase/tests/db09/API_PERMISSIONS.md)
+
+Hosted Dev giữ **0/59 version** cho chuỗi hiện tại. Chưa xác minh đường dry-run/apply với credential Hosted hoặc điểm phục hồi. Các trigger/policy cần thiết có đường được Supabase tài liệu hóa. Khi gặp lỗi quyền thực thi, ghi chính xác câu lệnh và SQLSTATE trước khi đề nghị nhà cung cấp hỗ trợ. Confirm email, Email Auth E2E, OD-06/07a và cổng gửi provider thật giữ mốc hiện hành. [Runbook và chiến lược migration](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#tuong-thich-hosted)
 
 ## Bằng chứng UI trên AVD
 

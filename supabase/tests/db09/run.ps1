@@ -2,13 +2,14 @@ param(
     [ValidateSet('Start','Prepare','Test','Regression','Catalog','Stop')][string] $Action='Test',
     [ValidateSet('a','b')][string] $Lane='a',
     [switch] $Upgrade,
-    [switch] $SkipRegression
+    [switch] $SkipRegression,
+    [switch] $Compatibility
 )
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false
 $root=(Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $cli=Join-Path $root '.rentora-local/cli/node_modules/.bin/supabase.cmd'
-$project="rentora-db09-$Lane"
+$project=if(!$Compatibility){"rentora-db09-$Lane"}elseif($Lane -eq 'a'){'rentora-db09-e'}else{'rentora-db09-d'}
 $work=Join-Path $root ".rentora-local/database-validation/$project"
 $dir=Join-Path $work 'supabase'
 $configPath=Join-Path $dir 'config.jsonc'
@@ -45,7 +46,26 @@ function Sql([string]$Text,[string]$User='postgres'){
 function Migrate([switch]$Baseline,[switch]$ExpectNoop){
     $migrationDir=Join-Path $dir 'migrations'
     New-Item -ItemType Directory -Force $migrationDir|Out-Null
-    Get-ChildItem (Join-Path $root 'supabase/migrations') -Filter '*.sql' | Where-Object{!$Baseline -or $_.Name -lt '20261219005300'} | Copy-Item -Destination $migrationDir
+    $legacyMarker=Join-Path $work 'compatibility-baseline.txt'
+    $files=Get-ChildItem (Join-Path $root 'supabase/migrations') -Filter '*.sql'
+    if($Baseline -and $Compatibility){
+        if(Test-Path $legacyMarker){
+            if((Sql "select count(*) from supabase_migrations.schema_migrations where version<'20261219005900';") -ne '58'){
+                throw 'Existing compatibility lane must have the complete DB-09 baseline'
+            }
+            return
+        }
+        foreach($file in ($files | Where-Object Name -lt '20261219005900')){
+            $original=& git -C $root show "eb8b44e:supabase/migrations/$($file.Name)"
+            if($LASTEXITCODE -ne 0){throw 'Cannot recover the original DB-09 migration from Git'}
+            $original | Set-Content (Join-Path $migrationDir $file.Name) -Encoding utf8NoBOM
+        }
+        'eb8b44e'|Set-Content $legacyMarker -Encoding utf8NoBOM
+    }elseif(Test-Path $legacyMarker){
+        $files | Where-Object Name -ge '20261219005900' | Copy-Item -Destination $migrationDir
+    }else{
+        $files | Where-Object{!$Baseline -or $_.Name -lt '20261219005300'} | Copy-Item -Destination $migrationDir
+    }
     $result=& $cli migration up --workdir $work --output-format json --log-level none
     if($LASTEXITCODE -ne 0){$result;throw 'Migration failed'}
     $data=($result -join "`n")|ConvertFrom-Json
@@ -61,8 +81,29 @@ if($Action -eq 'Catalog'){
     Sql (Get-Content -Raw (Join-Path $PSScriptRoot 'catalog.sql')) 'supabase_admin'
 }
 if($Action -eq 'Prepare'){
+    $providerFingerprint=@'
+select md5(string_agg(item,'' order by item)) from (
+  select nspname||coalesce(nspacl::text,'') as item from pg_namespace where nspname in ('auth','storage','realtime')
+  union all
+  select p.oid::regprocedure::text||pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'') from pg_proc p
+    where p.oid in ('auth.uid()'::regprocedure,'auth.jwt()'::regprocedure,'realtime.send(jsonb,text,text,boolean)'::regprocedure)
+) provider;
+'@
+    if($Compatibility){$providerBefore=Sql $providerFingerprint}
+    if($Compatibility -and !$Upgrade){
+        $parity=Sql "select (current_user='postgres' and not rolsuper and rolbypassrls and not has_schema_privilege(current_user,'auth','USAGE WITH GRANT OPTION') and not pg_has_role(current_user,'supabase_auth_admin','SET'))::int from pg_roles where rolname=current_user;"
+        if($parity -ne '1'){throw 'Fresh local executor does not match the tested Hosted Auth privilege restrictions'}
+        Write-Output 'PASS fresh postgres Auth privilege parity'
+        $foundationUser=[guid]::NewGuid().ToString()
+        Sql "insert into auth.users(id,email,email_confirmed_at) values('$foundationUser','db09-foundation-$foundationUser@example.test',statement_timestamp());"|Out-Null
+        $foundationSnapshot="select md5(row(id,email,email_confirmed_at)::text) from auth.users where id='$foundationUser';"
+        $foundationBefore=Sql $foundationSnapshot
+    }
     if($Upgrade){
         Migrate -Baseline
+        if($Compatibility){
+            Sql 'grant usage on schema auth to rentora_identity_read,rentora_identity_command;grant execute on function auth.uid(),auth.jwt() to rentora_identity_read,rentora_identity_command;' 'supabase_admin'|Out-Null
+        }
         $seed=[guid]::NewGuid().ToString()
         $property=[guid]::NewGuid().ToString()
         $membership=[guid]::NewGuid().ToString()
@@ -112,16 +153,30 @@ insert into private.maintenance_timeline(ticket_id,tenancy_id,version,actor_acco
 select '$ticket','$tenancy',1,id,'tenant','transition','open' from private.accounts where auth_user_id='$applicant';
 commit;
 "@ | Out-Null
-        $snapshot="select md5(row(t.id,v.terms_hash,i.id,i.status,i.source_hash,i.total_vnd,l.amount_vnd,p.id,p.amount_vnd,d.id,d.amount_vnd,b.money_revision,b.deposit_revision,m.id,m.status,mt.version,mt.to_status)::text) from private.tenancies t join private.agreement_versions v on v.id=t.current_agreement_version_id join private.invoices i on i.tenancy_id=t.id join private.invoice_items l on l.invoice_id=i.id join private.payments p on p.invoice_id=i.id join private.deposit_entries d on d.tenancy_id=t.id join private.billing_revisions b on b.tenancy_id=t.id join private.maintenance_requests m on m.tenancy_id=t.id join private.maintenance_timeline mt on mt.ticket_id=m.id where t.id='$tenancy';"
+        $snapshot="select md5(row(t.id,v.terms_hash,i.id,i.status,i.source_hash,i.total_vnd,l.amount_vnd,p.id,p.amount_vnd,d.id,d.amount_vnd,b.money_revision,b.deposit_revision,m.id,m.status,mt.version,mt.to_status,a.auth_user_id,pr.version)::text) from private.tenancies t join private.accounts a on a.id=t.tenant_account_id join private.profiles pr on pr.account_id=a.id join private.agreement_versions v on v.id=t.current_agreement_version_id join private.invoices i on i.tenancy_id=t.id join private.invoice_items l on l.invoice_id=i.id join private.payments p on p.invoice_id=i.id join private.deposit_entries d on d.tenancy_id=t.id join private.billing_revisions b on b.tenancy_id=t.id join private.maintenance_requests m on m.tenancy_id=t.id join private.maintenance_timeline mt on mt.ticket_id=m.id where t.id='$tenancy';"
         $before=Sql $snapshot
     }
     Migrate
-    if($Upgrade){
-        if(!$before -or $before -cne (Sql $snapshot)){throw 'Existing DB-08 baseline history changed during upgrade'}
-        Sql "update private.accounts set status='closed',closed_at=clock_timestamp(),auth_user_id=null where auth_user_id in ('$seed','$applicant');delete from auth.users where id in ('$seed','$applicant');" | Out-Null
-        Write-Output 'PASS DB-08 upgrade preserved terms, invoice lines, receipt, deposit, revisions and maintenance history'
+    if($Compatibility -and !$Upgrade){
+        if(!$foundationBefore -or $foundationBefore -cne (Sql $foundationSnapshot) -or
+            (Sql "select count(*) from private.accounts a join private.profiles p on p.account_id=a.id where a.auth_user_id='$foundationUser';") -ne '1'){
+            throw 'Preexisting Auth identity or bootstrap was changed unexpectedly'
+        }
+        Sql "update private.accounts set status='closed',closed_at=clock_timestamp(),auth_user_id=null where auth_user_id='$foundationUser';delete from auth.users where id='$foundationUser';"|Out-Null
+        Write-Output 'PASS preexisting Foundation Auth fixture preserved and bootstrapped'
     }
-    Sql 'grant usage on schema auth to rentora_identity_read,rentora_identity_command;grant execute on function auth.uid(),auth.jwt() to rentora_identity_read,rentora_identity_command;' 'supabase_admin'|Out-Null
+    if($Upgrade){
+        if(!$before -or $before -cne (Sql $snapshot)){throw 'Existing baseline identity or business history changed during upgrade'}
+        if($Compatibility){
+            Sql 'revoke execute on function auth.uid(),auth.jwt() from rentora_identity_read,rentora_identity_command;revoke usage on schema auth from rentora_identity_read,rentora_identity_command;' 'supabase_admin'|Out-Null
+        }
+        Sql "update private.accounts set status='closed',closed_at=clock_timestamp(),auth_user_id=null where auth_user_id in ('$seed','$applicant');delete from auth.users where id in ('$seed','$applicant');" | Out-Null
+        Write-Output 'PASS upgrade preserved Auth link, profile, terms, invoice lines, receipt, deposit, revisions and maintenance history'
+    }
+    if($Compatibility -and !$Upgrade){
+        if($providerBefore -cne (Sql $providerFingerprint)){throw 'Provider schema ACL or helper definitions changed'}
+        Write-Output 'PASS provider schema ACL and Auth/Realtime function fingerprints preserved'
+    }
     Sql "alter role authenticator set pgrst.db_schemas='api';notify pgrst,'reload config';notify pgrst,'reload schema';"|Out-Null
     if((Sql "select count(*) from _realtime.tenants where external_id='realtime-dev';") -ne '1'){throw 'Unexpected local Realtime tenant'}
     Sql "update _realtime.tenants set private_only=true where external_id='realtime-dev';" 'supabase_admin'|Out-Null
