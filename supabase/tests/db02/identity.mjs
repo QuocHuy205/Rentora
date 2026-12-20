@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 
 const settings = JSON.parse(readFileSync(0, 'utf8').replace(/^\uFEFF/, ''));
-assert.match(settings.url, /^http:\/\/127\.0\.0\.1:(55431|55531|55631|55731|55831|55931|56031|56131|56231|56331|56431|56531|56631|56731)$/);
-assert.match(settings.container, /^supabase_db_rentora-db0[2345678]-[ab]$/);
+assert.match(settings.url, /^http:\/\/127\.0\.0\.1:(55431|55531|55631|55731|55831|55931|56031|56131|56231|56331|56431|56531|56631|56731|56831|56931)$/);
+assert.match(settings.container, /^supabase_db_rentora-db0[23456789]-[ab]$/);
 assert.ok(settings.publishableKey && settings.serverKey, 'Local keys missing');
 let checks = 0;
 const actors = [];
@@ -172,7 +172,7 @@ try {
     sql(`delete from auth.users where id='${a.id}'`,{fails:true,expectedCode:'23503'});
     sql(`update private.audit_events set action='profile_updated' where target_account_id='${a.account}'`,{fails:true,expectedCode:'23514'});
     sql(`delete from private.audit_events where target_account_id='${a.account}'`,{fails:true,expectedCode:'23514'});
-    const mediaPresent = /^supabase_db_rentora-db0[45678]-/.test(settings.container);
+    const mediaPresent = /^supabase_db_rentora-db0[456789]-/.test(settings.container);
     sql(`update private.profiles set avatar_asset_id=gen_random_uuid() where account_id='${a.account}'`,{fails:true,expectedCode:mediaPresent?'23503':'23514'});
   });
   await test('admin-fixture email confirmation bootstraps existing unverified identity once (not Email E2E)', async () => {

@@ -48,10 +48,21 @@ endpoint(async (request) => {
   const { id, token } = await assetRequest(request, true);
   const source = await rpc("media_upload_source", { p_asset_id: id }, token);
   if (source.state === "ready") return { resource_id: id, status: "ready", replayed: true };
+  const lease = await rpc("claim_media_finalize", { p_asset_id: id, p_actor: source.actor }, null, true);
+  if (!lease) return { resource_id: id, status: "ready", replayed: true };
+  try {
+    return await finalize(id, source, lease);
+  } finally {
+    // A lost completion response is safe. Only the matching lease can be released.
+    await rpc("release_media_finalize", { p_asset_id: id, p_lease_id: lease }, null, true).catch(() => {});
+  }
+});
+
+async function finalize(id: string, source: { bucket: string; actor: string; bytes: number; mime: string; purpose: string }, lease: string) {
   const original = await call(`/storage/v1/object/${storagePath(source.bucket, "staged", id)}`, {}, null, true);
   if (original.status === 404 || original.status === 400) throw new MediaError(404, "NOT_FOUND");
   if (!original.ok) throw new MediaError(503, "TEMPORARY_UNAVAILABLE");
-  const complete = { p_asset_id: id, p_actor: source.actor };
+  const complete = { p_asset_id: id, p_actor: source.actor, p_lease_id: lease };
   let sanitized: Uint8Array;
   try {
     const bytes = await boundedBytes(original.body, byteLimit);
@@ -74,4 +85,4 @@ endpoint(async (request) => {
     if (!existing.ok || await sha256(await boundedBytes(existing.body, byteLimit)) !== digest) throw new MediaError(503, "TEMPORARY_UNAVAILABLE");
   }
   return rpc("complete_media", { ...complete, p_ready_mime: source.mime, p_ready_bytes: sanitized.length, p_sha256: digest, p_rejected: false }, null, true);
-});
+}

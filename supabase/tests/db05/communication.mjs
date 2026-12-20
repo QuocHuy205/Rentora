@@ -4,8 +4,8 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
 const settings=JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''));
-assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56031|56131|56231|56331|56431|56531|56631|56731)$/);
-assert.match(settings.container,/^supabase_db_rentora-db0[5678]-[ab]$/);
+assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56031|56131|56231|56331|56431|56531|56631|56731|56831|56931)$/);
+assert.match(settings.container,/^supabase_db_rentora-db0[56789]-[ab]$/);
 const actors=[], houses=[];
 let passed=0;
 const key=()=>randomUUID();
@@ -352,6 +352,9 @@ try {
     expect(await rpc(other,'register_installation',{...input,p_fcm_token:`synthetic:${key()}`,p_idempotency_key:key()}),404);
     expect(await rpc(owner,'register_installation',{...input,p_app_variant:'release',p_idempotency_key:key()}),409);
     expect(await rpc(owner,'claim_notification_outbox',{p_limit:1}),403,'42501');
+    // Keep this run's synthetic notifications ahead of retained suite history.
+    sql(`update private.notification_outbox o set available_at='1901-01-01' from private.notifications n
+      where n.id=o.notification_id and n.account_id='${owner.id}' and o.state='pending';`);
     const batches=(await Promise.all([worker('claim_notification_outbox',{p_limit:15}),worker('claim_notification_outbox',{p_limit:15})])).flat();
     assert.ok(batches.length>2);assert.equal(new Set(batches.map(job=>job.id)).size,batches.length);
     const inbox=(await answer(owner,'list_my_notifications',{})).items;
@@ -362,7 +365,7 @@ try {
     assert.equal(revoked.version,2);
     assert.deepEqual(await worker('get_notification_delivery',delivery),[]);
     assert.equal(await worker('invalidate_installation',{p_id:token.resource_id,p_generation:1,p_token:input.p_fcm_token}),false);
-    sql(`update private.notification_outbox set claim_until=statement_timestamp()-interval '1 second',available_at=statement_timestamp()-interval '1 minute' where id='${job.id}';`);
+    sql(`update private.notification_outbox set claim_until=statement_timestamp()-interval '1 second',available_at='1900-01-01' where id='${job.id}';`);
     const recovered=(await worker('claim_notification_outbox',{p_limit:1}))[0];
     assert.equal(recovered.id,job.id);assert.notEqual(recovered.lease_id,job.lease_id);assert.equal(recovered.attempts,job.attempts+1);
     assert.equal(await worker('finish_notification_outbox',{...leaseArgs(job),p_outcome:'sent'}),false);

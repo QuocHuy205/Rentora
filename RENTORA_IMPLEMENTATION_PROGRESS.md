@@ -47,7 +47,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 6. UI Integration with Mock Data | Đã triển khai | AVD chạy điều hướng liên màn ở ba MVP, deep link Debug tới tin công khai và phản hồi khi ID lạ. Android App Links thuộc giai đoạn tích hợp. |
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
-| 9. Database & Backend Implementation | DB-08 local PASS cho phạm vi đã duyệt. Hosted deploy/runtime NOT RUN | Bảo trì, gia hạn, checkout, đối soát và thống kê đã đạt local. Giữ ranh giới OD-05a cho kỳ thiếu căn cứ. Tiếp theo DB-09. [DB-08](#db-08--maintenance-renewal-checkout-settlement--statistics) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
+| 9. Database & Backend Implementation | DB-09 LOCAL PASS cho phạm vi đã duyệt. Hosted deploy/runtime NOT RUN | Hồi quy và nghiệm thu tích hợp backend hoàn tất trên hai lane local. Lượt Hosted riêng dùng runbook; tích hợp Android và gửi live có nghiệm thu riêng. [DB-09](#db-09--backend-integration-acceptance) · [Hosted preflight](#db-02--hosted-preflight-read-only) · [Kế hoạch](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md) |
 | 10. Authentication Integration | Chưa bắt đầu | Tích hợp Auth thật, kiểm hồi quy Debug Google OAuth và hoàn thành Hosted Email Auth E2E theo biên bản Foundation. |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
@@ -213,6 +213,36 @@ Hosted deploy/runtime **NOT RUN**. Kỳ lẻ, phí theo người và phí một 
 Đã sửa lỗi phân giải biến SQL trong validation reading, kiểm lại quyền của hai bên khi gia hạn chốt, và khóa tạo nghĩa vụ đối soát mới sau archive. Giữ kỳ lẻ, phí theo người, phí một lần và kỳ cắt giữa hai điều khoản ở lỗi thiếu căn cứ. Checkout vẫn kết thúc chiếm dụng và trả trạng thái final billing còn thiếu. [Runner DB-08](supabase/tests/db08/run.ps1)
 
 **Tiếp theo DB-09.** Giữ Hosted deploy/runtime **NOT RUN**. Hoàn tất kiểm thử xuyên checkpoint, vận hành expiry/email/FCM, đối chiếu grant/Storage/Realtime khi có lượt Hosted riêng và duyệt OD-04a trước dùng chứng cứ thật. [Kế hoạch DB-08/09](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#16-db-08--maintenance-renewal-checkout-settlement--statistics)
+
+## DB-09 – Backend Integration Acceptance
+
+**DB-09 LOCAL PASS cho phạm vi đã duyệt**, baseline `949c52c`. Sáu migration forward-only `20261219005300`–`20261219005800` bổ sung lựa chọn expiry, delivery lease/consent, cleanup Storage và khóa chống race. Worker Node 24 chạy theo job giới hạn, dùng transport giả lập trong local. [Runner DB-09](supabase/tests/db09/run.ps1) · [Contract và runbook Hosted](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
+
+| Lane | Migration | Kiểm thử |
+| --- | --- | --- |
+| a · `rentora-db09-a` | Database mới. Tổng 58 migration và 0 pending khi chạy lại. | 98 nhóm DB-02–08 (11 + 15 + 14 + 15 + 12 + 14 + 17), 10 nhóm DB-09 và kiểm kê SQL. |
+| b · `rentora-db09-b` | 52 migration tại DB-08 rồi nâng cấp lên 58. Fingerprint điều khoản, hóa đơn/dòng, khoản thu, cọc, revision và timeline bảo trì giữ nguyên. Lượt sau 0 pending. | 98 nhóm DB-02–08, 10 nhóm DB-09 và kiểm kê SQL. |
+
+Hai lane đối chiếu 144 contract API cùng owner/quyền, kiểm RLS/grants, composite FK, private Broadcast và JWT cũ. Lỗi rollback trong DB-05–08 còn bảo toàn giao dịch và lịch sử. DB-09 xác minh claim song song, lease cũ vô hiệu, retry giữ event ID, dead-letter, xoay token invitation, FCM generation CAS và cleanup tiếp tục sau gián đoạn. Kế hoạch `listing_due` dùng index trên fixture 800 tin và lấy 20 dòng, khoảng 0,03 ms execution trên local. Chín lượt Data API mỗi lane có median khoảng 4 ms. Hai số đo chỉ mô tả môi trường local và query đã chạy.
+
+### Ma trận AC-01–AC-12
+
+| AC | Bằng chứng backend local | Phần nghiệm thu còn riêng |
+| --- | --- | --- |
+| AC-01 | DB-04 projection trường công khai, lọc/search cursor, favorite ẩn và ký ảnh theo scope. DB-09 guest đọc listing rồi account lưu tin. | Data API Hosted và UI với dữ liệu thật. |
+| AC-02 | DB-02 hai JWT, verified/unverified, lệnh xóa cần recent Auth, restriction và session bị thu hồi. | Hosted Email Signup, Verification, Recovery và Android Callback. Tích hợp Auth và session Android nghiệp vụ. |
+| AC-03 | DB-03 G02, property isolation, transfer cần hai phía và AAL2, khóa archive. DB-04–08 bổ sung dependency và lịch sử. DB-09 revoke chặn replay và ký mới bằng JWT cũ. | Smoke cùng cấu hình Hosted. |
+| AC-04 | DB-04 moderator có scope/AAL2, không tự duyệt, bằng chứng riêng và badge mất hiệu lực sau hết hạn/đổi chủ. DB-09 worker materialize expiry. | OD-02a/OD-04a trước chứng cứ và quy trình pilot. |
+| AC-05 | DB-05 sequence, dedup, cursor đọc, Broadcast riêng và chặn client publish. DB-09 ngắt kết nối, lấy các tin bị lỡ theo cursor, thử invalidation trễ/trùng và thu hồi quyền. | Realtime Hosted và reconnect/cache Android. |
+| AC-06 | DB-05 exclusion slot, slot kề nhau và rollback đổi lịch. DB-09 expiry đề nghị đổi lịch giữ slot confirmed. | OD-03a trước pilot và kết nối Android. |
+| AC-07 | DB-05 approve/withdraw race, approval chưa có hold; inbox/outbox rollback cùng giao dịch. DB-09 approve → hold qua lệnh riêng; dispatch kiểm consent/lease/generation. | OD-07a và FCM live khi được duyệt. |
+| AC-08 | DB-06 hold exclusion, hết hạn, overstay; DB-08 gia hạn và giải phóng occupancy sau checkout còn công nợ. DB-09 tiếp tục bàn giao người sau, giữ confirmed qua expiry. | Smoke Hosted với fixture tổng hợp. |
+| AC-09 | DB-06 hash/term bất biến, ràng buộc Auth email, claim một lần. DB-09 worker timeout, xoay token, nhầm người bị từ chối, replay sau claim. | Deliverability và link nhận lời mời trên Android, chứng cứ theo OD-04a. |
+| AC-10 | DB-07 kỳ hoặc phí thiếu căn cứ trả lỗi, snapshot dòng hóa đơn bất biến, claim độc lập khoản thực thu và reversal; DB-09 chạy luồng công tơ → hóa đơn → claim → khoản thu → đảo. | UI tài chính thật và Hosted smoke. |
+| AC-11 | DB-08 checkout hai bên, biên đọc cuối, đối soát theo revision, cọc/công nợ độc lập và archive guard. DB-09 checkout → final billing → settlement → bàn giao sau. | OD-04a và smoke Hosted. |
+| AC-12 | DB-02–08 rollback/replay và khôi phục theo cursor. DB-09 retry provider, lease recovery, dead-letter và tiếp tục khi dọn Storage gián đoạn. | Hosted restore/RPO/RTO, thử offline/cache và retry Android. |
+
+Tài khoản cần xóa giữ yêu cầu trong `identity_outbox`. OD-06 còn giữ chính sách retention, legal hold và purge. Cleanup tự động giới hạn các path chuẩn có asset/intent làm căn cứ. Các object không xác định được nguồn phải được đối chiếu riêng. Hosted runtime, lịch worker Hosted và provider live chưa chạy. OD-02a/OD-03a/OD-04a/OD-07a giữ cổng đã chốt. [Manifest 144 contract](supabase/tests/db09/API_PERMISSIONS.md)
 
 ## Bằng chứng UI trên AVD
 

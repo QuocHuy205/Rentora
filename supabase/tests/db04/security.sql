@@ -12,13 +12,13 @@ select pg_temp.assert_ok(not has_table_privilege('authenticated','private.media_
  and not has_table_privilege('anon','private.listings','select')
  and has_column_privilege('anon','private.listings','id','select')
  and not has_column_privilege('anon','private.listings','property_id','select'),'minimum column grants');
-select pg_temp.assert_ok(not has_function_privilege('authenticated','api.complete_media(uuid,uuid,text,integer,text,boolean)','execute')
+select pg_temp.assert_ok(not has_function_privilege('authenticated',coalesce(to_regprocedure('api.complete_media(uuid,uuid,text,integer,text,boolean,uuid)'),to_regprocedure('api.complete_media(uuid,uuid,text,integer,text,boolean)')),'execute')
  and not has_function_privilege('anon','api.media_storage_target(uuid)','execute')
  and not has_function_privilege('authenticated','api.reserve_media_signature(uuid)','execute')
  and not has_column_privilege('rentora_publication','private.media_assets','uploader_account_id','update')
  and not has_column_privilege('rentora_publication','private.listings','room_id','update')
  and not has_function_privilege('authenticated','private.listing_payload(uuid)','execute')
- and has_function_privilege('service_role','api.complete_media(uuid,uuid,text,integer,text,boolean)','execute'),'service-only media and no internal projection grant');
+ and has_function_privilege('service_role',coalesce(to_regprocedure('api.complete_media(uuid,uuid,text,integer,text,boolean,uuid)'),to_regprocedure('api.complete_media(uuid,uuid,text,integer,text,boolean)')),'execute'),'service-only media and no internal projection grant');
 select pg_temp.assert_ok((select count(*)=3 and bool_and(not public and file_size_limit=5242880) from storage.buckets
   where id in('listing-media','moderation-media','profile-media')),'private size-bound buckets');
 select pg_temp.assert_ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace

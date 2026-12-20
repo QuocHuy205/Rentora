@@ -20,7 +20,7 @@ begin
     if not routine.prosecdef or not ('search_path=""'=any(routine.proconfig))
       or has_function_privilege('anon',routine.oid,'EXECUTE') then raise exception 'Unsafe function %',routine.proname; end if;
     if routine.proname in ('claim_notification_outbox','get_notification_delivery','finish_notification_outbox',
-        'invalidate_installation','expire_viewing','expire_rental_request','close_conversation') then
+        'get_consented_push_delivery','invalidate_installation','expire_viewing','expire_rental_request','close_conversation') then
       if has_function_privilege('authenticated',routine.oid,'EXECUTE')
         or not has_function_privilege('service_role',routine.oid,'EXECUTE') then raise exception 'Worker grant %',routine.proname; end if;
     elsif not has_function_privilege('authenticated',routine.oid,'EXECUTE') then

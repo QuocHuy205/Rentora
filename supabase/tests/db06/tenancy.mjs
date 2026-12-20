@@ -4,8 +4,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 
 const settings=JSON.parse(readFileSync(0,'utf8').replace(/^\uFEFF/,''));
-assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56231|56331|56431|56531|56631|56731)$/);
-assert.match(settings.container,/^supabase_db_rentora-db0[678]-[ab]$/);
+assert.match(settings.url,/^http:\/\/127\.0\.0\.1:(56231|56331|56431|56531|56631|56731|56831|56931)$/);
+assert.match(settings.container,/^supabase_db_rentora-db0[6789]-[ab]$/);
 const actors=[], houses=[], assets=[];
 let passed=0;
 const key=()=>randomUUID();
@@ -426,6 +426,7 @@ try{
     const frame=await socket.wait(broadcast(topic,n.event_id));
     assert.ok(frame,'Tenancy invalidation received');
     assert.deepEqual(Object.keys(frame.payload.payload).sort(),['id','kind','version']);
+    sql(`update private.notification_outbox set available_at='1900-01-01' where notification_id='${n.id}';`);
     const batches=await worker('claim_notification_outbox',{p_limit:100});
     const job=batches.find(candidate=>candidate.notification_id===n.id);assert.ok(job);
     const delivery=await worker('get_notification_delivery',{p_outbox_id:job.id,p_lease_id:job.lease_id,p_app_variant:'debug'});

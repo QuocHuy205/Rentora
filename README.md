@@ -204,6 +204,21 @@ Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a kiểm nâng cấp dữ l
 
 Hai project `rentora-db08-a/b` dùng API 56631/56731 và database 56632/56732. `Test` chạy nghiệm thu DB-08 và hồi quy DB-02–07. `-SkipRegression` chỉ chạy DB-08. Runner dùng JWT, Storage/Edge và Realtime private-only. `Stop` giữ volume và lịch sử tổng hợp.
 
+## Backend nghiệp vụ — DB-09 local
+
+Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a cài mới ở cổng API 56831. Lane b áp DB-08 trước, tạo dữ liệu tổng hợp, sau đó nâng cấp ở cổng 56931 và so fingerprint lịch sử. Chạy `Prepare -Upgrade` một lần cho lane b mới. Hai lane dùng JWT, Data API, Edge, Storage và Realtime local.
+
+```powershell
+./supabase/tests/db09/run.ps1 -Action Start -Lane a
+./supabase/tests/db09/run.ps1 -Action Prepare -Lane a
+./supabase/tests/db09/run.ps1 -Action Test -Lane a
+./supabase/tests/db09/run.ps1 -Action Start -Lane b
+./supabase/tests/db09/run.ps1 -Action Prepare -Lane b -Upgrade
+./supabase/tests/db09/run.ps1 -Action Test -Lane b
+```
+
+`Test` chạy kiểm kê quyền, nhóm DB-09 và hồi quy DB-02–08. Để kiểm riêng, dùng `-SkipRegression` hoặc `-Action Regression`. `-Action Catalog` in quyền hợp đồng và `-Action Stop` dừng lane chỉ định, giữ volume. Test dùng transports tổng hợp và đặt lại allowlist push sau chạy. [Nghiệm thu và runbook Hosted](RENTORA_DATABASE_IMPLEMENTATION_PLAN.md#17-db-09--backend-integration-acceptance)
+
 ## Kết nối dịch vụ dev khi có tài khoản
 
 ### Supabase và Google Auth
