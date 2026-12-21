@@ -48,7 +48,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
 | 9. Database & Backend Implementation | DB-09 LOCAL PASS. Hosted Dev PARTIAL ở vận hành lịch | Hosted đã áp 59/59, parity 144 hợp đồng và 12 nhóm nghiệm thu Hosted đạt. Authentication Integration có thể bắt đầu trên Dev. Lịch worker và gửi live còn ngoài nghiệm thu. [DB-09](#db-09--backend-integration-acceptance) · [Kết quả Hosted](#hosted-auth-recovery-va-trien-khai) |
-| 10. Authentication Integration | AUTH-01 PASS trên Dev, tiếp theo AUTH-02 | [AUTH-01](#auth-01--authentication-core--session-integration) · [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md) |
+| 10. Authentication Integration | AUTH-01 PASS trên Dev. AUTH-02 PARTIAL, chờ Hosted Email Auth E2E | [AUTH-01](#auth-01--authentication-core--session-integration) · [AUTH-02](#auth-02--email-authentication) · [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md) |
 | 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
 | 13. Functional Testing | Chưa bắt đầu | Nghiệm thu AC-01–AC-12 trên chức năng thật, nhiều vai trò và trường hợp xung đột. |
@@ -326,6 +326,17 @@ Baseline `579175a`. **AUTH-01 PASS trên Rentora-Dev.** Supabase Kotlin Auth, PK
 - **Rentora-Dev PASS, 5 nhóm.** Hai JWT thật xác nhận trigger bootstrap, hồ sơ ban đầu chưa hoàn tất, Auth user ID khác Rentora account ID, và view `api.me` chỉ trả trường đã duyệt. Khách bị từ chối, lọc account khác trả rỗng, token được xoay, tài khoản restricted vẫn đọc được trạng thái của mình nhưng cập nhật hồ sơ trả 403. Thu hồi phiên làm JWT cũ mất quyền ngay. Script xác nhận hai Auth user tổng hợp đã được xóa và tài khoản đã được đóng. Lịch sử nghiệp vụ bất biến được giữ.
 - **AVD PASS, 9 nhóm trên `Rentora_Auth01_API_33`.** Khởi động khách, khám phá và điều hướng yêu cầu đăng nhập, đăng nhập bằng fixture Dev và lưu hồ sơ, dừng tiến trình rồi khôi phục phiên và refresh, giao diện theo phiên và chuyển chế độ, khởi động offline, đăng xuất và đổi tài khoản, chặn tài khoản restricted, chặn phiên đã thu hồi và xóa phiên cục bộ. Keystore xác nhận khóa không thể xuất và phiên lưu dưới dạng mã hóa.
 - **Mốc tiếp theo AUTH-02.** Triển khai đăng ký, xác minh, đăng nhập email và khôi phục mật khẩu. Nghiệm thu bằng hộp thư được phép nhận thư trên Dev hoặc SMTP riêng đã được phê duyệt. Kết quả từ tài khoản tổng hợp do Admin xác nhận chỉ chứng minh vòng đời phiên. Confirm email vẫn là yêu cầu. AUTH-03 xử lý OAuth/callback/App Links và liên kết. AUTH-04 xử lý vòng đời tài khoản và nghiệm thu bảo mật.
+
+## AUTH-02 — Email Authentication
+
+Baseline `75867c7`. **AUTH-02 PARTIAL.** Đã nối đăng ký, đăng nhập, xác minh và gửi lại email, khôi phục và đổi mật khẩu vào màn hình Auth hiện có. Màn hình gửi email dùng thông báo trung tính và có cooldown. App dùng callback Debug đã allowlist và chỉ nhận mã PKCE phù hợp với yêu cầu trên thiết bị. Phiên từ xác minh tiếp tục qua `api.me`. Token khôi phục có kho Keystore riêng và chỉ được dùng cho đổi mật khẩu. Khi đổi xong, người dùng đăng nhập bằng mật khẩu mới.
+
+- **Android build PASS.** 102 unit test đạt, gồm 97 test kế thừa từ AUTH-01 và 5 test mới. `:app:assembleDebug`, `:app:assembleDebugAndroidTest` và `:app:lintDebug` thành công.
+- **Local E2E PASS.** Tám ca instrumentation trên `Rentora_Auth02_API_33` cùng Supabase và Mailpit cô lập đã kiểm đăng ký, từ chối đăng nhập khi chưa xác minh, gửi lại sau cooldown và từ chối link cũ, callback xác minh và phát lại, đăng nhập đã xác minh, email khôi phục, cách ly phiên khôi phục, đổi mật khẩu sau khi dừng tiến trình và đăng nhập bằng mật khẩu mới. Mật khẩu cũ bị từ chối. Đã dọn user và thư tổng hợp.
+- **Hosted SMTP readiness đã đối chiếu.** Rentora-Dev hoạt động, Email và đăng ký được bật, `mailer_autoconfirm=false`, callback Debug có trong allowlist. CLI dry-run không ghi cấu hình và không hiển thị SMTP tùy chỉnh. SMTP mặc định chỉ gửi cho email thành viên của nhóm dự án, tối đa 2 email/giờ trên toàn project. [Supabase Email Auth testing](https://supabase.com/docs/guides/auth/testing-auth-flows)
+- **Hosted Email Auth E2E BLOCKED.** Cần chủ dự án xác nhận một hộp thư thử nghiệm đủ điều kiện mà chưa gắn với tài khoản Rentora hiện có. Mở lần lượt email xác minh và email khôi phục trên thiết bị khởi tạo PKCE. Các lần gửi lại, nếu cần, dùng cửa sổ quota tiếp theo. [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md)
+
+**AUTH-03 sẵn sàng về mặt kỹ thuật.** Nghiệm thu Authentication toàn phần còn chờ Hosted Email Auth E2E.
 
 ## Bằng chứng UI trên AVD
 

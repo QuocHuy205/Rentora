@@ -28,7 +28,7 @@ internal suspend fun Instrumentation.runAuth01(mode: String, socketName: String?
             probe.verifyFixtureLogout()
         }
         "auth01_sign_in" -> {
-            val fixture = readFixture(socketName)
+            val fixture = readAuthFixture(socketName, "auth01")
             probe.openFixtureSession(fixture.credential())
             val session = active()
             check(session.authUserId == fixture.getString("authId"))
@@ -45,7 +45,7 @@ internal suspend fun Instrumentation.runAuth01(mode: String, socketName: String?
         }
         "auth01_offline" -> accounts.state.first { it.session == AccountSession.Unavailable }
         "auth01_switch" -> {
-            val fixture = readFixture(socketName)
+            val fixture = readAuthFixture(socketName, "auth01")
             val previous = active()
             accounts.signOut()
             accounts.state.first { it.session == AccountSession.Guest }
@@ -71,9 +71,9 @@ internal suspend fun Instrumentation.runAuth01(mode: String, socketName: String?
     }
 }
 
-private suspend fun Instrumentation.readFixture(socketName: String?): JSONObject = withContext(Dispatchers.IO) {
+internal suspend fun Instrumentation.readAuthFixture(socketName: String?, lane: String): JSONObject = withContext(Dispatchers.IO) {
     val name = checkNotNull(socketName)
-    check(name.matches(Regex("rentora-auth01-[a-f0-9]{32}")))
+    check(name.matches(Regex("rentora-${Regex.escape(lane)}-[a-f0-9]{32}")))
     LocalServerSocket(name).use { server ->
         sendStatus(2, Bundle().apply { putString("fixture_ready", "true") })
         server.accept().use { socket ->

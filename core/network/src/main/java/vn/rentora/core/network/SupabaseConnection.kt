@@ -4,6 +4,7 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jan.supabase.annotations.SupabaseInternal
 import io.github.jan.supabase.auth.Auth
+import io.github.jan.supabase.auth.CodeVerifierCache
 import io.github.jan.supabase.auth.FlowType
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.exception.NoSessionFoundException
@@ -57,6 +58,12 @@ class SupabaseConnection @Inject internal constructor(
                 flowType = FlowType.PKCE
                 autoLoadFromStorage = false
                 sessionManager = KeystoreSessionManager(context, configuration.endpoint)
+                val verifier = KeystoreAuthFile(context, configuration.endpoint, "pkce")
+                codeVerifierCache = object : CodeVerifierCache {
+                    override suspend fun saveCodeVerifier(codeVerifier: String) = verifier.write(codeVerifier)
+                    override suspend fun loadCodeVerifier() = verifier.read()
+                    override suspend fun deleteCodeVerifier() = verifier.delete()
+                }
             }
         }.also { restoreSession(it.auth) }
     }

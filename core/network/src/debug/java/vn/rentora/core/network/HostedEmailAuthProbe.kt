@@ -5,16 +5,13 @@ import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.exceptions.RestException
 
 /** Exercises email PKCE with a disposable Hosted Dev user on the validation AVD. */
-class HostedEmailAuthProbe(connection: SupabaseConnection) {
+class HostedEmailAuthProbe(connection: SupabaseConnection, private val emailAuth: SupabaseEmailAuth) {
     private val auth = checkNotNull(connection.client).auth
 
     suspend fun signUp(address: String, initialPassword: String) {
         auth.awaitInitialization()
         check(auth.currentSessionOrNull() == null)
-        auth.signUpWith(Email, redirectUrl = GoogleOAuthProbe.RedirectUrl) {
-            email = address
-            password = initialPassword
-        }
+        check(emailAuth.register(address, initialPassword) == EmailAuthResult.Accepted)
         check(auth.currentSessionOrNull() == null)
         check(!auth.codeVerifierCache.loadCodeVerifier().isNullOrBlank())
         expectDenied(address, initialPassword)
@@ -30,15 +27,14 @@ class HostedEmailAuthProbe(connection: SupabaseConnection) {
     suspend fun recover(address: String) {
         requireCallbackSession(address)
         auth.signOut()
-        auth.resetPasswordForEmail(address, redirectUrl = GoogleOAuthProbe.RedirectUrl)
+        check(emailAuth.sendRecovery(address) == EmailAuthResult.Accepted)
         check(!auth.codeVerifierCache.loadCodeVerifier().isNullOrBlank())
     }
 
     suspend fun resetAndSignIn(address: String, oldPassword: String, newPassword: String) {
-        requireCallbackSession(address)
         check(oldPassword != newPassword)
-        auth.updateUser { password = newPassword }
-        auth.signOut()
+        check(emailAuth.restoreRecovery())
+        check(emailAuth.updatePassword(newPassword) == EmailAuthResult.Accepted)
         expectDenied(address, oldPassword)
         signIn(address, newPassword)
         requireCallbackSession(address)

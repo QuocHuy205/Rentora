@@ -13,7 +13,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import vn.rentora.app.BuildConfig
+import vn.rentora.app.MainActivity
 import vn.rentora.app.R
+import vn.rentora.core.network.AuthRedirectResult
+import vn.rentora.core.network.EmailAuthResult
 import vn.rentora.core.network.GoogleOAuthProbe
 
 class GoogleOAuthValidationActivity : ComponentActivity() {
@@ -26,7 +29,13 @@ class GoogleOAuthValidationActivity : ComponentActivity() {
         status = TextView(this)
         start = Button(this).apply {
             text = getString(R.string.oauth_validation_start)
-            setOnClickListener { runProbe(R.string.oauth_validation_browser) { it.openBrowser() } }
+            setOnClickListener {
+                launchOperation(R.string.oauth_validation_working) {
+                    val entry = EntryPointAccessors.fromApplication(application, ValidationEntryPoint::class.java)
+                    val report = entry.emailAuth().startValidationRedirect { GoogleOAuthProbe(entry.connection()).openBrowser() }
+                    status.setText(if (report == EmailAuthResult.Accepted) R.string.oauth_validation_browser else R.string.oauth_validation_failed)
+                }
+            }
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -50,27 +59,46 @@ class GoogleOAuthValidationActivity : ComponentActivity() {
         if (intent?.action != Intent.ACTION_VIEW) return
         setIntent(Intent(this, GoogleOAuthValidationActivity::class.java))
         val uri = intent.data
-        val code = uri?.takeIf {
-            it.isHierarchical && it.encodedFragment == null &&
-                it.buildUpon().clearQuery().build() == GoogleOAuthProbe.RedirectUrl.toUri() &&
-                it.queryParameterNames == setOf("code")
-        }?.getQueryParameters("code")?.singleOrNull()
-        if (code == null || !code.matches(Regex("[A-Za-z0-9_-]{1,512}"))) {
+        if (uri == null || !uri.isHierarchical ||
+            uri.buildUpon().clearQuery().fragment(null).build() != GoogleOAuthProbe.RedirectUrl.toUri()
+        ) {
             status.setText(R.string.oauth_validation_invalid)
             return
         }
-        runProbe(R.string.oauth_validation_success) { it.exchangeCode(code) }
+        val previous = operation
+        operation = lifecycleScope.launch {
+            previous?.join()
+            if (BuildConfig.RENTORA_ENVIRONMENT !in setOf("dev", "local")) return@launch
+            start.isEnabled = false
+            status.setText(R.string.auth_checking_link)
+            try {
+                val entry = EntryPointAccessors.fromApplication(application, ValidationEntryPoint::class.java)
+                when (entry.emailAuth().handleRedirect(uri.toString())) {
+                    AuthRedirectResult.Email -> {
+                        startActivity(Intent(this@GoogleOAuthValidationActivity, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                        finish()
+                    }
+                    AuthRedirectResult.ValidationSuccess -> status.setText(R.string.oauth_validation_success)
+                    AuthRedirectResult.ValidationFailed -> status.setText(R.string.oauth_validation_failed)
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                status.setText(R.string.oauth_validation_failed)
+            } finally {
+                start.isEnabled = BuildConfig.RENTORA_ENVIRONMENT == "dev"
+            }
+        }
     }
 
-    private fun runProbe(success: Int, block: suspend (GoogleOAuthProbe) -> Unit) {
+    private fun launchOperation(working: Int, block: suspend () -> Unit) {
         if (BuildConfig.RENTORA_ENVIRONMENT != "dev" || operation?.isActive == true) return
         operation = lifecycleScope.launch {
             start.isEnabled = false
-            status.setText(R.string.oauth_validation_working)
+            status.setText(working)
             try {
-                val entryPoint = EntryPointAccessors.fromApplication(application, ValidationEntryPoint::class.java)
-                block(GoogleOAuthProbe(entryPoint.connection()))
-                status.setText(success)
+                block()
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {

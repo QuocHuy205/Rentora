@@ -103,6 +103,7 @@ import vn.rentora.core.designsystem.RentoraNavigationItem
 import vn.rentora.core.designsystem.RentoraNavigationRail
 import vn.rentora.core.designsystem.RentoraSymbol
 import vn.rentora.core.designsystem.RentoraTheme
+import vn.rentora.core.network.EmailLanding
 
 @Composable
 internal fun RentoraApp(uiScenario: String? = null, onDarkTheme: (Boolean) -> Unit) {
@@ -110,6 +111,7 @@ internal fun RentoraApp(uiScenario: String? = null, onDarkTheme: (Boolean) -> Un
     val mock = BuildConfig.DEBUG && (uiScenario != null || BuildConfig.RENTORA_ENVIRONMENT == "disabled")
     val app by (if (mock) appModel.mockUiState else appModel.uiState).collectAsStateWithLifecycle()
     if (!mock) LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { appModel.retrySession() }
+    LaunchedEffect(mock) { if (!mock) appModel.restoreEmailRecovery() }
     val dark = when (app.theme) {
         ThemePreference.System -> isSystemInDarkTheme()
         ThemePreference.Light -> false
@@ -253,6 +255,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
     }
 
     fun cancelAuth() {
+        if (!mock && entry?.arguments?.getString("page") == AuthPage.NewPassword.name) appModel.cancelEmailRecovery()
         pendingAction = null
         pendingId = null
         authCompleted = false
@@ -289,6 +292,29 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
             nav.popBackStack()
             if (action?.canResumeAfterSignIn(mock) == true) perform(action, id, resumeAfterSignIn = true)
         }
+    }
+
+    val emailLanding by appModel.emailAuth.landing.collectAsStateWithLifecycle()
+    LaunchedEffect(mock, emailLanding, entry?.destination?.route, app.session) {
+        val landing = emailLanding ?: return@LaunchedEffect
+        if (mock || entry == null || app.session == AccountSession.Initializing) return@LaunchedEffect
+        if (!app.signedIn) {
+            val page = when (landing) {
+                EmailLanding.NewPassword -> AuthPage.NewPassword
+                EmailLanding.Verified -> AuthPage.EmailVerified
+                EmailLanding.LinkExpired -> AuthPage.LinkExpired
+            }
+            if (page == AuthPage.NewPassword) {
+                pendingAction = null
+                pendingId = null
+            }
+            val alreadyShowing = entry?.destination?.route == AuthPattern && entry?.arguments?.getString("page") == page.name
+            if (!alreadyShowing) {
+                if (entry?.destination?.route == AuthPattern) nav.popBackStack()
+                nav.navigate(authRoute(page.name)) { launchSingleTop = true }
+            }
+        }
+        appModel.emailAuth.acknowledgeLanding(landing)
     }
 
     val currentRoute = entry?.destination?.route
@@ -414,7 +440,8 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                             if (!mock && app.session !in setOf(AccountSession.Guest, AccountSession.Ended) && !app.signedIn) {
                                 SessionAccessPanel(app.session, appModel::retrySession, { endSession() }, ::cancelAuth)
                             } else AuthScreen(
-                                if (!mock && app.session == AccountSession.Ended) AuthPage.SessionExpired else page,
+                                if (!mock && app.session == AccountSession.Ended && page == AuthPage.SignIn)
+                                    AuthPage.SessionExpired else page,
                                 mock,
                                 appModel.mockEmailVerification,
                                 onClose = ::cancelAuth,
@@ -426,6 +453,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                                     appModel.completeMockSignIn()
                                     authCompleted = true
                                 },
+                                emailAuth = appModel.emailAuth.takeUnless { mock },
                             )
                         }
                         composable(AccountPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->

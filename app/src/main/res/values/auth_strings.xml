@@ -76,4 +76,10 @@
     <string name="auth_profile_phone_e164">Nhập số điện thoại kèm mã quốc gia, ví dụ +84912345678.</string>
     <string name="auth_profile_invalid">Vui lòng kiểm tra lại tên và số điện thoại.</string>
     <string name="auth_profile_conflict">Hồ sơ vừa thay đổi. Hãy kiểm tra thông tin mới trước khi lưu lại.</string>
+    <string name="auth_check_eligible_mail">Nếu %1$s đủ điều kiện, bạn sẽ nhận được email hướng dẫn. Hãy kiểm tra cả thư rác.</string>
+    <string name="auth_resend_countdown">Có thể gửi lại sau %1$d giây</string>
+    <string name="auth_credentials_error">Email hoặc mật khẩu chưa đúng. Vui lòng kiểm tra rồi thử lại.</string>
+    <string name="auth_password_update_error">Hãy chọn mật khẩu mới đáp ứng yêu cầu và khác mật khẩu hiện tại.</string>
+    <string name="auth_rate_limit">Bạn đã thử nhiều lần. Vui lòng đợi rồi thử lại.</string>
+    <string name="auth_try_again">Chưa thể hoàn tất yêu cầu. Kiểm tra kết nối rồi thử lại.</string>
 </resources>

@@ -27,22 +27,41 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 internal class KeystoreSessionManager(context: Context, endpoint: String) : SessionManager {
+    private val storage = KeystoreAuthFile(context, endpoint, "session")
+    internal val storageId get() = storage.storageId
+
+    override suspend fun saveSession(session: UserSession) = storage.write(Json.encodeToString(session))
+
+    override suspend fun loadSession(): UserSession {
+        val payload = storage.read() ?: throw NoSessionFoundException()
+        return try {
+            Json.decodeFromString<UserSession>(payload)
+        } catch (_: SerializationException) {
+            storage.delete()
+            throw NoSessionFoundException()
+        }
+    }
+
+    override suspend fun deleteSession() = storage.delete()
+}
+
+internal class KeystoreAuthFile(context: Context, endpoint: String, purpose: String) {
     internal val storageId = Base64.encodeToString(
         MessageDigest.getInstance("SHA-256").digest(endpoint.trimEnd('/').encodeToByteArray()),
         Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP,
     )
-    private val keyAlias = "rentora.supabase.session.$storageId"
-    private val file = AtomicFile(File(context.noBackupFilesDir, "supabase-session-$storageId"))
+    private val keyAlias = "rentora.supabase.$purpose.$storageId"
+    private val file = AtomicFile(File(context.noBackupFilesDir, "supabase-$purpose-$storageId"))
     private val mutex = Mutex()
 
-    override suspend fun saveSession(session: UserSession) = withContext(Dispatchers.IO) {
+    suspend fun write(value: String) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val cipher = Cipher.getInstance(CipherTransformation)
             val key = loadKeyStore().getKey(keyAlias, null) as? SecretKey ?: generateKey()
             cipher.init(Cipher.ENCRYPT_MODE, key)
             check(cipher.iv.size == IvSize)
             val payload = byteArrayOf(FormatVersion) + cipher.iv +
-                cipher.doFinal(Json.encodeToString(session).encodeToByteArray())
+                cipher.doFinal(value.encodeToByteArray())
 
             val stream = file.startWrite()
             try {
@@ -58,15 +77,15 @@ internal class KeystoreSessionManager(context: Context, endpoint: String) : Sess
         }
     }
 
-    override suspend fun loadSession(): UserSession = withContext(Dispatchers.IO) {
+    suspend fun read(): String? = withContext(Dispatchers.IO) {
         mutex.withLock {
             val payload = try {
                 file.readFully()
             } catch (_: FileNotFoundException) {
-                throw NoSessionFoundException()
+                return@withLock null
             }
             if (payload.size < 1 + IvSize + TagBits / 8 || payload[0] != FormatVersion) {
-                discardUnreadableSession()
+                return@withLock discardUnreadableRecord()
             }
             try {
                 val key = loadKeyStore().getKey(keyAlias, null) as? SecretKey
@@ -74,16 +93,14 @@ internal class KeystoreSessionManager(context: Context, endpoint: String) : Sess
                 val cipher = Cipher.getInstance(CipherTransformation)
                 cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TagBits, payload, 1, IvSize))
                 val plaintext = cipher.doFinal(payload, 1 + IvSize, payload.size - 1 - IvSize)
-                Json.decodeFromString<UserSession>(plaintext.decodeToString())
+                plaintext.decodeToString()
             } catch (_: GeneralSecurityException) {
-                discardUnreadableSession()
-            } catch (_: SerializationException) {
-                discardUnreadableSession()
+                discardUnreadableRecord()
             }
         }
     }
 
-    override suspend fun deleteSession() = withContext(Dispatchers.IO) {
+    suspend fun delete() = withContext(Dispatchers.IO) {
         mutex.withLock {
             deleteStoredSession()
         }
@@ -101,12 +118,12 @@ internal class KeystoreSessionManager(context: Context, endpoint: String) : Sess
         throw IOException("Could not remove session")
     }
 
-    private fun discardUnreadableSession(): Nothing {
+    private fun discardUnreadableRecord(): Nothing? {
         deleteStoredSession()
         // Replace an invalidated key before the next successful sign-in.
         runCatching { loadKeyStore().deleteEntry(keyAlias) }
         Log.w("RentoraSession", "SESSION_UNREADABLE")
-        throw NoSessionFoundException()
+        return null
     }
 
     private fun loadKeyStore(): KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

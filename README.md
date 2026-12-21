@@ -229,7 +229,11 @@ AUTH-01 dùng lại Supabase Auth PKCE và Android Keystore. Khi khởi động 
 
 Chạy unit test với `.\gradlew.bat :app:testDebugUnitTest :core:network:testDebugUnitTest`. Script `supabase/validation/hosted/auth01.ps1` kiểm Auth/Data API trên Rentora-Dev bằng fixture tổng hợp và xác minh dọn tài khoản. Để kiểm AVD, cài APK Debug môi trường `dev` và APK kiểm thử lên AVD riêng `Rentora_Auth01_API_33`. Truyền serial của thiết bị qua `-Emulator emulator-<port>`. Credential tổng hợp đến APK kiểm thử qua socket tạm trong bộ nhớ. Credential quản trị chỉ dùng ở máy chạy script.
 
-AUTH-02 xử lý Email Auth, AUTH-03 xử lý Google OAuth và liên kết, AUTH-04 hoàn tất vòng đời tài khoản. Nghiệm thu Email Auth đầu cuối cần hộp thư nhận được thư thật từ Dev. SMTP mặc định chỉ gửi tới địa chỉ đủ điều kiện trong nhóm dự án. [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md)
+AUTH-02 tích hợp đăng ký, đăng nhập, gửi lại email xác minh và đổi mật khẩu từ email khôi phục. Debug dùng URL PKCE hiện có `vn.rentora.app.debug://auth/callback`. Mở link trên AVD hoặc thiết bị đã gửi yêu cầu để ứng dụng tìm được verifier. Sau khi đặt lại mật khẩu, đăng nhập bằng mật khẩu mới.
+
+Để lặp lại nghiệm thu local, chạy `supabase/validation/auth02-local.ps1 -Action Start`. Build và cài APK Debug môi trường `local` trỏ tới `http://127.0.0.1:54321` cùng APK instrumentation trên AVD `Rentora_Auth02_API_33`. Chạy `supabase/validation/auth02-local.ps1 -Action Test -Emulator emulator-<port>`. Script đọc email từ Mailpit, đi qua callback Android và dọn đúng user cùng email tổng hợp đã tạo. Dùng `-Action Stop` để dừng stack cô lập.
+
+Nghiệm thu Hosted Email Auth cần hộp thư được chủ dự án cho phép và chưa gắn với tài khoản Rentora hiện có. SMTP mặc định của Supabase chỉ gửi cho thành viên nhóm dự án và có quota 2 email mỗi giờ trên toàn project. Đăng ký và recovery cần một email mỗi luồng. Nếu thử gửi lại, dành lượt gửi ở cửa sổ quota tiếp theo. AUTH-03 xử lý Google OAuth, App Links và liên kết danh tính. AUTH-04 hoàn tất vòng đời tài khoản. [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md) · [Giới hạn SMTP](https://supabase.com/docs/guides/auth/testing-auth-flows)
 
 ## Kết nối dịch vụ dev khi có tài khoản
 

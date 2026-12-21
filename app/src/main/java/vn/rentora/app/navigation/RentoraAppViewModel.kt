@@ -11,12 +11,14 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import vn.rentora.app.BuildConfig
 import vn.rentora.app.feature.auth.AccountSession
 import vn.rentora.app.feature.auth.MockEmailVerification
 import vn.rentora.app.feature.auth.SessionRepository
 import vn.rentora.app.feature.marketplace.domain.MarketplaceRepository
 import vn.rentora.app.feature.marketplace.presentation.MarketplaceViewModel
+import vn.rentora.core.network.SupabaseEmailAuth
 
 internal enum class ThemePreference { System, Light, Dark }
 
@@ -33,6 +35,7 @@ internal class RentoraAppViewModel @Inject constructor(
     private val savedState: SavedStateHandle,
     private val sessions: SessionRepository,
     private val marketplace: Provider<MarketplaceRepository>,
+    val emailAuth: SupabaseEmailAuth,
 ) : ViewModel() {
     val mockEmailVerification = MockEmailVerification(savedState)
     private val signedIn = savedState.getStateFlow("rentora.mock.signedIn", false)
@@ -61,6 +64,14 @@ internal class RentoraAppViewModel @Inject constructor(
     fun createMarketplaceViewModel() = MarketplaceViewModel(marketplace.get(), SavedStateHandle())
 
     fun retrySession() = sessions.accounts.retry()
+
+    fun restoreEmailRecovery() {
+        viewModelScope.launch { emailAuth.restoreRecovery() }
+    }
+
+    fun cancelEmailRecovery() {
+        viewModelScope.launch { emailAuth.cancelRecovery() }
+    }
 
     suspend fun saveProfile(name: String, phone: String?) = sessions.accounts.saveProfile(name, phone)
 

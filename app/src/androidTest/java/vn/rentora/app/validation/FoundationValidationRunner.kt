@@ -47,6 +47,9 @@ class FoundationValidationRunner : Instrumentation() {
                             !entryPoint().connection().checkAuthHealth())
                         "auth01_guest", "auth01_sign_in", "auth01_restore", "auth01_offline",
                         "auth01_switch", "auth01_restricted", "auth01_revoked" -> runAuth01(mode.orEmpty(), fixtureSocket)
+                        "auth02_signup", "auth02_resend", "auth02_rejected", "auth02_confirm",
+                        "auth02_recover", "auth02_recovery_callback", "auth02_update", "auth02_login" ->
+                            runAuth02(mode.orEmpty(), fixtureSocket)
                         "local_health" -> check(BuildConfig.RENTORA_ENVIRONMENT == "local" &&
                             entryPoint().connection().checkAuthHealth())
                         "google_restore" -> GoogleOAuthProbe(entryPoint().connection()).verifyRestoredSession()
@@ -104,7 +107,8 @@ class FoundationValidationRunner : Instrumentation() {
         val file = File(targetContext.noBackupFilesDir, "hosted-email-validation.json")
         val credentials = JSONObject(file.readText())
         val address = credentials.getString("email")
-        val probe = HostedEmailAuthProbe(entryPoint().connection())
+        val entry = entryPoint()
+        val probe = HostedEmailAuthProbe(entry.connection(), entry.emailAuth())
         try {
             when (mode) {
                 "hosted_email_signup" -> probe.signUp(address, credentials.getString("password"))

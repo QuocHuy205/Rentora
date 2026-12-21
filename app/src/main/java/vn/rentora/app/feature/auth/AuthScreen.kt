@@ -1,5 +1,7 @@
 package vn.rentora.app.feature.auth
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
@@ -39,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -55,9 +58,28 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.delay
 import vn.rentora.app.R
 import vn.rentora.core.designsystem.RentoraSizes
 import vn.rentora.core.designsystem.RentoraSpacing
+import vn.rentora.core.network.SupabaseEmailAuth
+
+@Composable
+private fun AuthFeedbackText(feedback: AuthFeedback?) {
+    val message = when (feedback) {
+        AuthFeedback.Credentials -> R.string.auth_credentials_error
+        AuthFeedback.Password -> R.string.auth_password_update_error
+        AuthFeedback.RateLimit -> R.string.auth_rate_limit
+        AuthFeedback.Retry -> R.string.auth_try_again
+        null -> return
+    }
+    Text(
+        text = stringResource(message),
+        color = MaterialTheme.colorScheme.error,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
 
 @Composable
 internal fun AuthScreen(
@@ -68,17 +90,27 @@ internal fun AuthScreen(
     onExplore: () -> Unit,
     onSignedIn: () -> Unit,
     modifier: Modifier = Modifier,
+    emailAuth: SupabaseEmailAuth? = null,
 ) {
     val model: AuthViewModel = viewModel(
         key = "auth_${initialPage.name}_$mockEnabled",
         factory = viewModelFactory {
-            initializer { AuthViewModel(initialPage, mockEnabled, createSavedStateHandle(), verification) }
+            initializer { AuthViewModel(initialPage, mockEnabled, createSavedStateHandle(), verification, emailAuth) }
         },
     )
     val state by model.state.collectAsStateWithLifecycle()
     val onMockSignedIn by rememberUpdatedState(onSignedIn)
     val goToSignIn = { model.navigateTo(AuthPage.SignIn) }
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+    val nextEmail = model.nextEmail?.collectAsStateWithLifecycle()?.value ?: 0L
+    var resendSeconds by remember { mutableStateOf(0) }
+    LaunchedEffect(nextEmail) {
+        do {
+            resendSeconds = (((nextEmail - System.currentTimeMillis()).coerceIn(0, 60_000) + 999) / 1000).toInt()
+            if (resendSeconds > 0) delay(1_000)
+        } while (resendSeconds > 0)
+    }
     LaunchedEffect(state.signedIn) {
         if (state.signedIn && model.canSimulate) {
             model.consumeSignedIn()
@@ -86,7 +118,9 @@ internal fun AuthScreen(
         }
     }
     BackHandler(enabled = state.visiblePage != AuthPage.SignIn) {
-        if (state.work != null) model.cancelWork() else goToSignIn()
+        if (state.work != null) model.cancelWork()
+        else if (!model.canSimulate && state.page == AuthPage.NewPassword) onClose()
+        else goToSignIn()
     }
 
     AuthCanvas(modifier) {
@@ -104,7 +138,8 @@ internal fun AuthScreen(
                 AuthPage.SignIn, AuthPage.SignUp -> CredentialPage(
                     state = state,
                     password = password,
-                    canSubmit = model.canSimulate,
+                    canSubmit = model.canSubmit && (state.page != AuthPage.SignUp || resendSeconds == 0),
+                    googleEnabled = model.canSimulate,
                     onEmailChanged = model::editEmail,
                     onPasswordChanged = editPassword,
                     onSubmit = submit,
@@ -119,11 +154,20 @@ internal fun AuthScreen(
                     RecoveryPage(
                         state = state,
                         password = password,
-                        canSubmit = model.canSimulate,
+                        canSubmit = model.canSubmit,
+                        live = !model.canSimulate,
+                        resendSeconds = resendSeconds,
                         onEmailChanged = model::editEmail,
                         onPasswordChanged = editPassword,
                         onSubmit = submit,
-                        onOpenEmail = model::openEmailPreview,
+                        onOpenEmail = {
+                            if (model.canSimulate) model.openEmailPreview()
+                            else try {
+                                context.startActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_EMAIL))
+                            } catch (_: ActivityNotFoundException) {
+                                // The existing check-mail panel also supports opening a mailbox manually.
+                            }
+                        },
                         onResend = model::resend,
                         onSignIn = goToSignIn,
                         onClose = onClose,
@@ -131,8 +175,8 @@ internal fun AuthScreen(
 
                 else -> AuthOutcomePage(
                     state = state,
-                    canSubmit = model.canSimulate,
-                    onCancelWork = model::cancelWork,
+                    canSubmit = model.canSubmit && resendSeconds == 0,
+                    onCancelWork = if (model.canSimulate) model::cancelWork else null,
                     onResend = model::resend,
                     onSignIn = goToSignIn,
                     onExplore = onExplore,
@@ -173,6 +217,7 @@ private fun CredentialPage(
     state: AuthUiState,
     password: String,
     canSubmit: Boolean,
+    googleEnabled: Boolean,
     onEmailChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -206,7 +251,7 @@ private fun CredentialPage(
                 ) {
                     AuthTitle(if (signingIn) R.string.auth_sign_in_title else R.string.auth_create_account)
                     Spacer(Modifier.height(24.dp))
-                    AuthButton(R.string.auth_google, onGoogle, canSubmit, outlined = true) {
+                    AuthButton(R.string.auth_google, onGoogle, googleEnabled, outlined = true) {
                         Image(
                             painter = painterResource(R.drawable.auth_google),
                             contentDescription = null,
@@ -231,6 +276,7 @@ private fun CredentialPage(
                         showHint = !signingIn,
                         onForgotPassword = onForgotPassword.takeIf { signingIn },
                     )
+                    AuthFeedbackText(state.failure)
                     Spacer(Modifier.height(24.dp))
                     AuthButton(action, onSubmit, canSubmit)
                     Spacer(Modifier.height(24.dp))
@@ -286,6 +332,8 @@ private fun RecoveryPage(
     state: AuthUiState,
     password: String,
     canSubmit: Boolean,
+    live: Boolean,
+    resendSeconds: Int,
     onEmailChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -315,19 +363,25 @@ private fun RecoveryPage(
                         imeAction = ImeAction.Done,
                         onSubmit = onSubmit,
                     )
-                    AuthButton(R.string.auth_send_link, onSubmit, canSubmit)
+                    AuthFeedbackText(state.failure)
+                    AuthButton(R.string.auth_send_link, onSubmit, canSubmit && resendSeconds == 0)
                 }
                 AuthLink(R.string.auth_back_to_sign_in, onSignIn)
             }
 
             AuthPage.CheckEmail -> {
                 val email = state.email.trim()
-                val description = stringResource(state.emailPurpose.description, email)
+                val description = stringResource(if (live) R.string.auth_check_eligible_mail else state.emailPurpose.description, email)
                 AuthRecoveryHero(R.drawable.auth_mail_icon, R.string.auth_check_email, description, emphasized = email)
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     AuthButton(R.string.auth_open_email_app, onOpenEmail, canSubmit)
-                    AuthButton(R.string.auth_resend_email, onResend, canSubmit, outlined = true)
+                    AuthButton(R.string.auth_resend_email, onResend, canSubmit && resendSeconds == 0, outlined = true)
                 }
+                if (resendSeconds > 0) Text(
+                    stringResource(R.string.auth_resend_countdown, resendSeconds),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                AuthFeedbackText(state.failure)
                 Text(
                     text = stringResource(when (state.emailNotice) {
                         AuthEmailNotice.Resent -> R.string.auth_resend_notice
@@ -357,6 +411,7 @@ private fun RecoveryPage(
                         newPassword = true,
                         showHint = true,
                     )
+                    AuthFeedbackText(state.failure)
                     AuthButton(R.string.auth_save_password, onSubmit, canSubmit)
                 }
             }
@@ -383,7 +438,7 @@ private fun RecoveryPage(
 private fun AuthOutcomePage(
     state: AuthUiState,
     canSubmit: Boolean,
-    onCancelWork: () -> Unit,
+    onCancelWork: (() -> Unit)?,
     onResend: () -> Unit,
     onSignIn: () -> Unit,
     onExplore: () -> Unit,
@@ -424,7 +479,7 @@ private fun AuthOutcomePage(
         when (state.visiblePage) {
             AuthPage.Authenticating -> {
                 val cancelLabel = if (state.page == AuthPage.SignIn) R.string.auth_cancel_sign_in else R.string.auth_cancel
-                AuthLink(cancelLabel, onCancelWork)
+                if (onCancelWork != null) AuthLink(cancelLabel, onCancelWork)
             }
             AuthPage.LinkExpired -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AuthButton(R.string.auth_resend_link, onResend, canSubmit, minHeight = minHeight)
