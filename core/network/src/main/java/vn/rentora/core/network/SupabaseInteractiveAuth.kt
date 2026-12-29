@@ -1,11 +1,14 @@
 package vn.rentora.core.network
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.OtpType
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.exception.AuthRestException
+import io.github.jan.supabase.auth.providers.Google
 import io.github.jan.supabase.auth.providers.builtin.Email
 import io.github.jan.supabase.auth.status.SessionSource
 import io.github.jan.supabase.auth.status.SessionStatus
@@ -36,13 +39,15 @@ import kotlinx.serialization.json.put
 
 enum class EmailFlow { Verification, Recovery }
 enum class EmailAuthResult { Accepted, InvalidCredentials, VerificationRequired, InvalidPassword, RateLimited, Unavailable, LinkRejected, Busy }
-enum class AuthRedirectResult { Email, ValidationSuccess, ValidationFailed }
+enum class AuthRedirectResult { Application, Ignored, ValidationSuccess, ValidationFailed }
+enum class GoogleStatus { Idle, Waiting, Cancelled, Failed, Unavailable }
+class GoogleReturn(val userId: String, val destination: String?)
 enum class EmailLanding { NewPassword, Verified, LinkExpired }
 
 /** All interactive changes to the SDK's one PKCE verifier are serialized here. */
 @Singleton
-class SupabaseEmailAuth @Inject constructor(
-    @ApplicationContext context: Context,
+class SupabaseInteractiveAuth @Inject constructor(
+    @ApplicationContext private val context: Context,
     connection: SupabaseConnection,
     configuration: NetworkConfiguration,
 ) {
@@ -52,6 +57,15 @@ class SupabaseEmailAuth @Inject constructor(
     private val pending = endpoint?.let { KeystoreAuthFile(context, it, "email-flow") }
     private val recovery = endpoint?.let { KeystoreAuthFile(context, it, "email-recovery") }
     private val lock = Mutex()
+    private val mutableGoogle = MutableStateFlow(GoogleStatus.Idle)
+    val google = mutableGoogle.asStateFlow()
+    private val mutableReturn = MutableStateFlow<GoogleReturn?>(null)
+    val googleReturn = mutableReturn.asStateFlow()
+    fun consumeReturn(value: GoogleReturn) = mutableReturn.compareAndSet(value, null)
+    fun dismissGoogleNotice() {
+        val status = google.value
+        if (status != GoogleStatus.Waiting) mutableGoogle.compareAndSet(status, GoogleStatus.Idle)
+    }
     private val mutableLanding = MutableStateFlow<EmailLanding?>(null)
     val landing = mutableLanding.asStateFlow()
     private val mutableCallbackFlow = MutableStateFlow<EmailFlow?>(null)
@@ -63,7 +77,10 @@ class SupabaseEmailAuth @Inject constructor(
     suspend fun restoreRecovery(): Boolean = lock.withLock {
         runSafely {
             sdk?.awaitInitialization()
-            restoreCooldown()
+            val transaction = restoreCooldown()
+            if (sdk?.guest() == true && transaction?.purpose == RedirectPurpose.Google) {
+                mutableGoogle.compareAndSet(GoogleStatus.Idle, GoogleStatus.Waiting)
+            }
             val active = recoveryRecord()
             if (active == null) return@runSafely EmailAuthResult.LinkRejected
             if (sdk?.guest() == true) {
@@ -82,7 +99,7 @@ class SupabaseEmailAuth @Inject constructor(
     }
 
     suspend fun signIn(email: String, password: String): EmailAuthResult = userAction { auth ->
-        if (!auth.guest() || recoveryRecord() != null) return@userAction EmailAuthResult.Busy
+        if (!auth.guest() || recoveryRecord() != null || loadPending()?.google == true) return@userAction EmailAuthResult.Busy
         auth.signInWith(Email) {
             this.email = email
             this.password = password
@@ -93,19 +110,19 @@ class SupabaseEmailAuth @Inject constructor(
 
     suspend fun register(email: String, password: String) =
         sendEmail(email, EmailFlow.Verification) { auth ->
-            auth.signUpWith(Email, redirectUrl = emailAuthRedirect) {
+            auth.signUpWith(Email, redirectUrl = authRedirect) {
                 this.email = email
                 this.password = password
             }
         }
 
     suspend fun sendRecovery(email: String) = sendEmail(email, EmailFlow.Recovery) { auth ->
-        auth.resetPasswordForEmail(email, redirectUrl = emailAuthRedirect)
+        auth.resetPasswordForEmail(email, redirectUrl = authRedirect)
     }
 
     suspend fun resend(email: String, flow: EmailFlow) = when (flow) {
         EmailFlow.Verification -> sendEmail(email, flow) { auth ->
-            auth.resendEmail(OtpType.Email.SIGNUP, email, redirectUrl = emailAuthRedirect)
+            auth.resendEmail(OtpType.Email.SIGNUP, email, redirectUrl = authRedirect)
         }
         EmailFlow.Recovery -> sendRecovery(email)
     }
@@ -146,41 +163,66 @@ class SupabaseEmailAuth @Inject constructor(
         EmailAuthResult.Accepted
     }
 
-    // Used by the existing Debug validation launcher only.
-    suspend fun startValidationRedirect(launch: suspend () -> Unit): EmailAuthResult = userAction { auth ->
-        if (!auth.guest() || recoveryRecord() != null || loadPending()?.email != null) {
+    suspend fun startGoogle(returnTo: String? = null, validation: Boolean = false): EmailAuthResult = userAction { auth ->
+        if (!auth.guest() || recoveryRecord() != null || loadPending()?.google == true) {
             return@userAction EmailAuthResult.Busy
         }
-        requestWithVerifier(auth, null, null) { launch() }
+        val purpose = if (validation) RedirectPurpose.DebugGoogle else RedirectPurpose.Google
+        var url: String? = null
+        // getOAuthUrl generates the SDK verifier. Commit the matching transaction before leaving the app.
+        val result = requestWithVerifier(auth, null, purpose, returnTo) {
+            url = auth.getOAuthUrl(Google, redirectUrl = authRedirect)
+        }
+        if (result != EmailAuthResult.Accepted) return@userAction result
+        try {
+            check(auth.guest())
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(checkNotNull(url)))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            if (!validation) mutableGoogle.value = GoogleStatus.Waiting
+            EmailAuthResult.Accepted
+        } catch (failure: Exception) {
+            withContext(NonCancellable) { clearPending(auth) }
+            throw failure
+        }
+    }
+
+    suspend fun cancelGoogle() = lock.withLock {
+        runSafely {
+            val auth = checkNotNull(sdk)
+            if (loadPending()?.google == true) clearPending(auth)
+            mutableGoogle.value = GoogleStatus.Idle
+            EmailAuthResult.Accepted
+        }
     }
 
     suspend fun handleRedirect(url: String): AuthRedirectResult = lock.withLock {
-        val auth = sdk ?: return@withLock AuthRedirectResult.ValidationFailed
+        val callback = parseAuthCallback(url)
+        if (callback == AuthCallback.Invalid) return@withLock AuthRedirectResult.Ignored
+        val auth = sdk ?: return@withLock AuthRedirectResult.Ignored
         auth.awaitInitialization()
+        if (!auth.guest()) return@withLock AuthRedirectResult.Ignored
         val expected = try {
-            loadPending()
+            loadPending(fromCallback = true)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            return@withLock AuthRedirectResult.ValidationFailed
+            return@withLock AuthRedirectResult.Ignored
         }
-        if (expected == null) {
-            if (auth.guest()) {
-                runSafely {
-                    val activeRecovery = recoveryRecord() != null
-                    mutableCallbackFlow.value = if (activeRecovery) EmailFlow.Recovery else null
-                    mutableLanding.value = if (activeRecovery) EmailLanding.NewPassword else EmailLanding.LinkExpired
-                    EmailAuthResult.Accepted
-                }
+        if (expected == null) return@withLock AuthRedirectResult.Ignored
+        if (!expected.validAt(System.currentTimeMillis())) {
+            clearPending(auth)
+            if (expected.google) mutableGoogle.value = GoogleStatus.Failed
+            else {
+                mutableCallbackFlow.value = EmailFlow.valueOf(expected.purpose.name)
+                mutableLanding.value = EmailLanding.LinkExpired
             }
-            return@withLock AuthRedirectResult.Email
+            return@withLock AuthRedirectResult.Application
         }
-        val isEmail = expected.email != null
-        if (isEmail) mutableCallbackFlow.value = expected.flow
+        val isEmail = !expected.google
+        if (isEmail) mutableCallbackFlow.value = EmailFlow.valueOf(expected.purpose.name)
         val outcome = runSafely {
-            val callback = parseEmailAuthCallback(url) as? EmailAuthCallback.Code
-                ?: return@runSafely EmailAuthResult.LinkRejected
             if (!auth.guest() || recoveryRecord() != null) return@runSafely EmailAuthResult.Busy
+            if (callback !is AuthCallback.Code) return@runSafely EmailAuthResult.LinkRejected
             if (auth.codeVerifierCache.loadCodeVerifier()?.let(::digestVerifier) != expected.verifierDigest) {
                 return@runSafely EmailAuthResult.LinkRejected
             }
@@ -189,11 +231,14 @@ class SupabaseEmailAuth @Inject constructor(
                 clearPending(auth)
                 // The provider accepted the verifier from the matching signup/recovery request.
                 // The callback itself supplies neither a flow type nor the recipient.
-                if (!auth.guest() || (isEmail && !session.user?.email.equals(expected.email, ignoreCase = true))) {
+                val user = session.user
+                if (!auth.guest() || !expected.validAt(System.currentTimeMillis()) || user == null ||
+                    !expected.acceptsIdentity(user.email, user.identities.orEmpty().map { it.provider }, user.emailConfirmedAt != null)
+                ) {
                     revoke(session.accessToken)
                     return@withContext EmailAuthResult.LinkRejected
                 }
-                if (expected.flow == EmailFlow.Recovery) {
+                if (expected.purpose == RedirectPurpose.Recovery) {
                     recovery?.write(buildJsonObject {
                         put("bearer", session.accessToken)
                         put("expires", session.expiresAt.toEpochMilliseconds())
@@ -202,23 +247,37 @@ class SupabaseEmailAuth @Inject constructor(
                 } else {
                     auth.importSession(session, source = SessionSource.External)
                     if (isEmail) mutableLanding.value = EmailLanding.Verified
+                    if (expected.purpose == RedirectPurpose.Google) {
+                        mutableReturn.value = GoogleReturn(user.id, expected.returnTo)
+                    }
                 }
                 EmailAuthResult.Accepted
             }
         }
         if (isEmail) {
             if (outcome != EmailAuthResult.Accepted && outcome != EmailAuthResult.Busy) mutableLanding.value = EmailLanding.LinkExpired
-            AuthRedirectResult.Email
-        } else if (outcome == EmailAuthResult.Accepted) AuthRedirectResult.ValidationSuccess
-        else AuthRedirectResult.ValidationFailed
+            return@withLock AuthRedirectResult.Application
+        }
+        if (outcome != EmailAuthResult.Accepted) clearPending(auth)
+        if (expected.purpose == RedirectPurpose.DebugGoogle) {
+            return@withLock if (outcome == EmailAuthResult.Accepted) AuthRedirectResult.ValidationSuccess
+            else AuthRedirectResult.ValidationFailed
+        }
+        mutableGoogle.value = when {
+            outcome == EmailAuthResult.Accepted -> GoogleStatus.Idle
+            callback == AuthCallback.Cancelled -> GoogleStatus.Cancelled
+            outcome == EmailAuthResult.Unavailable -> GoogleStatus.Unavailable
+            else -> GoogleStatus.Failed
+        }
+        AuthRedirectResult.Application
     }
 
     private suspend fun sendEmail(email: String, flow: EmailFlow, send: suspend (Auth) -> Unit): EmailAuthResult =
         userAction { auth ->
             if (!auth.guest() || recoveryRecord() != null) return@userAction EmailAuthResult.Busy
-            restoreCooldown()
+            if (restoreCooldown()?.google == true) return@userAction EmailAuthResult.Busy
             if (System.currentTimeMillis() < mutableNextEmail.value) return@userAction EmailAuthResult.RateLimited
-            val result = requestWithVerifier(auth, email, flow) { send(auth) }
+            val result = requestWithVerifier(auth, email, RedirectPurpose.valueOf(flow.name)) { send(auth) }
             if (result != EmailAuthResult.Unavailable) mutableNextEmail.value = System.currentTimeMillis() + EmailCooldownMs
             result
         }
@@ -226,7 +285,8 @@ class SupabaseEmailAuth @Inject constructor(
     private suspend fun requestWithVerifier(
         auth: Auth,
         email: String?,
-        flow: EmailFlow?,
+        purpose: RedirectPurpose,
+        returnTo: String? = null,
         send: suspend () -> Unit,
     ): EmailAuthResult {
         val prior = auth.codeVerifierCache.loadCodeVerifier()
@@ -248,9 +308,11 @@ class SupabaseEmailAuth @Inject constructor(
             checkNotNull(pending).write(buildJsonObject {
                 put("verifier_digest", digestVerifier(verifier))
                 email?.let { put("email", it) }
-                flow?.let { put("flow", it.name) }
-                put("sent", System.currentTimeMillis())
-                put("expires", System.currentTimeMillis() + PendingLifetimeMs)
+                put("flow", purpose.name)
+                returnTo?.let { put("return_to", it) }
+                val sent = System.currentTimeMillis()
+                put("sent", sent)
+                put("expires", sent + if (email == null) PendingRedirect.GoogleWindowMs else PendingRedirect.EmailWindowMs)
             }.toString())
         } else if (prior != null) {
             auth.codeVerifierCache.saveCodeVerifier(prior)
@@ -260,29 +322,38 @@ class SupabaseEmailAuth @Inject constructor(
         return result
     }
 
-    private suspend fun loadPending(): Pending? {
+    private suspend fun loadPending(fromCallback: Boolean = false): PendingRedirect? {
         val store = pending ?: return null
         val data = store.read()?.let { Json.parseToJsonElement(it).jsonObject } ?: return null
-        if (System.currentTimeMillis() >= data.getValue("expires").jsonPrimitive.long) {
-            store.delete()
-            return null
-        }
-        return Pending(
+        val purpose = data["flow"]?.jsonPrimitive?.content
+        val record = PendingRedirect(
+            RedirectPurpose.entries.firstOrNull { it.name == purpose } ?: return null,
             data["email"]?.jsonPrimitive?.content,
-            data["flow"]?.jsonPrimitive?.content?.let(EmailFlow::valueOf),
             data.getValue("verifier_digest").jsonPrimitive.content,
             data.getValue("sent").jsonPrimitive.long,
+            data.getValue("expires").jsonPrimitive.long,
+            data["return_to"]?.jsonPrimitive?.content,
         )
+        if (!fromCallback && !record.validAt(System.currentTimeMillis())) {
+            store.delete()
+            sdk?.codeVerifierCache?.deleteCodeVerifier()
+            if (record.google) mutableGoogle.compareAndSet(GoogleStatus.Waiting, GoogleStatus.Failed)
+            return null
+        }
+        return record
     }
 
-    private suspend fun restoreCooldown() {
+    private suspend fun restoreCooldown(): PendingRedirect? {
         val record = loadPending()
-        if (record?.flow != null) mutableNextEmail.value = maxOf(mutableNextEmail.value, record.sent + EmailCooldownMs)
+        if (record != null && !record.google) mutableNextEmail.value = maxOf(mutableNextEmail.value, record.sent + EmailCooldownMs)
+        return record
     }
 
     private suspend fun clearPending(auth: Auth) {
         pending?.delete()
         auth.codeVerifierCache.deleteCodeVerifier()
+        mutableGoogle.value = GoogleStatus.Idle
+        mutableReturn.value = null
     }
 
     private suspend fun recoveryRecord(): Recovery? {
@@ -331,12 +402,10 @@ class SupabaseEmailAuth @Inject constructor(
     private fun digestVerifier(value: String): String =
         MessageDigest.getInstance("SHA-256").digest(value.encodeToByteArray()).joinToString("") { "%02x".format(it) }
 
-    private class Pending(val email: String?, val flow: EmailFlow?, val verifierDigest: String, val sent: Long)
     private class Recovery(val bearer: String)
 
     private companion object {
         const val EmailCooldownMs = 60_000L
-        const val PendingLifetimeMs = 60 * 60_000L
     }
 }
 
