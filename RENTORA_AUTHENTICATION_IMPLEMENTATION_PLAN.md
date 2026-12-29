@@ -15,7 +15,13 @@
 
 [Supabase Auth quản lý liên kết danh tính](https://supabase.com/docs/guides/auth/auth-identity-linking). Android không so email nhập tay để gộp tài khoản và không tạo account riêng. DB-02 ràng buộc `private.accounts.auth_user_id UNIQUE` và bootstrap `ON CONFLICT DO NOTHING`. Sau khi AUTH-01 xác minh user và `api.me`, chỉ khôi phục màn hình tương ứng với đúng user. Thao tác lưu phòng cần người dùng bấm lại. Kiểm tra Google lặp lại và kiểm tra hai provider cùng một tài khoản là hai bằng chứng riêng.
 
-HTTPS Release còn chờ domain, hosting Digital Asset Links và SHA-256 chứng chỉ ký ứng dụng trên Play. Xem [cách chạy và điều kiện xác minh](README.md#google-trên-android-debug). Các phần AUTH-04 độc lập có thể tiếp tục. Nghiệm thu cuối phải đối chiếu lại các giới hạn trong [tiến độ](RENTORA_IMPLEMENTATION_PROGRESS.md).
+**Google OAuth Hosted Dev PASS** sau `eb3691a`. Hai lượt qua trình duyệt, callback Debug và `api.me` trả cùng cặp Auth user / Rentora account qua một lần đăng xuất. Không cần lặp lại hai lượt này để kiểm email. HTTPS App Links **DEFERRED** theo quyết định hiện tại, chờ domain, hosting Digital Asset Links và SHA-256 chứng chỉ ký ứng dụng trên Play. Xem [cách chạy và điều kiện xác minh](README.md#google-trên-android-debug).
+
+### Nghiệm thu email và liên kết trên Hosted
+
+Đối chiếu lại danh tính ngay trước signup, kể cả khi hộp thư chưa có tài khoản lúc bắt đầu kiểm thử Google. Nếu đã có danh tính OAuth cùng email, Supabase có thể trả kết quả trung tính mà không gửi thư xác minh. Cần dùng hộp thư thành viên khác chưa có Auth user để chứng minh signup mới. Chỉ thêm mật khẩu vào danh tính OAuth qua phiên được xác minh và khi chủ tài khoản cho phép. Kiểm đăng nhập bằng cả hai phương thức trên đúng Auth user và Rentora account. Không tạo hoặc gộp account từ email nhập tay. [Supabase Identity Linking FAQ](https://supabase.com/docs/guides/auth/auth-identity-linking)
+
+Giữ Confirm email và giới hạn [SMTP mặc định](https://supabase.com/docs/guides/auth/auth-smtp). Tách bằng chứng nhận thư xác minh, nhận thư khôi phục, đổi mật khẩu lần đầu cho tài khoản OAuth và thay thế mật khẩu cũ. Xem [kết quả Hosted](RENTORA_IMPLEMENTATION_PROGRESS.md#nghiệm-thu-hosted-auth-02-và-auth-03).
 
 ### Hạ tầng AUTH-01 và AUTH-02
 

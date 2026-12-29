@@ -351,6 +351,19 @@ Baseline `3813910`. **PARTIAL** trên Debug Dev. Dùng lại client PKCE, Keysto
 
 **AUTH-04 GO cho phần độc lập.** Trước nghiệm thu toàn phần cần hoàn tất [hai lượt Google Dev](README.md#google-trên-android-debug), xác minh trường hợp liên kết provider, kiểm tra App Links đúng variant và gỡ giới hạn hộp thư AUTH-02. Hosted Email E2E vẫn BLOCKED. Giữ Confirm email.
 
+## Nghiệm thu Hosted AUTH-02 và AUTH-03
+
+Baseline `eb3691a`. Rentora-Dev `ACTIVE_HEALTHY`. Đã kiểm chỉ đọc Auth settings với Google, email và signup bật, `mailer_autoconfirm=false`. Kế thừa 110 unit test và các ca local, không chạy lại. Kết quả sau đây cập nhật các giới hạn ở hai mốc trên.
+
+- **Google OAuth Hosted PASS.** Trên `Rentora_Auth01_API_33`, khách mở Phòng đã lưu và chọn Google. Sau xác nhận Google trong Chrome, Android ghi nhận Activity callback Debug và Rentora mở đúng Phòng đã lưu. Sau đăng xuất, mở lại từ cùng đích và hoàn tất lần hai qua phiên trình duyệt. Danh sách phòng là mock, quyền đi vào màn hình dựa trên identity thật.
+- **Hai ca instrumentation Dev PASS.** `auth03_first` và `auth03_repeat` mỗi lần đều khôi phục phiên, kiểm Auth user đã xác nhận có provider Google, không còn verifier, nhận đúng một hàng active từ `api.me`, chặn mở thêm lượt Google và bỏ qua callback cũ khi đã đăng nhập. Lượt đầu đăng xuất về Guest. Lượt hai so khớp cùng Auth user ID và Rentora account ID đã mã hóa rồi xóa mốc đối chiếu.
+- **Đối chiếu hộp thư.** Trước lượt Google mới, hộp thư được phép chưa có Auth user. Sau hai lần đăng nhập có đúng một Auth user đã xác nhận, một identity Google, một Rentora account active và chưa có identity email. Hộp thư này không còn phù hợp để thử signup mới. Không dùng phản hồi signup trung tính làm bằng chứng giao thư.
+
+- **AUTH-02 Hosted E2E BLOCKED.** Cần địa chỉ thành viên nhóm Supabase khác được phép, chưa gắn với Rentora để chạy đăng ký mới. Chưa gửi thư trong lượt này. Chưa chứng minh giao thư, xác minh signup, đăng nhập mật khẩu, recovery và từ chối mật khẩu cũ trên Dev. Khi chạy, dành quota SMTP cho một thư signup và một thư recovery, mở trên đúng AVD đã khởi tạo từng giao dịch.
+- **AUTH-03 PARTIAL.** Đã chứng minh Google lặp lại giữ nguyên tài khoản. Kiểm chung phương thức email và Google còn chờ bằng chứng đăng nhập mật khẩu vào đúng tài khoản OAuth. Việc bổ sung mật khẩu thay đổi phương thức truy cập tài khoản hiện có, cần chủ tài khoản xác nhận và tự đặt mật khẩu.
+
+HTTPS App Links **DEFERRED** theo yêu cầu. Không thay đổi cấu hình nhà cung cấp, không xóa tài khoản. **AUTH-04 GO cho phần độc lập**, chưa bắt đầu triển khai. Chưa chốt nghiệm thu Authentication.
+
 ## Bằng chứng UI trên AVD
 
 Ngày 08–10/12/2026, `Rentora_Validation_API_33` và AVD thử nghiệm tạm cùng API 33 chạy APK Debug. Các kiểm tra dưới đây dùng dữ liệu mẫu.
