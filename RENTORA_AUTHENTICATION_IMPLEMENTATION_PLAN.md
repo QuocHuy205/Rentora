@@ -23,6 +23,8 @@
 
 Giữ Confirm email và giới hạn [SMTP mặc định](https://supabase.com/docs/guides/auth/auth-smtp). Tách bằng chứng nhận thư xác minh, nhận thư khôi phục, đổi mật khẩu lần đầu cho tài khoản OAuth và thay thế mật khẩu cũ. Xem [kết quả Hosted](RENTORA_IMPLEMENTATION_PROGRESS.md#nghiệm-thu-hosted-auth-02-và-auth-03).
 
+**Kiểm thử email dừng theo yêu cầu chủ dự án.** Đã nhận thư khôi phục và ghi nhận callback Android. Chưa đủ bằng chứng cho đăng nhập mật khẩu cùng tài khoản Google. Hộp thư thứ hai chưa có Auth user ở lần đối chiếu cuối. Nếu được yêu cầu tiếp tục, kiểm tra lại trạng thái địa chỉ và quota trước khi gửi. Chạy signup, xác minh, đăng nhập, recovery rồi kiểm mật khẩu cũ bị từ chối và mật khẩu mới được chấp nhận. Kiểm riêng phiên có phương thức `password` trên tài khoản Google và đối chiếu cặp ID. Không cần chạy lại bộ test local hoặc nghiệm thu Google thuần.
+
 ### Hạ tầng AUTH-01 và AUTH-02
 
 Supabase là nguồn phiên và định danh. Điều hướng riêng tư chỉ mở sau khi backend trả tài khoản active. Hồ sơ chưa điền có thể hoàn tất qua RPC hiện có. Phiên chưa xác minh hoặc lỗi mạng vẫn truy cập khám phá công khai. Chế độ Người thuê/Chủ trọ chỉ chọn giao diện. Kho dữ liệu nghiệp vụ tiếp tục dùng mock, còn màn hình xem/sửa hồ sơ dùng dữ liệu Dev trong phiên thật. Smoke bằng tài khoản tổng hợp riêng, với credential quản trị chỉ ở máy kiểm thử.
