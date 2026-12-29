@@ -17,7 +17,7 @@ import vn.rentora.app.MainActivity
 import vn.rentora.app.R
 import vn.rentora.core.network.AuthRedirectResult
 import vn.rentora.core.network.EmailAuthResult
-import vn.rentora.core.network.GoogleOAuthProbe
+import vn.rentora.core.network.authRedirect
 
 class GoogleOAuthValidationActivity : ComponentActivity() {
     private lateinit var status: TextView
@@ -32,7 +32,7 @@ class GoogleOAuthValidationActivity : ComponentActivity() {
             setOnClickListener {
                 launchOperation(R.string.oauth_validation_working) {
                     val entry = EntryPointAccessors.fromApplication(application, ValidationEntryPoint::class.java)
-                    val report = entry.emailAuth().startValidationRedirect { GoogleOAuthProbe(entry.connection()).openBrowser() }
+                    val report = entry.interactiveAuth().startGoogle(validation = true)
                     status.setText(if (report == EmailAuthResult.Accepted) R.string.oauth_validation_browser else R.string.oauth_validation_failed)
                 }
             }
@@ -57,10 +57,11 @@ class GoogleOAuthValidationActivity : ComponentActivity() {
 
     private fun handleCallback(intent: Intent?) {
         if (intent?.action != Intent.ACTION_VIEW) return
-        setIntent(Intent(this, GoogleOAuthValidationActivity::class.java))
         val uri = intent.data
+        intent.data = null
+        setIntent(Intent(this, GoogleOAuthValidationActivity::class.java))
         if (uri == null || !uri.isHierarchical ||
-            uri.buildUpon().clearQuery().fragment(null).build() != GoogleOAuthProbe.RedirectUrl.toUri()
+            uri.buildUpon().clearQuery().fragment(null).build() != authRedirect.toUri()
         ) {
             status.setText(R.string.oauth_validation_invalid)
             return
@@ -73,8 +74,9 @@ class GoogleOAuthValidationActivity : ComponentActivity() {
             status.setText(R.string.auth_checking_link)
             try {
                 val entry = EntryPointAccessors.fromApplication(application, ValidationEntryPoint::class.java)
-                when (entry.emailAuth().handleRedirect(uri.toString())) {
-                    AuthRedirectResult.Email -> {
+                when (entry.interactiveAuth().handleRedirect(uri.toString())) {
+                    AuthRedirectResult.Ignored -> finish()
+                    AuthRedirectResult.Application -> {
                         startActivity(Intent(this@GoogleOAuthValidationActivity, MainActivity::class.java)
                             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                         finish()
