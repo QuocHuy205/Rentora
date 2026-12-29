@@ -4,31 +4,31 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class EmailAuthCallbackTest {
+class AuthCallbackTest {
     @Test fun acceptsOnlyTheExpectedDestinationAndSingleCode() {
-        val value = parseEmailAuthCallback("$emailAuthRedirect?code=sample-123")
-        assertTrue(value is EmailAuthCallback.Code)
-        assertEquals("sample-123", (value as EmailAuthCallback.Code).value)
+        val value = parseAuthCallback("$authRedirect?code=sample-123")
+        assertTrue(value is AuthCallback.Code)
+        assertEquals("sample-123", (value as AuthCallback.Code).value)
         listOf(
             "https://auth/callback?code=sample",
             "vn.rentora.app.debug://other/callback?code=sample",
             "vn.rentora.app.debug://auth:443/callback?code=sample",
             "vn.rentora.app.debug://other@auth/callback?code=sample",
             "vn.rentora.app.debug://auth/callback/other?code=sample",
-            "$emailAuthRedirect?code=one&code=two",
-            "$emailAuthRedirect?code=one&type=recovery",
-            "$emailAuthRedirect?code=one#sb",
-            "$emailAuthRedirect?code=%2F",
-            "$emailAuthRedirect?code=",
-            "$emailAuthRedirect#access_token=sample",
-        ).forEach { assertEquals(EmailAuthCallback.Invalid, parseEmailAuthCallback(it)) }
+            "$authRedirect?code=one&code=two",
+            "$authRedirect?code=one&type=recovery",
+            "$authRedirect?code=one#sb",
+            "$authRedirect?code=%2F",
+            "$authRedirect?code=",
+            "$authRedirect#access_token=sample",
+        ).forEach { assertEquals(AuthCallback.Invalid, parseAuthCallback(it)) }
     }
 
     @Test fun providerErrorCannotSupplyAnAuthorizationCode() {
-        assertEquals(EmailAuthCallback.Rejected, parseEmailAuthCallback("$emailAuthRedirect?error_code=otp_expired#sb"))
-        assertEquals(EmailAuthCallback.Rejected, parseEmailAuthCallback("$emailAuthRedirect#error=access_denied&error_code=otp_expired"))
-        assertEquals(EmailAuthCallback.Invalid, parseEmailAuthCallback("$emailAuthRedirect?code=one&error_code=otp_expired"))
-        assertEquals(EmailAuthCallback.Invalid, parseEmailAuthCallback("$emailAuthRedirect?error_code=otp_expired#refresh_token=sample"))
+        assertEquals(AuthCallback.Rejected, parseAuthCallback("$authRedirect?error_code=otp_expired#sb"))
+        assertEquals(AuthCallback.Rejected, parseAuthCallback("$authRedirect#error=access_denied&error_code=otp_expired"))
+        assertEquals(AuthCallback.Invalid, parseAuthCallback("$authRedirect?code=one&error_code=otp_expired"))
+        assertEquals(AuthCallback.Invalid, parseAuthCallback("$authRedirect?error_code=otp_expired#refresh_token=sample"))
     }
 
     @Test fun authErrorsAreTypedWithoutTheirProviderDescriptions() {
