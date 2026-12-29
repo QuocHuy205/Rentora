@@ -104,6 +104,7 @@ import vn.rentora.core.designsystem.RentoraNavigationRail
 import vn.rentora.core.designsystem.RentoraSymbol
 import vn.rentora.core.designsystem.RentoraTheme
 import vn.rentora.core.network.EmailLanding
+import vn.rentora.core.network.GoogleStatus
 
 @Composable
 internal fun RentoraApp(uiScenario: String? = null, onDarkTheme: (Boolean) -> Unit) {
@@ -135,6 +136,21 @@ internal fun RentoraApp(uiScenario: String? = null, onDarkTheme: (Boolean) -> Un
 internal enum class ProtectedAction { Favorites, Favorite, Notifications, Report, Reports, Chat, Viewing, Request }
 
 internal fun ProtectedAction.canResumeAfterSignIn(mock: Boolean) = mock || this != ProtectedAction.Favorite
+
+// A return value comes only from the encrypted transaction, never from a callback parameter.
+internal fun safeGoogleDestination(action: ProtectedAction?, listingId: String?): String? = when (action) {
+    ProtectedAction.Favorites, ProtectedAction.Notifications, ProtectedAction.Reports -> action.name
+    ProtectedAction.Chat, ProtectedAction.Viewing, ProtectedAction.Request, ProtectedAction.Report ->
+        listingId?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{1,96}")) }?.let { "${action.name}/$it" }
+    ProtectedAction.Favorite, null -> null
+}
+
+internal fun googleDestination(value: String?): Pair<ProtectedAction, String?>? {
+    if (value == null) return null
+    val action = ProtectedAction.entries.firstOrNull { it.name == value.substringBefore('/') } ?: return null
+    val id = value.substringAfter('/', "").ifBlank { null }
+    return if (safeGoogleDestination(action, id) == value) action to id else null
+}
 
 @Composable
 private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiScenario: String?, mock: Boolean) {
@@ -282,7 +298,35 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
         if (expired) nav.open(authRoute(AuthPage.SessionExpired.name))
     }
 
-    LaunchedEffect(app.signedIn, authCompleted, entry?.destination?.route) {
+    val googleStatus by appModel.interactiveAuth.google.collectAsStateWithLifecycle()
+    val googleReturn by appModel.interactiveAuth.googleReturn.collectAsStateWithLifecycle()
+    LaunchedEffect(app.session, app.signedIn, authCompleted, entry?.destination?.route, googleStatus, googleReturn) {
+        val route = entry?.destination?.route ?: return@LaunchedEffect
+        if (!mock && googleStatus != GoogleStatus.Idle && app.session == AccountSession.Guest && route != AuthPattern) {
+            nav.open(authRoute(AuthPage.SignIn.name))
+            return@LaunchedEffect
+        }
+        val result = googleReturn
+        if (!mock && result != null) {
+            val active = app.session as? AccountSession.Active
+            if (active == null) {
+                if (app.session == AccountSession.Ended || app.session == AccountSession.SigningOut) {
+                    appModel.interactiveAuth.consumeReturn(result)
+                    return@LaunchedEffect
+                }
+                if (app.session != AccountSession.Guest && route != AuthPattern) nav.open(authRoute(AuthPage.SignIn.name))
+                return@LaunchedEffect
+            }
+            if (appModel.interactiveAuth.consumeReturn(result)) {
+                pendingAction = null
+                pendingId = null
+                if (route == AuthPattern) nav.popBackStack()
+                if (result.userId == active.authUserId) googleDestination(result.destination)?.let { (action, id) ->
+                    perform(action, id, resumeAfterSignIn = true)
+                }
+            }
+            return@LaunchedEffect
+        }
         if (app.signedIn && (authCompleted || !mock) && entry?.destination?.route == AuthPattern) {
             val action = pendingAction
             val id = pendingId
@@ -294,7 +338,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
         }
     }
 
-    val emailLanding by appModel.emailAuth.landing.collectAsStateWithLifecycle()
+    val emailLanding by appModel.interactiveAuth.landing.collectAsStateWithLifecycle()
     LaunchedEffect(mock, emailLanding, entry?.destination?.route, app.session) {
         val landing = emailLanding ?: return@LaunchedEffect
         if (mock || entry == null || app.session == AccountSession.Initializing) return@LaunchedEffect
@@ -314,7 +358,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                 nav.navigate(authRoute(page.name)) { launchSingleTop = true }
             }
         }
-        appModel.emailAuth.acknowledgeLanding(landing)
+        appModel.interactiveAuth.acknowledgeLanding(landing)
     }
 
     val currentRoute = entry?.destination?.route
@@ -453,7 +497,8 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                                     appModel.completeMockSignIn()
                                     authCompleted = true
                                 },
-                                emailAuth = appModel.emailAuth.takeUnless { mock },
+                                interactiveAuth = appModel.interactiveAuth.takeUnless { mock },
+                                returnDestination = safeGoogleDestination(pendingAction, pendingId),
                             )
                         }
                         composable(AccountPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->

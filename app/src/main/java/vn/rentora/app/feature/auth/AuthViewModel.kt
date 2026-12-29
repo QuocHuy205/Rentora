@@ -13,7 +13,8 @@ import kotlinx.coroutines.launch
 import vn.rentora.app.BuildConfig
 import vn.rentora.core.network.EmailAuthResult
 import vn.rentora.core.network.EmailFlow
-import vn.rentora.core.network.SupabaseEmailAuth
+import vn.rentora.core.network.GoogleStatus
+import vn.rentora.core.network.SupabaseInteractiveAuth
 
 enum class AuthPage {
     SignIn,
@@ -30,7 +31,7 @@ enum class AuthPage {
 
 internal enum class AuthEmailPurpose { Verification, Recovery }
 internal enum class AuthEmailNotice { Resent, VerificationRequired }
-internal enum class AuthWork { SigningIn, SendingEmail, CheckingLink, ChangingPassword }
+internal enum class AuthWork { SigningIn, SendingEmail, CheckingLink, ChangingPassword, Google }
 
 internal enum class AuthFieldError { EmailRequired, InvalidEmail, PasswordRequired, WeakPassword }
 
@@ -66,15 +67,16 @@ internal class AuthViewModel(
     mockEnabled: Boolean,
     private val savedState: SavedStateHandle,
     private val verification: MockEmailVerification,
-    private val emailAuth: SupabaseEmailAuth? = null,
+    private val interactiveAuth: SupabaseInteractiveAuth? = null,
 ) : ViewModel() {
     val canSimulate = BuildConfig.DEBUG && mockEnabled
-    val canSubmit = canSimulate || emailAuth?.available == true
-    val nextEmail = emailAuth?.nextEmail
+    val canSubmit = canSimulate || interactiveAuth?.available == true
+    val canGoogle = canSimulate || (canSubmit && BuildConfig.DEBUG && BuildConfig.RENTORA_ENVIRONMENT == "dev")
+    val nextEmail = interactiveAuth?.nextEmail
     private val restoredEmail = savedState.get<String>("auth_email").orEmpty()
     private val restoredPurpose = AuthEmailPurpose.entries.firstOrNull { it.name == savedState.get<String>("auth_email_purpose") }
         ?: if (initialPage == AuthPage.NewPassword ||
-            (initialPage == AuthPage.LinkExpired && emailAuth?.callbackFlow?.value == EmailFlow.Recovery)
+            (initialPage == AuthPage.LinkExpired && interactiveAuth?.callbackFlow?.value == EmailFlow.Recovery)
         ) AuthEmailPurpose.Recovery else AuthEmailPurpose.Verification
     private val restoredPage = AuthPage.entries.firstOrNull { it.name == savedState.get<String>("auth_page") }
         ?: initialPage
@@ -89,6 +91,22 @@ internal class AuthViewModel(
     val state = mutableState.asStateFlow()
 
     private var pendingSimulation: Job? = null
+
+    init {
+        if (!canSimulate && interactiveAuth != null) viewModelScope.launch {
+            interactiveAuth.google.collect { status ->
+                if (status != GoogleStatus.Idle) {
+                    mutableState.update { it.copy(
+                        work = if (status == GoogleStatus.Waiting) AuthWork.Google else null,
+                        failure = googleFeedback(status),
+                    ) }
+                    interactiveAuth.dismissGoogleNotice()
+                } else if (state.value.work == AuthWork.Google) {
+                    mutableState.update { it.copy(work = null) }
+                }
+            }
+        }
+    }
 
     fun editEmail(value: String) {
         if (canSimulate) savedState["auth_email"] = value
@@ -107,6 +125,10 @@ internal class AuthViewModel(
     }
 
     fun cancelWork() {
+        if (state.value.work == AuthWork.Google) {
+            viewModelScope.launch { interactiveAuth?.cancelGoogle() }
+            return
+        }
         if (!canSimulate) return
         pendingSimulation?.cancel()
         pendingSimulation = null
@@ -165,8 +187,13 @@ internal class AuthViewModel(
         }
     }
 
-    fun signInWithGoogle() {
-        if (canSimulate && (state.value.page == AuthPage.SignIn || state.value.page == AuthPage.SignUp)) signIn()
+    fun signInWithGoogle(destination: String?) {
+        val current = state.value
+        if (!canGoogle || current.work != null || current.page !in setOf(AuthPage.SignIn, AuthPage.SignUp)) return
+        if (canSimulate) return signIn()
+        performLive(AuthWork.SigningIn, { checkNotNull(interactiveAuth).startGoogle(destination) }) { result ->
+            if (result != EmailAuthResult.Accepted) showFailure(result)
+        }
     }
 
     fun openEmailPreview() {
@@ -212,7 +239,7 @@ internal class AuthViewModel(
             return
         }
         if (!canSimulate) {
-            val auth = checkNotNull(emailAuth)
+            val auth = checkNotNull(interactiveAuth)
             sendLive(current.emailPurpose) { auth.resend(current.email, current.emailPurpose.networkFlow) }
             return
         }
@@ -253,7 +280,7 @@ internal class AuthViewModel(
     }
 
     private fun submitLive(page: AuthPage, email: String, password: String) {
-        val auth = checkNotNull(emailAuth)
+        val auth = checkNotNull(interactiveAuth)
         when (page) {
             AuthPage.SignUp -> sendLive(AuthEmailPurpose.Verification) { auth.register(email, password) }
             AuthPage.ForgotPassword -> sendLive(AuthEmailPurpose.Recovery) { auth.sendRecovery(email) }
@@ -307,7 +334,14 @@ internal class AuthViewModel(
     }
 }
 
-internal enum class AuthFeedback { Credentials, Password, RateLimit, Retry }
+internal enum class AuthFeedback { Credentials, Password, RateLimit, Retry, GoogleFailed, GoogleCancelled }
+
+internal fun googleFeedback(status: GoogleStatus) = when (status) {
+    GoogleStatus.Failed -> AuthFeedback.GoogleFailed
+    GoogleStatus.Cancelled -> AuthFeedback.GoogleCancelled
+    GoogleStatus.Unavailable -> AuthFeedback.Retry
+    GoogleStatus.Idle, GoogleStatus.Waiting -> null
+}
 
 internal fun authFeedback(result: EmailAuthResult): AuthFeedback = when (result) {
     EmailAuthResult.InvalidCredentials, EmailAuthResult.VerificationRequired -> AuthFeedback.Credentials

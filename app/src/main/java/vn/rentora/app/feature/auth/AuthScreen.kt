@@ -62,7 +62,7 @@ import kotlinx.coroutines.delay
 import vn.rentora.app.R
 import vn.rentora.core.designsystem.RentoraSizes
 import vn.rentora.core.designsystem.RentoraSpacing
-import vn.rentora.core.network.SupabaseEmailAuth
+import vn.rentora.core.network.SupabaseInteractiveAuth
 
 @Composable
 private fun AuthFeedbackText(feedback: AuthFeedback?) {
@@ -71,6 +71,8 @@ private fun AuthFeedbackText(feedback: AuthFeedback?) {
         AuthFeedback.Password -> R.string.auth_password_update_error
         AuthFeedback.RateLimit -> R.string.auth_rate_limit
         AuthFeedback.Retry -> R.string.auth_try_again
+        AuthFeedback.GoogleFailed -> R.string.auth_google_failed
+        AuthFeedback.GoogleCancelled -> R.string.auth_google_cancelled
         null -> return
     }
     Text(
@@ -90,12 +92,13 @@ internal fun AuthScreen(
     onExplore: () -> Unit,
     onSignedIn: () -> Unit,
     modifier: Modifier = Modifier,
-    emailAuth: SupabaseEmailAuth? = null,
+    interactiveAuth: SupabaseInteractiveAuth? = null,
+    returnDestination: String? = null,
 ) {
     val model: AuthViewModel = viewModel(
         key = "auth_${initialPage.name}_$mockEnabled",
         factory = viewModelFactory {
-            initializer { AuthViewModel(initialPage, mockEnabled, createSavedStateHandle(), verification, emailAuth) }
+            initializer { AuthViewModel(initialPage, mockEnabled, createSavedStateHandle(), verification, interactiveAuth) }
         },
     )
     val state by model.state.collectAsStateWithLifecycle()
@@ -139,11 +142,11 @@ internal fun AuthScreen(
                     state = state,
                     password = password,
                     canSubmit = model.canSubmit && (state.page != AuthPage.SignUp || resendSeconds == 0),
-                    googleEnabled = model.canSimulate,
+                    googleEnabled = model.canGoogle,
                     onEmailChanged = model::editEmail,
                     onPasswordChanged = editPassword,
                     onSubmit = submit,
-                    onGoogle = model::signInWithGoogle,
+                    onGoogle = { model.signInWithGoogle(returnDestination) },
                     onClose = onClose,
                     onSignIn = goToSignIn,
                     onSignUp = { model.navigateTo(AuthPage.SignUp) },
@@ -176,7 +179,7 @@ internal fun AuthScreen(
                 else -> AuthOutcomePage(
                     state = state,
                     canSubmit = model.canSubmit && resendSeconds == 0,
-                    onCancelWork = if (model.canSimulate) model::cancelWork else null,
+                    onCancelWork = if (model.canSimulate || state.work == AuthWork.Google) model::cancelWork else null,
                     onResend = model::resend,
                     onSignIn = goToSignIn,
                     onExplore = onExplore,
@@ -508,6 +511,7 @@ private data class AuthOutcome(
 private fun authProgressOutcome(work: AuthWork): AuthOutcome {
     val (title, description) = when (work) {
         AuthWork.SigningIn -> R.string.auth_authenticating to R.string.auth_authenticating_description
+        AuthWork.Google -> R.string.auth_authenticating to R.string.auth_google_waiting
         AuthWork.SendingEmail -> R.string.auth_sending_email to R.string.auth_sending_email_description
         AuthWork.CheckingLink -> R.string.auth_checking_link to R.string.auth_checking_link_description
         AuthWork.ChangingPassword -> R.string.auth_changing_password to R.string.auth_changing_password_description

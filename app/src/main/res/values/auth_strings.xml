@@ -8,6 +8,9 @@
     <string name="auth_have_account">Đã có tài khoản?</string>
     <string name="auth_no_account">Chưa có tài khoản?</string>
     <string name="auth_google">Tiếp tục với Google</string>
+    <string name="auth_google_waiting">Hãy hoàn tất đăng nhập trong trình duyệt. Nếu đã đóng trình duyệt, bạn có thể hủy và thử lại.</string>
+    <string name="auth_google_failed">Không thể xác nhận lượt đăng nhập Google này. Vui lòng thử lại.</string>
+    <string name="auth_google_cancelled">Bạn đã hủy đăng nhập Google.</string>
     <string name="auth_or">hoặc</string>
     <string name="auth_email">Email</string>
     <string name="auth_email_placeholder">ten@example.com</string>

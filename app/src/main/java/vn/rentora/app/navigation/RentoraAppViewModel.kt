@@ -18,7 +18,7 @@ import vn.rentora.app.feature.auth.MockEmailVerification
 import vn.rentora.app.feature.auth.SessionRepository
 import vn.rentora.app.feature.marketplace.domain.MarketplaceRepository
 import vn.rentora.app.feature.marketplace.presentation.MarketplaceViewModel
-import vn.rentora.core.network.SupabaseEmailAuth
+import vn.rentora.core.network.SupabaseInteractiveAuth
 
 internal enum class ThemePreference { System, Light, Dark }
 
@@ -35,7 +35,7 @@ internal class RentoraAppViewModel @Inject constructor(
     private val savedState: SavedStateHandle,
     private val sessions: SessionRepository,
     private val marketplace: Provider<MarketplaceRepository>,
-    val emailAuth: SupabaseEmailAuth,
+    val interactiveAuth: SupabaseInteractiveAuth,
 ) : ViewModel() {
     val mockEmailVerification = MockEmailVerification(savedState)
     private val signedIn = savedState.getStateFlow("rentora.mock.signedIn", false)
@@ -66,11 +66,11 @@ internal class RentoraAppViewModel @Inject constructor(
     fun retrySession() = sessions.accounts.retry()
 
     fun restoreEmailRecovery() {
-        viewModelScope.launch { emailAuth.restoreRecovery() }
+        viewModelScope.launch { interactiveAuth.restoreRecovery() }
     }
 
     fun cancelEmailRecovery() {
-        viewModelScope.launch { emailAuth.cancelRecovery() }
+        viewModelScope.launch { interactiveAuth.cancelRecovery() }
     }
 
     suspend fun saveProfile(name: String, phone: String?) = sessions.accounts.saveProfile(name, phone)
@@ -81,6 +81,7 @@ internal class RentoraAppViewModel @Inject constructor(
 
     fun signOut(mock: Boolean) {
         if (!mock) {
+            interactiveAuth.googleReturn.value?.let(interactiveAuth::consumeReturn)
             sessions.accounts.signOut()
             return
         }
