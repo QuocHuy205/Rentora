@@ -9,6 +9,16 @@
 | AUTH-03 | Đưa Google OAuth, PKCE, xử lý callback, Android App Links và liên kết danh tính vào luồng ứng dụng. | Kiểm callback hợp lệ, sai, hết hạn và phát lại. Xác minh App Links cho đúng variant. Liên kết dựa trên phiên và bằng chứng provider theo hợp đồng đã duyệt. |
 | AUTH-04 | Vòng đời tài khoản, luồng bảo mật còn lại và nghiệm thu Authentication. | Kiểm từng quyền theo trạng thái, AAL2 khi hợp đồng yêu cầu, thu hồi phiên, cách ly dữ liệu và AC-02. Ghi từng giới hạn còn lại trước khi sang Real Data Integration. |
 
+### AUTH-03 trên Debug Dev
+
+`SupabaseInteractiveAuth` kế thừa bộ điều phối AUTH-02. Google dùng `getOAuthUrl` của SDK và trình duyệt ngoài. Trước khi mở trình duyệt, lưu loại luồng, dấu kiểm verifier, hạn chờ cục bộ 10 phút và đích giao diện cho phép vào Keystore-backed storage. Mã trả về chịu giới hạn riêng của [Supabase PKCE](https://supabase.com/docs/guides/auth/sessions/pkce-flow). Chỉ đổi mã một lần trên thiết bị khởi tạo. Trình xử lý dùng chung từ chối URI sai, phiên đã đăng nhập, verifier khác và giao dịch không còn hiệu lực. Google yêu cầu danh tính Google đã xác nhận, email kiểm tra đúng người nhận, còn recovery không nhập phiên vào SDK dùng chung.
+
+[Supabase Auth quản lý liên kết danh tính](https://supabase.com/docs/guides/auth/auth-identity-linking). Android không so email nhập tay để gộp tài khoản và không tạo account riêng. DB-02 ràng buộc `private.accounts.auth_user_id UNIQUE` và bootstrap `ON CONFLICT DO NOTHING`. Sau khi AUTH-01 xác minh user và `api.me`, chỉ khôi phục màn hình tương ứng với đúng user. Thao tác lưu phòng cần người dùng bấm lại. Kiểm tra Google lặp lại và kiểm tra hai provider cùng một tài khoản là hai bằng chứng riêng.
+
+HTTPS Release còn chờ domain, hosting Digital Asset Links và SHA-256 chứng chỉ ký ứng dụng trên Play. Xem [cách chạy và điều kiện xác minh](README.md#google-trên-android-debug). Các phần AUTH-04 độc lập có thể tiếp tục. Nghiệm thu cuối phải đối chiếu lại các giới hạn trong [tiến độ](RENTORA_IMPLEMENTATION_PROGRESS.md).
+
+### Hạ tầng AUTH-01 và AUTH-02
+
 Supabase là nguồn phiên và định danh. Điều hướng riêng tư chỉ mở sau khi backend trả tài khoản active. Hồ sơ chưa điền có thể hoàn tất qua RPC hiện có. Phiên chưa xác minh hoặc lỗi mạng vẫn truy cập khám phá công khai. Chế độ Người thuê/Chủ trọ chỉ chọn giao diện. Kho dữ liệu nghiệp vụ tiếp tục dùng mock, còn màn hình xem/sửa hồ sơ dùng dữ liệu Dev trong phiên thật. Smoke bằng tài khoản tổng hợp riêng, với credential quản trị chỉ ở máy kiểm thử.
 
 AUTH-01 theo dõi trạng thái của một SDK client. SDK tự refresh và lưu bản xoay token bằng Keystore hiện có. App kiểm Auth user và `api.me` qua mạng với token của đúng phiên phát sinh yêu cầu. Đăng xuất xóa phiên trên thiết bị trước, rồi yêu cầu thu hồi phiên từ xa nếu kết nối cho phép. Điều hướng riêng tư và thao tác chờ xác thực được quản lý trong bộ nhớ theo vòng đời phiên. [Session status](https://supabase.com/docs/reference/kotlin/auth-onauthstatechange) · [Retrieve user](https://supabase.com/docs/reference/kotlin/auth-getuser) · [Session lifecycle](https://supabase.com/docs/guides/auth/sessions)

@@ -1,19 +1,23 @@
 package vn.rentora.core.network
 
+import android.content.Context
 import io.github.jan.supabase.auth.auth
-import io.github.jan.supabase.auth.providers.Google
 
 class GoogleOAuthProbe(connection: SupabaseConnection) {
     private val auth = checkNotNull(connection.client).auth
 
-    suspend fun openBrowser() {
-        auth.awaitInitialization()
-        auth.signInWith(Google, redirectUrl = RedirectUrl)
-    }
-
-    suspend fun exchangeCode(code: String) {
-        auth.awaitInitialization()
-        auth.exchangeCodeForSession(code)
+    suspend fun checkGoogleIdentity(context: Context, userId: String, accountId: String, repeat: Boolean) {
+        val user = auth.retrieveUserForCurrentSession()
+        check(user.id == userId && user.emailConfirmedAt != null)
+        check(user.identities.orEmpty().any { it.provider == "google" })
+        check(auth.codeVerifierCache.loadCodeVerifier() == null)
+        val marker = KeystoreAuthFile(context, "auth03-validation", "identity")
+        val pair = "$userId/$accountId"
+        if (repeat) {
+            val prior = marker.read()
+            marker.delete()
+            check(prior == pair)
+        } else marker.write(pair)
     }
 
     suspend fun verifyRestoredSession() {
@@ -26,9 +30,5 @@ class GoogleOAuthProbe(connection: SupabaseConnection) {
         val refreshed = checkNotNull(auth.currentSessionOrNull())
         check(refreshed.user?.id == session.user?.id && refreshed.refreshToken != session.refreshToken)
         check(auth.sessionManager.loadSession().refreshToken == refreshed.refreshToken)
-    }
-
-    companion object {
-        const val RedirectUrl = "vn.rentora.app.debug://auth/callback"
     }
 }

@@ -338,6 +338,19 @@ Baseline `75867c7`. **AUTH-02 PARTIAL.** Đã nối đăng ký, đăng nhập, x
 
 **AUTH-03 sẵn sàng về mặt kỹ thuật.** Nghiệm thu Authentication toàn phần còn chờ Hosted Email Auth E2E.
 
+## AUTH-03 — Google OAuth, callback và App Links
+
+Baseline `3813910`. **PARTIAL** trên Debug Dev. Dùng lại client PKCE, Keystore và lớp xác minh phiên AUTH-01. Bộ điều phối AUTH-02 đổi tên thành `SupabaseInteractiveAuth` và dùng chung cho Google, xác minh email và recovery. Nút Google trên màn hình đăng nhập và đăng ký mở trình duyệt ngoài. Chỉ nhập phiên Google sau khi Supabase chấp nhận verifier và trả danh tính Google đã xác nhận. Quyền truy cập vẫn phụ thuộc Auth user và `api.me`. Không phát lại thao tác lưu phòng.
+
+- **Android PASS.** 110 unit test đạt, gồm 102 test kế thừa và 8 test mới về callback, thời hạn, provider, ràng buộc email và điều hướng. Build Dev cuối với JDK 17 chạy `:app:assembleDebug :app:assembleDebugAndroidTest lintDebug testDebugUnitTest`. App có 100 test, core network có 10 test, không bỏ qua test nào. Lint app có 0 lỗi, 26 cảnh báo, 1 gợi ý. Các test AUTH-01 về chuyển tài khoản và phản hồi phiên cũ vẫn đạt.
+- **Local PASS.** Trên `Rentora_Auth02_API_33`, 5 ca AUTH-03 kiểm tạo giao dịch PKCE bằng SDK, gửi trùng, callback sai, khôi phục sau đổi tiến trình, hủy và từ chối phát lại, lỗi provider tổng hợp và mất kết nối lúc đổi mã. Hồi quy AUTH-02 qua 8 ca với Supabase local và Mailpit, gồm callback thật, phát lại, phiên recovery riêng và đổi mật khẩu. Đã dọn user và thư tổng hợp. Lần đầu dùng nhầm APK instrumentation Dev trên AVD local đã bị chặn bởi kiểm tra môi trường. Chạy lại đúng cặp APK local đạt.
+- **Google Hosted PARTIAL.** Trên `Rentora_Auth01_API_33`, khách bấm Phòng đã lưu → Tiếp tục với Google, Chrome mở trang đăng nhập Google cho đúng Rentora-Dev. Dừng tiến trình ứng dụng ở nền, mở lại thấy màn hình chờ. Hủy từ màn hình này quay lại đăng nhập và có thể mở Chrome lần nữa. Chưa xác nhận callback thành công, `api.me` với JWT Google mới, đích sau đăng nhập hay cặp ID qua hai lượt đăng nhập thật. Bằng chứng Debug Foundation trước đây được giữ riêng.
+- **Cách ly phiên.** Sau lượt mở trình duyệt Dev, bổ sung chặn yêu cầu email trong lúc chờ Google, xử lý giao dịch hết hạn và dọn đích khi kết thúc phiên. Đã build, cài bản Dev cuối và chạy lại 13 ca local kể trên, gồm chặn Google giữa phiên recovery và chặn gửi recovery khi đang chờ Google.
+- **Liên kết danh tính.** Dùng cơ chế tự động của Supabase và ràng buộc unique trên Auth user của DB-02. Unit test kiểm tra phản hồi có một hoặc hai provider. Chưa kiểm tài khoản có cả Google và email thật. Không thay đổi provider hoặc tạo tài khoản bằng cách so khớp email trên Android.
+- **HTTPS App Links BLOCKED.** Android phân giải `vn.rentora.app.debug://auth/callback` tới Activity Debug. `pm get-app-links` không có host HTTPS đã xác minh. `signingReport` cho Debug có SHA-256 `87:05:B2:21:CA:27:B0:7B:14:01:AB:29:A4:BC:65:5D:D4:00:CA:CD:45:58:BD:E3:37:BA:4A:1D:C3:2C:32:5D`. Release `vn.rentora.app` có `Config: null`. Chưa có domain được duyệt, hosting Digital Asset Links hoặc fingerprint Play App Signing cho Release.
+
+**AUTH-04 GO cho phần độc lập.** Trước nghiệm thu toàn phần cần hoàn tất [hai lượt Google Dev](README.md#google-trên-android-debug), xác minh trường hợp liên kết provider, kiểm tra App Links đúng variant và gỡ giới hạn hộp thư AUTH-02. Hosted Email E2E vẫn BLOCKED. Giữ Confirm email.
+
 ## Bằng chứng UI trên AVD
 
 Ngày 08–10/12/2026, `Rentora_Validation_API_33` và AVD thử nghiệm tạm cùng API 33 chạy APK Debug. Các kiểm tra dưới đây dùng dữ liệu mẫu.

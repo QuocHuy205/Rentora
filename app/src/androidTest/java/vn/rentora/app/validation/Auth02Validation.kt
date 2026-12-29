@@ -18,7 +18,7 @@ import vn.rentora.core.network.FoundationAuthProbe
 internal suspend fun Instrumentation.runAuth02(mode: String, socket: String?) {
     check(BuildConfig.RENTORA_ENVIRONMENT == "local")
     val entry = EntryPointAccessors.fromApplication(targetContext.applicationContext, ValidationEntryPoint::class.java)
-    val emailAuth = entry.emailAuth()
+    val interactiveAuth = entry.interactiveAuth()
     val accounts = entry.sessions().accounts
     val data = readAuthFixture(socket, "auth02")
     val email = data.getString("email")
@@ -26,24 +26,24 @@ internal suspend fun Instrumentation.runAuth02(mode: String, socket: String?) {
     when (mode) {
         "auth02_signup" -> {
             accounts.state.first { it.session == AccountSession.Guest }
-            check(emailAuth.register(email, password) == EmailAuthResult.Accepted)
-            check(emailAuth.signIn(email, password) == EmailAuthResult.VerificationRequired)
-            check(emailAuth.resend(email, EmailFlow.Verification) == EmailAuthResult.RateLimited)
+            check(interactiveAuth.register(email, password) == EmailAuthResult.Accepted)
+            check(interactiveAuth.signIn(email, password) == EmailAuthResult.VerificationRequired)
+            check(interactiveAuth.resend(email, EmailFlow.Verification) == EmailAuthResult.RateLimited)
             check(accounts.state.value.session == AccountSession.Guest)
         }
-        "auth02_resend" -> check(emailAuth.resend(email, EmailFlow.Verification) == EmailAuthResult.Accepted)
+        "auth02_resend" -> check(interactiveAuth.resend(email, EmailFlow.Verification) == EmailAuthResult.Accepted)
         "auth02_rejected" -> {
-            emailAuth.handleRedirect(data.getString("callback"))
-            check(emailAuth.landing.value == EmailLanding.LinkExpired)
+            interactiveAuth.handleRedirect(data.getString("callback"))
+            check(interactiveAuth.landing.value == EmailLanding.LinkExpired)
             accounts.state.first { it.session == AccountSession.Guest }
-            check(emailAuth.updatePassword(data.getString("replacement")) == EmailAuthResult.LinkRejected)
+            check(interactiveAuth.updatePassword(data.getString("replacement")) == EmailAuthResult.LinkRejected)
         }
         "auth02_confirm" -> {
             deliverEmailCallback(data.getString("callback"))
             val established = accounts.state.first { it.session is AccountSession.Active }.session as AccountSession.Active
             check(established.identity.email == email)
             check(established.authUserId != established.identity.accountId)
-            emailAuth.handleRedirect(data.getString("callback"))
+            interactiveAuth.handleRedirect(data.getString("callback"))
             val current = accounts.state.value.session as AccountSession.Active
             check(current.authUserId == established.authUserId && current.identity.accountId == established.identity.accountId)
         }
@@ -51,28 +51,29 @@ internal suspend fun Instrumentation.runAuth02(mode: String, socket: String?) {
             accounts.state.first { it.session is AccountSession.Active }
             accounts.signOut()
             accounts.state.first { it.session == AccountSession.Guest }
-            check(emailAuth.signIn(email, password) == EmailAuthResult.Accepted)
+            check(interactiveAuth.signIn(email, password) == EmailAuthResult.Accepted)
             accounts.state.first { it.session is AccountSession.Active }
             accounts.signOut()
             accounts.state.first { it.session == AccountSession.Guest }
-            check(emailAuth.sendRecovery(email) == EmailAuthResult.Accepted)
+            check(interactiveAuth.sendRecovery(email) == EmailAuthResult.Accepted)
         }
         "auth02_recovery_callback" -> {
             deliverEmailCallback(data.getString("callback"))
             // The production landing might already have been consumed by MainActivity.
-            while (!emailAuth.restoreRecovery()) delay(100)
+            while (!interactiveAuth.restoreRecovery()) delay(100)
             check(accounts.state.value.session == AccountSession.Guest)
-            check(emailAuth.signIn(email, password) == EmailAuthResult.Busy)
+            check(interactiveAuth.signIn(email, password) == EmailAuthResult.Busy)
+            check(interactiveAuth.startGoogle() == EmailAuthResult.Busy)
         }
         "auth02_update" -> {
-            check(emailAuth.restoreRecovery())
+            check(interactiveAuth.restoreRecovery())
             check(accounts.state.value.session !is AccountSession.Active)
-            check(emailAuth.updatePassword(data.getString("replacement")) == EmailAuthResult.Accepted)
-            check(emailAuth.updatePassword(data.getString("replacement")) == EmailAuthResult.LinkRejected)
+            check(interactiveAuth.updatePassword(data.getString("replacement")) == EmailAuthResult.Accepted)
+            check(interactiveAuth.updatePassword(data.getString("replacement")) == EmailAuthResult.LinkRejected)
         }
         "auth02_login" -> {
-            check(emailAuth.signIn(email, password) == EmailAuthResult.InvalidCredentials)
-            check(emailAuth.signIn(email, data.getString("replacement")) == EmailAuthResult.Accepted)
+            check(interactiveAuth.signIn(email, password) == EmailAuthResult.InvalidCredentials)
+            check(interactiveAuth.signIn(email, data.getString("replacement")) == EmailAuthResult.Accepted)
             val current = accounts.state.first { it.session is AccountSession.Active }.session as AccountSession.Active
             check(current.identity.email == email && current.authUserId == data.getString("authId"))
             accounts.signOut()

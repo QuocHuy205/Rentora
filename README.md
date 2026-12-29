@@ -235,6 +235,17 @@ AUTH-02 tích hợp đăng ký, đăng nhập, gửi lại email xác minh và �
 
 Nghiệm thu Hosted Email Auth cần hộp thư được chủ dự án cho phép và chưa gắn với tài khoản Rentora hiện có. SMTP mặc định của Supabase chỉ gửi cho thành viên nhóm dự án và có quota 2 email mỗi giờ trên toàn project. Đăng ký và recovery cần một email mỗi luồng. Nếu thử gửi lại, dành lượt gửi ở cửa sổ quota tiếp theo. AUTH-03 xử lý Google OAuth, App Links và liên kết danh tính. AUTH-04 hoàn tất vòng đời tài khoản. [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md) · [Giới hạn SMTP](https://supabase.com/docs/guides/auth/testing-auth-flows)
 
+### Google trên Android Debug
+
+Với APK `dev`, từ Khám phá chọn **Phòng đã lưu → Tiếp tục với Google**. Dùng Chrome trong cùng hồ sơ Android. Sau khi Google xác nhận, cho phép mở Rentora. App kiểm tra người dùng và `api.me` trước khi mở Phòng đã lưu. Nếu đóng trình duyệt giữa chừng, chọn **Hủy và quay lại đăng nhập** để hủy giao dịch, rồi bắt đầu lượt mới. Không chia sẻ URL trả về. Mỗi lượt mới dùng verifier mới, vì vậy hãy hoàn tất liên kết email đang chờ trước khi chuyển phương thức.
+
+Để kiểm thử tự động, dùng hai APK cùng môi trường trên AVD riêng. Lệnh cho từng ca là `adb -s $avd shell am instrument -w -e mode $mode vn.rentora.app.debug.test/vn.rentora.app.validation.FoundationValidationRunner`.
+
+- **Local** dùng AVD AUTH-02, endpoint loopback đã dừng và không còn reverse cổng 54321. Chạy lần lượt `auth03_begin`, `auth03_cancel`, `auth03_denied`, `auth03_failure`, `auth03_offline`. Hai lần chạy đầu kiểm khôi phục giao dịch sau khi đổi tiến trình. Các lỗi dùng callback tổng hợp.
+- **Dev** dùng AVD AUTH-01. Sau đăng nhập Google thật với tài khoản thử được phép, chạy `auth03_first`. Ca này kiểm tra phiên, lưu tạm cặp ID mã hóa trong kho no-backup của AVD và đăng xuất phiên trên thiết bị. Đăng nhập lại bằng cùng tài khoản, chạy `auth03_repeat` để so sánh hai ID và xóa mốc đối chiếu.
+
+**HTTPS App Links chưa được xác minh.** Release cần domain do dự án kiểm soát, chứng chỉ Play App Signing và `https://<domain>/.well-known/assetlinks.json` cho `vn.rentora.app`. Khi có đủ điều kiện, thêm đúng route HTTPS vào manifest với `autoVerify`, parser và allowlist Supabase theo variant. Kiểm tra bằng `adb shell pm get-app-links vn.rentora.app` và mở link thật từ ngoài app. Custom scheme chỉ dùng trên Debug. [Xác minh App Links](https://developer.android.com/training/app-links/verify-android-applinks)
+
 ## Kết nối dịch vụ dev khi có tài khoản
 
 ### Supabase và Google Auth
