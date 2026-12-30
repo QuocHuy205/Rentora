@@ -43,14 +43,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import vn.rentora.app.R
-import vn.rentora.app.feature.auth.ProfileSaveResult
 import vn.rentora.core.designsystem.RentoraButton
 import vn.rentora.core.designsystem.RentoraButtonKind
 import vn.rentora.core.designsystem.RentoraShapes
 import vn.rentora.core.designsystem.RentoraSizes
 import vn.rentora.core.designsystem.RentoraSpacing
 
-internal enum class AccountScreen { Account, Profile, Appearance, Notifications, Privacy, DeleteAccount, Legal }
+internal enum class AccountScreen { Account, Profile, Appearance, Notifications, Privacy, DeleteAccount, ChangePassword, Legal }
 
 internal enum class AccountThemePreference(val label: Int) {
     System(R.string.account_theme_system),
@@ -81,13 +80,12 @@ internal fun RentoraAccountScreen(
     savedCount: Int = 0,
     accountModel: AccountViewModel = viewModel(),
     verifiedProfile: AccountUiState? = null,
-    onSaveVerifiedProfile: (suspend (String, String?) -> ProfileSaveResult)? = null,
     onVerification: (() -> Unit)? = null,
     onSimulateSessionExpiry: (() -> Unit)? = null,
 ) {
     val state by accountModel.uiState.collectAsStateWithLifecycle()
     val destination = when (screen) {
-        AccountScreen.Profile, AccountScreen.Notifications, AccountScreen.Privacy, AccountScreen.DeleteAccount ->
+        AccountScreen.Profile, AccountScreen.Notifications, AccountScreen.Privacy, AccountScreen.DeleteAccount, AccountScreen.ChangePassword ->
             if (signedIn) screen else AccountScreen.Account
         else -> screen
     }
@@ -100,6 +98,7 @@ internal fun RentoraAccountScreen(
             if (signedIn) {
                 SignedInAccount(
                     state = verifiedProfile ?: state,
+                    model = accountModel,
                     hostMode = hostMode,
                     themePreference = themePreference,
                     onScreenChange = onScreenChange,
@@ -139,11 +138,12 @@ internal fun RentoraAccountScreen(
         AccountScreen.Profile -> AccountProfile(
             state = verifiedProfile ?: state,
             onSave = accountModel::saveProfile,
-            onSaveVerified = onSaveVerifiedProfile,
+            model = accountModel,
             onBack = onBack,
             modifier = modifier,
         )
         AccountScreen.Notifications -> AccountNotifications(
+            localOnly = verifiedProfile != null,
             enabledNotices = state.enabledNotices,
             onChange = accountModel::setNotice,
             onBack = onBack,
@@ -151,12 +151,16 @@ internal fun RentoraAccountScreen(
         )
         AccountScreen.Privacy -> AccountPrivacy(
             onChangePassword = onChangePassword,
-            onDelete = onMockDelete?.let { { onScreenChange(AccountScreen.DeleteAccount) } },
+            onDelete = if (verifiedProfile != null || onMockDelete != null) ({ onScreenChange(AccountScreen.DeleteAccount) }) else null,
             onBack = onBack,
             modifier = modifier,
         )
-        AccountScreen.DeleteAccount -> if (onMockDelete != null) {
-            AccountDeletion(onConfirm = onMockDelete, onBack = onBack, modifier = modifier)
+        AccountScreen.DeleteAccount, AccountScreen.ChangePassword -> {
+            if (verifiedProfile?.identity != null) {
+                AccountSecurity(accountModel, verifiedProfile.identity, destination == AccountScreen.DeleteAccount, onBack, modifier)
+            } else if (onMockDelete != null && destination == AccountScreen.DeleteAccount) {
+                AccountDeletion(onConfirm = onMockDelete, onBack = onBack, modifier = modifier)
+            }
         }
         AccountScreen.Legal -> AccountLegal(onBack = onBack, modifier = modifier)
     }
@@ -211,6 +215,7 @@ private fun GuestAccount(
 @Composable
 private fun SignedInAccount(
     state: AccountUiState,
+    model: AccountViewModel,
     hostMode: Boolean,
     themePreference: AccountThemePreference,
     onScreenChange: (AccountScreen) -> Unit,
@@ -222,7 +227,7 @@ private fun SignedInAccount(
     onSignOut: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val avatar = rememberAccountAvatar(state.avatar)
+    val avatar = if (state.identity != null) verifiedAvatar(model, state.identity) else rememberAccountAvatar(state.avatar)
     Surface(
         onClick = { onScreenChange(AccountScreen.Profile) },
         color = colors.surface,
@@ -240,7 +245,7 @@ private fun SignedInAccount(
                 size = 56,
             )
             Column(Modifier.weight(1f)) {
-                Text(state.name, style = MaterialTheme.typography.titleLarge)
+                Text(state.name.ifBlank { stringResource(R.string.auth_profile_missing) }, style = MaterialTheme.typography.titleLarge)
                 Text(
                     stringResource(R.string.account_edit_profile_hint),
                     style = MaterialTheme.typography.bodyMedium,

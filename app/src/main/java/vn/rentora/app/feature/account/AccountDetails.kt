@@ -71,6 +71,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import java.io.IOException
+import java.util.UUID
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import vn.rentora.core.network.StepUpState
+import androidx.compose.runtime.DisposableEffect
+import vn.rentora.app.feature.auth.AccountIdentity
+import vn.rentora.app.feature.auth.AuthPage
+import vn.rentora.app.feature.auth.authPasswordError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -175,10 +182,17 @@ internal fun AccountProfile(
     onSave: (String, String, String?) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onSaveVerified: (suspend (String, String?) -> ProfileSaveResult)? = null,
+    model: AccountViewModel,
 ) {
-    var name by rememberSaveable(state.name) { mutableStateOf(state.name) }
-    var phone by rememberSaveable(state.phone) { mutableStateOf(state.phone) }
+    val identity = state.identity
+    val upload by model.avatarState.collectAsStateWithLifecycle()
+    var name by rememberSaveable { mutableStateOf(state.name) }
+    var phone by rememberSaveable { mutableStateOf(state.phone) }
+    var original by remember { mutableStateOf(identity) }
+    // A photo-only update advances the shared version but does not change the text draft.
+    val base = if (identity != null && identity.name == original?.name && identity.phone == original?.phone &&
+        identity.avatarId != original?.avatarId) identity else original
+    val requestKey = remember(name, phone, base?.profileVersion) { UUID.randomUUID().toString() }
     var avatar by remember(state.avatar) { mutableStateOf(state.avatar) }
     var checkingPhoto by remember { mutableStateOf(false) }
     var invalidPhoto by remember { mutableStateOf(false) }
@@ -197,9 +211,10 @@ internal fun AccountProfile(
             }
         }
     }
-    val nameValid = name.trim().length in 1..80
+    val maxName = if (identity == null) 80 else 100
+    val nameValid = name.trim().codePointCount(0, name.trim().length) in 1..maxName
     val formattedPhone = phone.filter { it in '0'..'9' || it == '+' }
-    val phoneValid = phone.isBlank() || if (onSaveVerified == null) phone.count(Char::isDigit) in 9..15
+    val phoneValid = phone.isBlank() || if (identity == null) phone.count(Char::isDigit) in 9..15
         else e164.matches(formattedPhone)
 
     AccountDetailPage(
@@ -210,20 +225,20 @@ internal fun AccountProfile(
             RentoraButton(
                 text = stringResource(R.string.account_profile_save),
                 onClick = {
-                    if (onSaveVerified == null) {
+                    if (identity == null) {
                         onSave(name, phone, avatar)
                         onBack()
                     } else {
                         saving = true
                         saveError = null
                         scope.launch {
-                            val result = onSaveVerified(name.trim(), formattedPhone.ifBlank { null })
+                            val result = model.saveVerified(checkNotNull(base), name.trim(), formattedPhone.ifBlank { null }, requestKey)
                             saving = false
                             if (result == ProfileSaveResult.Saved) onBack() else saveError = result
                         }
                     }
                 },
-                enabled = nameValid && phoneValid && !checkingPhoto && !saving,
+                enabled = nameValid && phoneValid && !checkingPhoto && !saving && upload.stage == null,
                 modifier = Modifier.fillMaxWidth(),
             )
         },
@@ -232,8 +247,9 @@ internal fun AccountProfile(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AccountAvatar(rememberAccountAvatar(avatar), initials = null)
-            if (onSaveVerified == null) {
+            if (identity != null) AvatarEditor(model, identity, !saving)
+            else {
+                AccountAvatar(rememberAccountAvatar(avatar), initials = null)
                 RentoraButton(
                     text = stringResource(R.string.account_profile_change_photo),
                     onClick = { photoPicker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
@@ -255,7 +271,7 @@ internal fun AccountProfile(
         AccountInput(
             label = stringResource(R.string.account_profile_name),
             value = name,
-            onChange = { name = it.take(80) },
+            onChange = { if (it.codePointCount(0, it.length) <= maxName) name = it },
             errorMessage = if (name.isNotEmpty() && !nameValid) stringResource(R.string.account_profile_name_error) else null,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         )
@@ -264,7 +280,7 @@ internal fun AccountProfile(
             value = phone,
             onChange = { phone = it.filter { character -> character.isDigit() || character in "+ -()." }.take(25) },
             errorMessage = if (!phoneValid) stringResource(
-                if (onSaveVerified != null) R.string.auth_profile_phone_e164 else R.string.account_profile_phone_error,
+                if (identity != null) R.string.auth_profile_phone_e164 else R.string.account_profile_phone_error,
             ) else null,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
         )
@@ -272,7 +288,7 @@ internal fun AccountProfile(
             ProfileSaveResult.InvalidInput -> R.string.auth_profile_invalid
             ProfileSaveResult.Conflict -> R.string.auth_profile_conflict
             ProfileSaveResult.Denied -> R.string.nav_access_denied_message
-            ProfileSaveResult.Unavailable -> R.string.auth_identity_unavailable
+            ProfileSaveResult.Unavailable, ProfileSaveResult.Busy -> R.string.auth_try_again
             else -> null
         }
         if (error != null) Text(
@@ -280,6 +296,20 @@ internal fun AccountProfile(
             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = MaterialTheme.colorScheme.error,
         )
+        if (saving) Text(stringResource(R.string.account_saving))
+        if (identity != null && saveError == ProfileSaveResult.Conflict) {
+            RentoraButton(
+                text = stringResource(R.string.account_reload_profile),
+                onClick = {
+                    original = identity
+                    name = identity.name
+                    phone = identity.phone.orEmpty()
+                    saveError = null
+                    model.refreshProfile()
+                },
+                kind = RentoraButtonKind.Text,
+            )
+        }
         AccountInput(
             label = stringResource(R.string.account_profile_email),
             value = state.email,
@@ -323,6 +353,7 @@ internal suspend fun readLocalPhoto(resolver: ContentResolver, uri: Uri): ImageB
 
 @Composable
 internal fun AccountNotifications(
+    localOnly: Boolean,
     enabledNotices: Set<AccountNotice>,
     onChange: (AccountNotice, Boolean) -> Unit,
     onBack: () -> Unit,
@@ -330,6 +361,7 @@ internal fun AccountNotifications(
 ) {
     AccountDetailPage(R.string.account_notification_title, onBack, modifier) {
         DetailHeading(R.string.account_notification_push)
+        if (localOnly) Text(stringResource(R.string.account_local_notices), style = MaterialTheme.typography.bodySmall)
         Column {
             NoticeRow(
                 R.string.account_notification_messages,
@@ -426,6 +458,149 @@ internal fun AccountPrivacy(
             destructive = true,
         )
     }
+}
+
+@Composable
+internal fun AccountSecurity(
+    model: AccountViewModel,
+    identity: AccountIdentity,
+    deletion: Boolean,
+    onBack: () -> Unit,
+    modifier: Modifier,
+) {
+    val proof by model.verification.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var password by remember { mutableStateOf("") }
+    var replacement by remember { mutableStateOf("") }
+    var needsProof by remember { mutableStateOf(!deletion) }
+    var accepted by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<ProfileSaveResult?>(null) }
+    val verified = proof == StepUpState.Verified
+    val waiting = proof == StepUpState.Waiting
+    val validNew = authPasswordError(AuthPage.NewPassword, replacement) == null
+    DisposableEffect(model) { onDispose { model.cancelVerification() } }
+
+    fun submit() {
+        if (busy || waiting || (deletion && !accepted)) return
+        busy = true
+        error = null
+        dialog = false
+        scope.launch {
+            val result = if (deletion) model.delete(identity, accepted) else model.changePassword(identity, replacement)
+            accepted = false
+            replacement = ""
+            busy = false
+            if (result != ProfileSaveResult.Saved) {
+                needsProof = true
+                error = result
+            }
+        }
+    }
+
+    AccountDetailPage(
+        title = if (deletion) R.string.account_delete_title else R.string.account_privacy_password,
+        onBack = onBack,
+        modifier = modifier,
+        footer = {
+            RentoraButton(
+                text = stringResource(if (deletion) R.string.account_delete_confirm else R.string.auth_save_password),
+                onClick = { if (deletion) dialog = true else submit() },
+                modifier = Modifier.fillMaxWidth(),
+                kind = if (deletion) RentoraButtonKind.Destructive else RentoraButtonKind.Primary,
+                enabled = !busy && !waiting && (verified || !needsProof) && (if (deletion) accepted else validNew),
+            )
+        },
+    ) {
+        if (deletion) AccountInfoCard(
+            title = R.string.account_delete_warning,
+            hint = R.string.account_delete_warning_hint,
+            warning = true,
+        )
+        if (needsProof && !verified) {
+            Text(stringResource(R.string.account_step_up))
+            if (waiting) {
+                RentoraButton(
+                    text = stringResource(R.string.auth_cancel),
+                    onClick = { model.cancelVerification() },
+                    kind = RentoraButtonKind.Text,
+                )
+            } else {
+                AccountInput(
+                    label = stringResource(R.string.account_delete_password_placeholder),
+                    value = password,
+                    onChange = { password = it },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                RentoraButton(
+                    text = stringResource(R.string.account_verify),
+                    onClick = {
+                        val entered = password
+                        password = ""
+                        error = null
+                        scope.launch { model.verify(identity, entered) }
+                    },
+                    enabled = password.isNotBlank() && !busy,
+                )
+                if (identity.googleLinked) RentoraButton(
+                    text = stringResource(R.string.auth_google),
+                    onClick = {
+                        password = ""
+                        error = null
+                        scope.launch { model.verifyGoogle(identity) }
+                    },
+                    kind = RentoraButtonKind.Outlined,
+                    enabled = !busy,
+                )
+            }
+        }
+        if (verified) Text(stringResource(R.string.account_verified))
+        if (!deletion && verified) {
+            AccountInput(
+                label = stringResource(R.string.auth_new_password),
+                value = replacement,
+                onChange = { replacement = it },
+                errorMessage = if (replacement.isNotBlank() && !validNew) stringResource(R.string.auth_password_weak) else null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            Text(stringResource(R.string.account_password_signout))
+        }
+        val message = when {
+            busy -> R.string.account_saving
+            proof == StepUpState.Rejected -> R.string.account_proof_error
+            proof == StepUpState.Unavailable -> R.string.auth_try_again
+            error == ProfileSaveResult.Conflict -> R.string.auth_profile_conflict
+            error == ProfileSaveResult.InvalidInput && !deletion -> R.string.auth_password_update_error
+            error != null && error != ProfileSaveResult.StepUp -> R.string.auth_try_again
+            else -> null
+        }
+        if (message != null) Text(stringResource(message), color = MaterialTheme.colorScheme.error)
+        if (deletion && (verified || !needsProof)) Row(
+            modifier = Modifier.fillMaxWidth().toggleable(accepted, role = Role.Checkbox, enabled = !busy,
+                onValueChange = { accepted = it }).defaultMinSize(minHeight = RentoraSizes.touchTarget),
+            horizontalArrangement = Arrangement.spacedBy(RentoraSpacing.medium),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AccountCheck(accepted)
+            Text(stringResource(R.string.account_delete_acknowledge), style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    if (dialog && accepted && (verified || !needsProof)) AlertDialog(
+        onDismissRequest = { dialog = false },
+        title = { Text(stringResource(R.string.account_privacy_delete_request)) },
+        text = { Text(stringResource(R.string.account_request_detail)) },
+        confirmButton = {
+            RentoraButton(text = stringResource(R.string.account_send_request), onClick = ::submit,
+                kind = RentoraButtonKind.Destructive, enabled = !busy)
+        },
+        dismissButton = {
+            RentoraButton(text = stringResource(R.string.account_cancel), onClick = { dialog = false },
+                kind = RentoraButtonKind.Text)
+        },
+    )
 }
 
 @Composable

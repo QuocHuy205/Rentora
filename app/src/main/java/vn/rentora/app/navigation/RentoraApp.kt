@@ -177,7 +177,10 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
     } else emptySet()
     val unpublishedListingIds by rememberUpdatedState(currentUnpublishedListingIds)
     val marketState by rememberUpdatedState(marketFeed.withoutPublicListings(currentUnpublishedListingIds))
-    val account: AccountViewModel = if (mock) viewModel() else viewModel(ownedModels) { AccountViewModel(SavedStateHandle()) }
+    val account: AccountViewModel = if (mock) viewModel() else viewModel(ownedModels) { appModel.createAccountModel() }
+    LaunchedEffect(app.session, mock) {
+        if (!mock && app.session == AccountSession.Restricted(true)) nav.switchTab(AccountRoute)
+    }
     val connections: ConnectionViewModel = viewModel(businessOwner) { ConnectionViewModel() }
     LaunchedEffect(uiScenario) { connections.selectDebugScenario(uiScenario) }
     val mode = if (app.hostMode) ConnectionMode.Host else ConnectionMode.Renter
@@ -504,7 +507,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                         composable(AccountPattern, arguments = listOf(navArgument("page") { type = NavType.StringType })) { backStack ->
                             val page = AccountScreen.entries.firstOrNull { it.name == backStack.argument("page") }
                             val guestPage = page == AccountScreen.Appearance || page == AccountScreen.Legal
-                            if (page != null && (mock || page != AccountScreen.DeleteAccount) && (app.signedIn || guestPage)) {
+                            if (page != null && (app.signedIn || guestPage)) {
                                 AccountDestination(page, app, appModel, account, nav, marketState.savedIds.size,
                                     onNotifications = { requireAccount(ProtectedAction.Notifications) },
                                     onFavorites = { requireAccount(ProtectedAction.Favorites) },
@@ -585,9 +588,7 @@ private fun AccountDestination(
         hostMode = app.hostMode,
         themePreference = AccountThemePreference.valueOf(app.theme.name),
         onThemePreferenceChange = { model.setTheme(ThemePreference.valueOf(it.name)) },
-        onScreenChange = {
-            if (mock || it != AccountScreen.DeleteAccount) nav.open(accountRoute(it.name))
-        },
+        onScreenChange = { nav.open(accountRoute(it.name)) },
         onBack = { nav.popBackStack() },
         onSignIn = { nav.open(authRoute(AuthPage.SignIn.name)) },
         onSignUp = { nav.open(authRoute(AuthPage.SignUp.name)) },
@@ -599,13 +600,15 @@ private fun AccountDestination(
         onFavorites = onFavorites,
         onReports = onReports,
         onSignOut = onSignOut,
-        onChangePassword = if (mock) ({ nav.open(authRoute(AuthPage.ForgotPassword.name)) }) else null,
+        onChangePassword = if (mock) ({ nav.open(authRoute(AuthPage.ForgotPassword.name)) })
+            else ({ nav.open(accountRoute(AccountScreen.ChangePassword.name)) }),
         onMockDelete = onSignOut.takeIf { mock },
         savedCount = if (app.signedIn) savedCount else 0,
         onDiagnostics = if (BuildConfig.DEBUG) ({ nav.open(DiagnosticsRoute) }) else null,
         accountModel = account,
-        verifiedProfile = identity?.let { AccountUiState(name = it.name, phone = it.phone.orEmpty(), email = it.email.orEmpty()) },
-        onSaveVerifiedProfile = if (identity != null) model::saveProfile else null,
+        verifiedProfile = identity?.let {
+            AccountUiState(name = it.name, phone = it.phone.orEmpty(), email = it.email.orEmpty(), identity = it)
+        },
         onVerification = if (app.hostMode) ({ nav.open(managementRoute(ManagementDestination.Verification)) }) else null,
         onSimulateSessionExpiry = onSimulateSessionExpiry,
     )
@@ -633,7 +636,11 @@ private fun SessionAccessPanel(session: AccountSession, retry: () -> Unit, signO
         else -> back
     }
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        MarketMessage(RentoraSymbol.Lock, stringResource(title), stringResource(message), stringResource(action), onAction)
+        MarketMessage(
+            RentoraSymbol.Lock, stringResource(title), stringResource(message), stringResource(action), onAction,
+            secondary = if (action == R.string.market_retry) stringResource(R.string.account_sign_out) else null,
+            onSecondary = signOut,
+        )
     }
 }
 

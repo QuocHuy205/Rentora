@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import vn.rentora.app.BuildConfig
 import vn.rentora.app.feature.auth.AccountSession
+import vn.rentora.app.feature.account.AccountViewModel
 import vn.rentora.app.feature.auth.MockEmailVerification
 import vn.rentora.app.feature.auth.SessionRepository
 import vn.rentora.app.feature.marketplace.domain.MarketplaceRepository
@@ -73,7 +74,7 @@ internal class RentoraAppViewModel @Inject constructor(
         viewModelScope.launch { interactiveAuth.cancelRecovery() }
     }
 
-    suspend fun saveProfile(name: String, phone: String?) = sessions.accounts.saveProfile(name, phone)
+    fun createAccountModel() = AccountViewModel(null, sessions.accounts, interactiveAuth)
 
     fun completeMockSignIn() {
         if (BuildConfig.DEBUG) savedState["rentora.mock.signedIn"] = true
