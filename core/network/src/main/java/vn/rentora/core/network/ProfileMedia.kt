@@ -29,8 +29,10 @@ class AvatarUpload(val bytes: ByteArray, val mime: String) {
     fun valid() = bytes.size in 1..MaxAvatarBytes && mime in setOf("image/jpeg", "image/png")
 }
 
-internal fun avatarPath(asset: String, path: String): Boolean {
-    val prefix = "/storage/v1/object/sign/profile-media/ready/$asset?token="
+internal fun avatarPath(asset: String, path: String) = readyImagePath("profile-media", asset, path)
+
+internal fun readyImagePath(bucket: String, asset: String, path: String): Boolean {
+    val prefix = "/storage/v1/object/sign/$bucket/ready/$asset?token="
     return asset.matches(Regex("[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")) &&
         path.startsWith(prefix) && path.removePrefix(prefix).matches(Regex("[A-Za-z0-9._-]{1,4096}"))
 }

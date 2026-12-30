@@ -168,6 +168,9 @@ internal class AccountSessions(private val gateway: IdentityGateway, private val
 
     private fun currentIdentity() = (state.value.session as? AccountSession.Active)?.identity
 
+    fun currentReference(accountId: String): SessionReference? =
+        reference?.takeIf { !signingOut && currentIdentity()?.accountId == accountId && gateway.isCurrent(it) }
+
     // Once confirmed, a server-side change may commit even if the screen disappears.
     // Apply its result in the session scope, bound to the exact session that submitted it.
     private suspend fun confirmedCommand(
