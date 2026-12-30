@@ -8,11 +8,11 @@ import { setTimeout as wait } from 'node:timers/promises'
 const config = JSON.parse(readFileSync(0, 'utf8'))
 const project = 'mzrzxqsmdwnvkjgwejve'
 const idPattern = /^[a-f0-9-]{36}$/
-const lane = config.phase04 ? 'auth04' : 'auth01'
+const lane = (config.marketplace || config.recover) ? 'mvp' : config.phase04 ? 'auth04' : 'auth01'
 const appId = 'vn.rentora.app.debug'
 const users = []
 const names = []
-const runId = randomUUID()
+let runId = randomUUID()
 let stage = 'target validation'
 let failed = false
 
@@ -58,7 +58,7 @@ async function screenWith(label) {
     for (let attempt = 0; attempt < 8; attempt++) {
       if (onAvd('shell', 'uiautomator', 'dump', path).includes('dumped to:')) {
         const screen = onAvd('shell', 'cat', path)
-        if (screen.includes('text="' + label + '"') || screen.includes('content-desc="' + label + '"')) return screen
+        if ([label].flat().some(value => screen.includes('text="' + value + '"') || screen.includes('content-desc="' + value + '"'))) return screen
       }
       await wait(350)
     }
@@ -89,7 +89,7 @@ async function instrument(mode, user) {
   args.push(appId + '.test/vn.rentora.app.validation.FoundationValidationRunner')
   try {
     const output = await new Promise((resolve, reject) => {
-      const proc = spawn(config.adb, args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: 115_000, windowsHide: true })
+      const proc = spawn(config.adb, args, { stdio: ['ignore', 'pipe', 'ignore'], timeout: mode === 'mvp_owner' ? 260_000 : 115_000, windowsHide: true })
       let report = ''
       let sent = false
       proc.stdout.on('data', chunk => {
@@ -98,7 +98,7 @@ async function instrument(mode, user) {
           sent = true
           const socket = createConnection(port, '127.0.0.1', () => socket.write(JSON.stringify({
             authId: user.authId, accountId: user.accountId, email: user.email, password: user.password,
-            key: user.key, replacement: user.replacement,
+            key: user.key, replacement: user.replacement, mvp: user.mvp,
           }) + '\n'))
           socket.setTimeout(20_000, () => socket.destroy())
           socket.on('error', reject)
@@ -107,7 +107,10 @@ async function instrument(mode, user) {
       proc.on('error', reject)
       proc.on('close', () => resolve(report))
     })
-    const reason = output.match(/(?:avatar_stage|failure_type|failure_at)=[\w:]+/g)?.join(' ')
+    if (!output.includes('validation=PASS') && config.marketplace) {
+      console.log('MVP step', output.match(/mvp_check=[a-zA-Z_0-9]+/g)?.slice(-2) ?? 'startup')
+    }
+    const reason = output.match(/(?:avatar_stage|failure_type|failure_at)=[\w:$]+/g)?.join(' ')
     if (!output.includes('validation=PASS') && reason) console.log('AVD ' + reason)
     check(output.includes('validation=PASS'))
   } finally {
@@ -154,7 +157,34 @@ async function group(label, test) {
 
 try {
   check(config.project === project)
-  if (config.phase04) {
+  if (config.recover) {
+    stage = 'scoped recovery of retired MVP fixtures'
+    const code = config.recover
+    check(/^mvp_[a-f0-9]{12}$/.test(code))
+    const rows = sql("select u.id,u.email,a.id as account from auth.users u join private.accounts a on a.auth_user_id=u.id " +
+      "where u.email ~ '^mvp-[0-9a-f-]{36}-(a|b|moderator)@example[.]test$' and 'mvp_'||left(replace(substring(u.email from 5),'-',''),12)='" + code + "'")
+    check(rows.length > 0 && rows.length <= 3)
+    runId = rows[0].email.slice(4,40)
+    check(idPattern.test(runId) && rows.every(row => row.email.startsWith('mvp-' + runId + '-') &&
+      idPattern.test(row.id) && idPattern.test(row.account)))
+    const accounts = rows.map(row => "'" + row.account + "'").join(',')
+    const safe = sql("select exists(select 1 from private.areas where code='" + code + "' and name='Synthetic Dev " + code +
+      "' and not is_active) and not exists(select 1 from private.properties where area_code='" + code +
+      "' and status<>'archived') and not exists(select 1 from private.system_role_assignments where account_id in (" +
+      accounts + ") and revoked_at is null) and not exists(select 1 from private.media_assets m join storage.objects o " +
+      "on o.bucket_id=m.bucket_id and o.name='staged/'||m.id where m.uploader_account_id in (" + accounts + ")) as ok")
+    check(safe[0].ok === true)
+    sql("update private.media_assets set original_deleted_at=clock_timestamp(),state=case when state='ready' then state else 'deleted' end " +
+      "where original_deleted_at is null and uploader_account_id in (" + accounts + ") and property_id in " +
+      "(select id from private.properties where area_code='" + code + "' and status='archived') returning id")
+    for (const row of rows) {
+      names.push(row.email)
+      users.push({ email: row.email, authId: row.id, accountId: row.account })
+    }
+  } else if (config.marketplace) {
+    const { marketplace } = await import('./marketplace.mjs')
+    await marketplace({ check, createFixture, group, instrument, api, sql, onAvd, screenWith, tapLabel, runId, users })
+  } else if (config.phase04) {
     const { runAuth04 } = await import('./auth04.mjs')
     await runAuth04({ check, createFixture, group, instrument, api, me, sql, signIn, onAvd, screenWith, tapLabel }, config.sessionOnly)
   } else {
@@ -270,7 +300,7 @@ async function cleanup() {
       const remaining = sql("select count(*)::int as count from auth.users where email in ('" + names.join("','") + "')")
       check(remaining[0].count === 0)
     }
-    if (users.length > 0 && !failed) console.log('PASS cleanup of ' + users.length + ' synthetic Auth users, account history retained')
+    if (users.length > 0) console.log('PASS cleanup of ' + users.length + ' synthetic Auth users, account history retained')
   } catch {
     console.error('FAIL synthetic Auth cleanup')
     failed = true
