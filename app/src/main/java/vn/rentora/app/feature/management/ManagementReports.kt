@@ -164,15 +164,21 @@ internal fun ManagementVerificationEditor(state: ManagementUiState, onBack: () -
         ManagementEmpty(R.string.management_verification_no_house, R.string.management_verification_no_house_description)
         return
     }
-    val verification = state.verificationByHouse[house.id] ?: ManagementVerification()
-    key(house.id, verification.status) {
+    val history = state.verificationHistory[house.id].orEmpty()
+    var listingId by rememberSaveable(house.id) { mutableStateOf<String?>(null) }
+    val options = state.listings.filter { listing -> state.rooms.any { it.houseId == house.id && it.id == listing.roomId } }
+    val target = listingId?.takeIf { id -> options.any { it.id == id } }
+    val verification = if (state.catalog == null) state.verificationByHouse[house.id] ?: ManagementVerification()
+        else history.filter { it.listingId == target }.currentVerification()
+    key(house.id, target, verification.status) {
         VerificationForm(
             house, houses, verification, state.busy, state.offline, onBack,
+            history, options, target, { listingId = it },
             onHouseSelected = {
                 houseId = it
                 onAction(ManagementUiAction.DismissMessage)
             },
-            onSubmit = { note, uri -> onAction(ManagementUiAction.SubmitVerification(house.id, note, uri.toString())) },
+            onSubmit = { note, uri -> onAction(ManagementUiAction.SubmitVerification(house.id, note, uri.toString(), target)) },
         )
     }
 }
@@ -185,6 +191,10 @@ private fun VerificationForm(
     busy: Boolean,
     offline: Boolean,
     onBack: () -> Unit,
+    history: List<ManagementVerification>,
+    options: List<ManagementListing>,
+    listingId: String?,
+    selectScope: (String?) -> Unit,
     onHouseSelected: (String) -> Unit,
     onSubmit: (String, Uri) -> Unit,
 ) {
@@ -227,7 +237,20 @@ private fun VerificationForm(
             val choices = if (!busy && houses.size > 1) houses.map { it.id to it.name } else emptyList()
             ManagementPicker(house.name, choices, onHouseSelected)
         }
-        ManagementBadge(status.label, status.tone)
+        if (house.areaCode != null && options.isNotEmpty()) {
+            ManagementPicker(options.find { it.id == listingId }?.title ?: house.name,
+                listOf("" to house.name) + options.map { it.id to it.title }) { selectScope(it.ifBlank { null }) }
+        }
+        if (status != ManagementVerificationStatus.New || history.none { it.listingId == listingId }) {
+            ManagementBadge(status.label, status.tone)
+        }
+        if (history.isNotEmpty()) {
+            ManagementSection(stringResource(R.string.management_verification_history))
+            history.forEach { item ->
+                val label = options.find { it.id == item.listingId }?.title ?: item.listingId?.take(8) ?: house.name
+                ManagementMuted(stringResource(R.string.management_two_labels, label, stringResource(item.status.label)))
+            }
+        }
         Text(stringResource(R.string.management_verification_explanation), style = MaterialTheme.typography.bodyMedium)
         verification.decisionReason?.let { reason ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -295,12 +318,14 @@ private val ManagementReportReason.label get() = when (this) {
 private val ManagementReportStatus.label get() = when (this) {
     ManagementReportStatus.Received -> R.string.management_report_received
     ManagementReportStatus.InReview -> R.string.management_report_review
+    ManagementReportStatus.Dismissed -> R.string.management_dismissed
     ManagementReportStatus.Resolved -> R.string.management_report_resolved
 }
 
 private val ManagementReportStatus.tone get() = when (this) {
     ManagementReportStatus.Received -> ManagementTone.Blue
     ManagementReportStatus.InReview -> ManagementTone.Warning
+    ManagementReportStatus.Dismissed -> ManagementTone.Warning
     ManagementReportStatus.Resolved -> ManagementTone.Success
 }
 
