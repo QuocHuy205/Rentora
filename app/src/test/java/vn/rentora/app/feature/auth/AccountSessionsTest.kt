@@ -6,6 +6,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
+import vn.rentora.core.network.AvatarStage
+import vn.rentora.core.network.AvatarUpload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -16,6 +19,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import vn.rentora.app.feature.account.validDimensions
 import vn.rentora.app.navigation.ProtectedAction
 import vn.rentora.app.navigation.canResumeAfterSignIn
 import vn.rentora.core.network.AuthObservation
@@ -26,6 +30,14 @@ import vn.rentora.core.network.SessionReference
 import vn.rentora.core.network.VerifiedIdentity
 
 class AccountSessionsTest {
+    @Test fun avatarPixelLimitRejectsInvalidDimensionsAndOverflow() {
+        assertTrue(validDimensions(4000, 3000))
+        assertFalse(validDimensions(4000, 3001))
+        assertFalse(validDimensions(Int.MAX_VALUE, Int.MAX_VALUE))
+        assertFalse(validDimensions(-1, -1))
+        assertFalse(validDimensions(1, 0))
+    }
+
     @Test fun coldStartDoesNotOpenProtectedAccess() = exercise {
         assertEquals(AccountSession.Initializing, sessions.state.value.session)
         gateway.observations.value = AuthObservation.Guest
@@ -81,6 +93,7 @@ class AccountSessionsTest {
         sessions.retry()
         await<AccountSession.Ended>()
         assertEquals(1, sessions.state.value.boundary)
+        assertEquals("auth-a", gateway.forgotten)
         gateway.read = { IdentityResult.Success(profile("account-auth-a")) }
         gateway.present("auth-a")
         await<AccountSession.Active>()
@@ -197,6 +210,107 @@ class AccountSessionsTest {
         assertTrue(ProtectedAction.Favorite.canResumeAfterSignIn(mock = true))
     }
 
+    @Test fun editedProfileNeverBorrowsNewerVersion() = exercise {
+        gateway.present("a")
+        val original = await<AccountSession.Active>().identity
+        gateway.read = { IdentityResult.Success(profile(original.accountId, version = 3)) }
+        sessions.retry()
+        sessions.state.first { (it.session as? AccountSession.Active)?.identity?.profileVersion == 3L }
+        assertEquals(ProfileSaveResult.Conflict, sessions.saveProfile("A", null, original))
+        assertEquals(0, gateway.writes)
+    }
+
+    @Test fun validateProfileBeforeRequest() = exercise {
+        gateway.present("a")
+        await<AccountSession.Active>()
+        for (name in listOf(" ", "a".repeat(101))) {
+            assertEquals(ProfileSaveResult.InvalidInput, sessions.saveProfile(name, null))
+        }
+        for (phone in listOf("123", "+0000123456789", "0123456789", "+1234567890123456")) {
+            assertEquals(ProfileSaveResult.InvalidInput, sessions.saveProfile("A", phone))
+        }
+        assertEquals(0, gateway.writes)
+        assertEquals(ProfileSaveResult.Saved, sessions.saveProfile("A".repeat(100), "+12345678"))
+    }
+
+    @Test fun oldEditorAndAvatarDoNotCrossAccounts() = exercise {
+        gateway.present("a")
+        val original = await<AccountSession.Active>().identity
+        gateway.present("b")
+        sessions.state.first { (it.session as? AccountSession.Active)?.authUserId == "b" }
+        assertEquals(ProfileSaveResult.Denied, sessions.saveProfile("stale", null, original))
+        assertEquals(ProfileSaveResult.Denied, sessions.requestDeletion(original, true, "key"))
+        assertEquals(ProfileSaveResult.Denied, sessions.uploadAvatar(original, AvatarUpload(byteArrayOf(1), "image/jpeg")) {})
+        assertEquals(0, gateway.writes)
+    }
+
+    @Test fun stepUpDoesNotReplayDeletionAndRequiresConfirmation() = exercise {
+        gateway.present("a")
+        val original = await<AccountSession.Active>().identity
+        assertEquals(ProfileSaveResult.InvalidInput, sessions.requestDeletion(original, false, "key"))
+        assertEquals(0, gateway.writes)
+        gateway.writeResult = IdentityResult.Failure(IdentityFailure.StepUp)
+        assertEquals(ProfileSaveResult.StepUp, sessions.requestDeletion(original, true, "key"))
+        sessions.retry()
+        assertEquals(1, gateway.writes)
+        assertEquals("key", gateway.savedRequest?.id)
+        assertTrue(sessions.state.value.session is AccountSession.Active)
+    }
+
+    @Test fun deletionUsesAccountVersionAndImmediatelyDropsAccess() = exercise {
+        gateway.read = { IdentityResult.Success(profile("a", version = 8)) }
+        gateway.present("a")
+        val original = await<AccountSession.Active>().identity
+        gateway.read = { IdentityResult.Success(profile("a", status = "pending_deletion")) }
+        assertEquals(ProfileSaveResult.Saved, sessions.requestDeletion(original, true, "key"))
+        assertEquals(1L, gateway.savedRequest?.version)
+        assertTrue(await<AccountSession.Restricted>().pendingDeletion)
+        assertEquals(ProfileSaveResult.Denied, sessions.requestDeletion(original, true, "key"))
+        assertEquals(1, gateway.writes)
+    }
+
+    @Test fun doubleSubmitAndDelayedWriteAfterSwitchAreDenied() = exercise {
+        gateway.present("a")
+        val original = await<AccountSession.Active>().identity
+        val held = CompletableDeferred<Unit>()
+        gateway.block = held
+        kotlinx.coroutines.coroutineScope {
+            val first = async { sessions.saveProfile("A", null, original) }
+            gateway.writing.await()
+            assertEquals(ProfileSaveResult.Busy, sessions.saveProfile("A", null, original))
+            gateway.present("b")
+            sessions.state.first { (it.session as? AccountSession.Active)?.authUserId == "b" }
+            held.complete(Unit)
+            assertEquals(ProfileSaveResult.Denied, first.await())
+        }
+        assertEquals(1, gateway.writes)
+    }
+
+    @Test fun leavingTheScreenAfterConfirmationStillClosesAccessOnCommit() = exercise {
+        gateway.present("a")
+        val original = await<AccountSession.Active>().identity
+        val held = CompletableDeferred<Unit>()
+        gateway.block = held
+        kotlinx.coroutines.coroutineScope {
+            val screen = async { sessions.requestDeletion(original, true, "key") }
+            gateway.writing.await()
+            screen.cancel()
+            assertEquals(ProfileSaveResult.Busy, sessions.requestDeletion(original, true, "key"))
+            gateway.read = { IdentityResult.Success(profile(original.accountId, status = "pending_deletion")) }
+            held.complete(Unit)
+            assertTrue(await<AccountSession.Restricted>().pendingDeletion)
+        }
+        assertEquals(1, gateway.writes)
+    }
+
+    @Test fun passwordPolicyAndStepUpAreIndependent() = exercise {
+        gateway.present("a")
+        val original = await<AccountSession.Active>().identity
+        assertEquals(ProfileSaveResult.InvalidInput, sessions.changePassword(original, "short"))
+        assertEquals(ProfileSaveResult.StepUp, sessions.changePassword(original, UUID.randomUUID().toString() + "a1"))
+        assertTrue(sessions.state.value.session is AccountSession.Active)
+    }
+
     private fun exercise(test: suspend Harness.() -> Unit) = runBlocking {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
         try {
@@ -222,6 +336,16 @@ class AccountSessionsTest {
         var writeResult: IdentityResult<Unit> = IdentityResult.Success(Unit)
         var savedRequest: Write? = null
         var writes = 0
+        val writing = CompletableDeferred<Unit>()
+        var block: CompletableDeferred<Unit>? = null
+
+        override suspend fun readAvatar(reference: SessionReference, asset: String) = IdentityResult.Success(byteArrayOf())
+        override suspend fun uploadAvatar(reference: SessionReference, photo: AvatarUpload, version: Long, progress: (AvatarStage) -> Unit) = writeResult
+        override suspend fun requestDeletion(reference: SessionReference, version: Long, requestId: String) =
+            saveProfile(reference, "", null, version, requestId)
+        override suspend fun changePassword(reference: SessionReference, password: String) = IdentityResult.Failure(IdentityFailure.StepUp)
+        override fun discardStepUp() = Unit
+        override suspend fun recoverRefresh() = Unit
 
         fun present(id: String, continuation: Boolean = false) {
             observations.value = AuthObservation.Present(object : SessionReference { override val authUserId = id }, continuation)
@@ -234,11 +358,19 @@ class AccountSessionsTest {
 
         override suspend fun saveProfile(reference: SessionReference, name: String, phone: String?, version: Long, requestId: String): IdentityResult<Unit> {
             writes++
+            writing.complete(Unit)
+            block?.await()
             savedRequest = Write(reference.authUserId, version, requestId)
             return writeResult
         }
 
-        override suspend fun signOut() = logout()
+        var forgotten: String? = null
+        override suspend fun signOut(rejectedSession: SessionReference?): IdentityResult<Unit> {
+            if (rejectedSession == null) return logout()
+            check(isCurrent(rejectedSession))
+            forgotten = rejectedSession.authUserId
+            return cleared()
+        }
 
         fun cleared(): IdentityResult<Unit> {
             observations.value = AuthObservation.Cleared

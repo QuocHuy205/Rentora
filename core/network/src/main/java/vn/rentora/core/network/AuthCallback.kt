@@ -37,7 +37,7 @@ internal fun parseAuthCallback(url: String): AuthCallback {
     return AuthCallback.Invalid
 }
 
-internal enum class RedirectPurpose { Verification, Recovery, Google, DebugGoogle }
+internal enum class RedirectPurpose { Verification, Recovery, Google, DebugGoogle, GoogleStepUp }
 
 internal class PendingRedirect(
     val purpose: RedirectPurpose,
@@ -46,8 +46,12 @@ internal class PendingRedirect(
     val sent: Long,
     val expires: Long,
     val returnTo: String? = null,
+    private val attemptId: String? = null,
 ) {
-    val google get() = purpose == RedirectPurpose.Google || purpose == RedirectPurpose.DebugGoogle
+    val google get() = purpose in setOf(RedirectPurpose.Google, RedirectPurpose.DebugGoogle, RedirectPurpose.GoogleStepUp)
+
+    fun matchesAttempt(id: String?) = purpose == RedirectPurpose.GoogleStepUp &&
+        !id.isNullOrBlank() && attemptId == id && returnTo == null
 
     fun validAt(now: Long) = sent > 0 && now in sent until expires &&
         expires - sent <= (if (google) GoogleWindowMs else EmailWindowMs) &&
