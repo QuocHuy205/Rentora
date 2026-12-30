@@ -4,6 +4,10 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import vn.rentora.app.feature.marketplace.domain.MarketRequests
+import vn.rentora.app.feature.marketplace.domain.OnlineMarketplace
 import java.text.Normalizer
 import java.time.LocalDate
 import java.util.Locale
@@ -28,10 +32,17 @@ data class MarketplaceUiState(
     val feed: ListingFeed = ListingFeed.Loading,
     val query: String = "",
     val filters: ListingFilters = ListingFilters(),
+    val online: Boolean = false,
+    val requests: MarketRequests = MarketRequests(),
 ) {
+    val catalog get() = (feed as? ListingFeed.Available)?.catalog
     val allListings: List<Listing> get() = (feed as? ListingFeed.Available)?.listings.orEmpty()
+    fun listing(id: String): Listing? = if (online && requests.selected == id) requests.detail
+        else (allListings + (feed as? ListingFeed.Available)?.favorites.orEmpty()).find { it.id == id }
+    fun detailFeed(id: String): ListingFeed = if (!online) feed else if (requests.selected != id) ListingFeed.Loading
+        else ListingFeed.Available(emptyList(), savedIds, requests.detailStatus)
     val savedIds: Set<String> get() = (feed as? ListingFeed.Available)?.savedIds.orEmpty()
-    val matches: List<Listing> get() = filterListings(allListings, query, filters)
+    val matches: List<Listing> get() = filterListings(allListings, query, if (online) ListingFilters() else filters)
 }
 
 internal fun MarketplaceUiState.withoutPublicListings(unpublishedIds: Set<String>): MarketplaceUiState {
@@ -48,13 +59,16 @@ class MarketplaceViewModel @Inject constructor(
     private val query = savedState.getStateFlow("query", "")
     private val filterValues = savedState.getStateFlow("filters", arrayListOf<String>())
 
-    val uiState: StateFlow<MarketplaceUiState> = combine(repository.feed, query, filterValues) { feed, query, values ->
-        MarketplaceUiState(feed, query, restoreFilters(values))
-    }.stateIn(
-        viewModelScope,
-        SharingStarted.WhileSubscribed(5_000),
-        MarketplaceUiState(repository.feed.value, query.value, restoreFilters(filterValues.value)),
-    )
+    private val live = repository as? OnlineMarketplace
+    private val remoteFilters = MutableStateFlow(ListingFilters())
+    private var pageJob: Job? = null
+    private var detailJob: Job? = null
+    private var savedJob: Job? = null
+    val uiState = combine(repository.feed, query, filterValues, remoteFilters,
+        live?.requests ?: MutableStateFlow(MarketRequests())) { feed, text, values, remote, requests ->
+        MarketplaceUiState(feed, text, if (live == null) restoreFilters(values) else remote, live != null, requests)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, MarketplaceUiState(repository.feed.value,
+        query.value, restoreFilters(filterValues.value), live != null))
 
     init {
         if (repository.feed.value == ListingFeed.Loading) refresh()
@@ -65,6 +79,11 @@ class MarketplaceViewModel @Inject constructor(
     }
 
     fun applyFilters(filters: ListingFilters) {
+        if (live != null) {
+            remoteFilters.value = filters
+            refresh()
+            return
+        }
         savedState["filters"] = arrayListOf(
             filters.district?.name.orEmpty(),
             filters.type?.name.orEmpty(),
@@ -78,12 +97,41 @@ class MarketplaceViewModel @Inject constructor(
         }
     }
 
-    fun refresh() {
-        viewModelScope.launch { repository.refresh() }
+    private var opened = false
+    fun onExplore() {
+        if (opened) {
+            val feed = repository.feed.value as? ListingFeed.Available
+            if (feed == null || feed.status != ListingFeed.Status.Current || feed.listings.any {
+                    it.publication?.expires?.isAfter(java.time.Instant.now()) == false
+                }) refresh() else favorites()
+        }
+        opened = true
     }
 
-    fun setSaved(listingId: String, saved: Boolean) = repository.setSaved(listingId, saved)
+    fun refresh() {
+        pageJob?.cancel()
+        pageJob = viewModelScope.launch { live?.search(remoteFilters.value, false) ?: repository.refresh() }
+        favorites()
+    }
 
+    fun more() {
+        if (pageJob?.isActive != true) pageJob = viewModelScope.launch { live?.search(remoteFilters.value, true) }
+    }
+    fun favorites() {
+        if (live == null) return
+        savedJob?.cancel()
+        savedJob = viewModelScope.launch { live.favorites() }
+    }
+    fun detail(id: String) {
+        if (live == null) return
+        detailJob?.cancel()
+        detailJob = viewModelScope.launch { live.detail(id) }
+    }
+    fun setSaved(listingId: String, saved: Boolean) {
+        viewModelScope.launch { repository.setSaved(listingId, saved) }
+    }
+    suspend fun image(id: String) = live?.image(id)
+    fun dismissError() = live?.dismissError()
     fun clearPrivateState() = repository.clearPrivateState()
 }
 
@@ -118,8 +166,8 @@ private inline fun <reified T : Enum<T>> List<String>.enumAt(index: Int): T? =
 private fun restoreFilters(values: List<String>) = ListingFilters(
     district = values.enumAt<District>(0),
     type = values.enumAt<RoomType>(1),
-    minRent = values.getOrNull(2)?.toIntOrNull(),
-    maxRent = values.getOrNull(3)?.toIntOrNull(),
+    minRent = values.getOrNull(2)?.toLongOrNull(),
+    maxRent = values.getOrNull(3)?.toLongOrNull(),
     minArea = values.getOrNull(4)?.toIntOrNull(),
     sort = values.enumAt<ListingSort>(5) ?: ListingSort.Newest,
     amenities = Amenity.entries.filter { it.name in values.drop(6) }.toSet(),
