@@ -225,7 +225,7 @@ Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a cài mới ở cổng API
 
 ## Authentication trên Dev
 
-AUTH-01 dùng lại Supabase Auth PKCE và Android Keystore. Khi khởi động hoặc đổi phiên, app xác minh Auth user và đọc `api.me` trước khi mở màn hình riêng tư. Hồ sơ Dev dùng `upsert_profile`. Dữ liệu nghiệp vụ vẫn dùng mock. Chế độ Người thuê/Chủ trọ chỉ đổi giao diện. Debug có thể chạy UI demo khi cấu hình `disabled` hoặc mở một kịch bản QA.
+AUTH-01 dùng lại Supabase Auth PKCE và Android Keystore. Khi khởi động hoặc đổi phiên, app xác minh Auth user và đọc `api.me` trước khi mở màn hình riêng tư. Hồ sơ và ảnh đại diện dùng API, Storage riêng tư và Edge của Dev. Dữ liệu nghiệp vụ vẫn dùng mock. Chế độ Người thuê/Chủ trọ chỉ đổi giao diện. Debug có thể chạy UI demo khi cấu hình `disabled` hoặc mở một kịch bản QA.
 
 Chạy unit test với `.\gradlew.bat :app:testDebugUnitTest :core:network:testDebugUnitTest`. Script `supabase/validation/hosted/auth01.ps1` kiểm Auth/Data API trên Rentora-Dev bằng fixture tổng hợp và xác minh dọn tài khoản. Để kiểm AVD, cài APK Debug môi trường `dev` và APK kiểm thử lên AVD riêng `Rentora_Auth01_API_33`. Truyền serial của thiết bị qua `-Emulator emulator-<port>`. Credential tổng hợp đến APK kiểm thử qua socket tạm trong bộ nhớ. Credential quản trị chỉ dùng ở máy chạy script.
 
@@ -233,7 +233,17 @@ AUTH-02 tích hợp đăng ký, đăng nhập, gửi lại email xác minh và �
 
 Để lặp lại nghiệm thu local, chạy `supabase/validation/auth02-local.ps1 -Action Start`. Build và cài APK Debug môi trường `local` trỏ tới `http://127.0.0.1:54321` cùng APK instrumentation trên AVD `Rentora_Auth02_API_33`. Chạy `supabase/validation/auth02-local.ps1 -Action Test -Emulator emulator-<port>`. Script đọc email từ Mailpit, đi qua callback Android và dọn đúng user cùng email tổng hợp đã tạo. Dùng `-Action Stop` để dừng stack cô lập.
 
-Nghiệm thu Hosted Email Auth cần hộp thư được chủ dự án cho phép và chưa gắn với tài khoản Rentora hiện có. SMTP mặc định của Supabase chỉ gửi cho thành viên nhóm dự án và có quota 2 email mỗi giờ trên toàn project. Đăng ký và recovery cần một email mỗi luồng. Nếu thử gửi lại, dành lượt gửi ở cửa sổ quota tiếp theo. AUTH-03 xử lý Google OAuth, App Links và liên kết danh tính. AUTH-04 hoàn tất vòng đời tài khoản. [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md) · [Giới hạn SMTP](https://supabase.com/docs/guides/auth/testing-auth-flows)
+Nghiệm thu Hosted Email Auth cần hộp thư được chủ dự án cho phép và chưa gắn với tài khoản Rentora hiện có. SMTP mặc định của Supabase chỉ gửi cho thành viên nhóm dự án và có quota 2 email mỗi giờ trên toàn project. Đăng ký và recovery cần một email mỗi luồng. Nếu thử gửi lại, dành lượt gửi ở cửa sổ quota tiếp theo. [Điều kiện nghiệm thu còn lại](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md#nghiệm-thu-email-và-liên-kết-trên-hosted) · [Giới hạn SMTP](https://supabase.com/docs/guides/auth/testing-auth-flows)
+
+### Kiểm tra S05 và vòng đời tài khoản trên Dev
+
+Cài APK Debug `dev` và APK instrumentation cùng bản build trên AVD riêng `Rentora_Auth04_API_33` ở trạng thái khách. Dùng Supabase CLI đã đăng nhập và thay `<port>` bằng cổng AVD.
+
+```powershell
+.\supabase\validation\hosted\auth01.ps1 -Auth04 -Emulator emulator-<port>
+```
+
+Script kiểm đúng dự án và AVD, tạo hai người dùng tổng hợp, thử hồ sơ và avatar, đợi hơn 5 phút để kiểm yêu cầu xóa với AMR cũ rồi xác thực lại bằng mật khẩu. Ca thứ hai đổi mật khẩu, kiểm hạn chế và thu hồi phiên. Thêm `-SessionOnly` để chỉ chạy phần mật khẩu và phiên với một fixture. Script dọn ảnh và Auth user do lượt thử tạo, giữ lịch sử tài khoản. Không dùng tài khoản cá nhân. [Phạm vi AUTH-04](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md#auth-04-và-ranh-giới-phase-02)
 
 ### Google trên Android Debug
 
