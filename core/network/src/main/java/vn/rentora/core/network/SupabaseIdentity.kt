@@ -296,7 +296,7 @@ class SupabaseIdentity @Inject constructor(
         }
     }
 
-    private class SupabaseSession(override val authUserId: String, val session: UserSession) : SessionReference
+    internal class SupabaseSession(override val authUserId: String, val session: UserSession) : SessionReference
 
     private companion object {
         val rejected = IdentityResult.Failure(IdentityFailure.SessionRejected)
