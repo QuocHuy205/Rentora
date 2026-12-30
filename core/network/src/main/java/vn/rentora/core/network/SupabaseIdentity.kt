@@ -8,6 +8,8 @@ import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.auth.user.UserSession
 import io.github.jan.supabase.exceptions.RestException
 import io.ktor.client.request.bearerAuth
+import io.ktor.http.HttpMethod
+import kotlin.time.Clock
 import io.ktor.client.request.header
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -52,9 +54,12 @@ class VerifiedIdentity(
     val email: String?,
     val profileComplete: Boolean,
     val profileVersion: Long,
+    val accountVersion: Long = 1,
+    val avatarId: String? = null,
+    val googleLinked: Boolean = false,
 )
 
-enum class IdentityFailure { SessionRejected, Forbidden, Conflict, InvalidInput, Unavailable }
+enum class IdentityFailure { SessionRejected, Forbidden, Conflict, InvalidInput, StepUp, Unavailable }
 
 sealed interface IdentityResult<out T> {
     data class Success<T>(val value: T) : IdentityResult<T>
@@ -72,17 +77,25 @@ interface IdentityGateway {
         version: Long,
         requestId: String,
     ): IdentityResult<Unit>
-    suspend fun signOut(): IdentityResult<Unit>
+    suspend fun readAvatar(reference: SessionReference, asset: String): IdentityResult<ByteArray>
+    suspend fun uploadAvatar(reference: SessionReference, photo: AvatarUpload, version: Long, progress: (AvatarStage) -> Unit): IdentityResult<Unit>
+    suspend fun requestDeletion(reference: SessionReference, version: Long, requestId: String): IdentityResult<Unit>
+    suspend fun changePassword(reference: SessionReference, password: String): IdentityResult<Unit>
+    fun discardStepUp()
+    suspend fun recoverRefresh()
+    suspend fun signOut(rejectedSession: SessionReference? = null): IdentityResult<Unit>
 }
 
 class SupabaseIdentity @Inject constructor(
     connection: SupabaseConnection,
     configuration: NetworkConfiguration,
+    private val stepUp: AccountStepUp,
 ) : IdentityGateway {
     private val client = connection.client
     private val config = configuration as? NetworkConfiguration.Supabase
     private val auth = client?.auth
     private val logout = Mutex()
+    private val endpoint get() = checkNotNull(config).endpoint.trimEnd('/')
 
     override val observations = auth?.sessionStatus?.map { status ->
         when (status) {
@@ -103,13 +116,19 @@ class SupabaseIdentity @Inject constructor(
 
     override suspend fun readIdentity(reference: SessionReference): IdentityResult<VerifiedIdentity?> =
         withSession(reference) { session ->
+            if (session.expiresAt <= Clock.System.now()) {
+                logout.withLock {
+                    if (isCurrent(reference)) checkNotNull(auth).refreshCurrentSession()
+                }
+                return@withSession rejected
+            }
             val user = checkNotNull(auth).retrieveUser(session.accessToken)
             if (user.id != reference.authUserId) return@withSession rejected
             val response = checkNotNull(client).httpClient.get(checkNotNull(config).restUrl("me")) {
                 bearerAuth(session.accessToken)
                 header("Accept-Profile", "api")
             }
-            if (response.status.value != 200) return@withSession failure(response.status.value)
+            if (response.status.value != 200) return@withSession identityFailure(response.status.value)
             val rows = Json.parseToJsonElement(response.bodyAsText()).jsonArray
             if (rows.isEmpty()) return@withSession IdentityResult.Success(null)
             val row = rows.single().jsonObject
@@ -122,6 +141,9 @@ class SupabaseIdentity @Inject constructor(
                     email = user.email,
                     profileComplete = row.getValue("profile_status").jsonPrimitive.content == "complete",
                     profileVersion = row.getValue("profile_version").jsonPrimitive.long,
+                    accountVersion = row.getValue("account_version").jsonPrimitive.long,
+                    avatarId = row["avatar_asset_id"]?.jsonPrimitive?.contentOrNull,
+                    googleLinked = user.identities.orEmpty().any { it.provider == "google" },
                 ),
             )
         }
@@ -145,10 +167,89 @@ class SupabaseIdentity @Inject constructor(
                 put("p_idempotency_key", requestId)
             }.toString())
         }
-        if (response.status.value == 200) IdentityResult.Success(Unit) else failure(response.status.value)
+        if (response.status.value == 200) IdentityResult.Success(Unit) else identityFailure(response.status.value)
     }
 
-    override suspend fun signOut(): IdentityResult<Unit> = logout.withLock {
+    override suspend fun recoverRefresh() {
+        val sdk = auth ?: return
+        if (sdk.sessionStatus.value !is SessionStatus.RefreshFailure || !logout.tryLock()) return
+        try {
+            val persisted = sdk.sessionManager.loadSession()
+            if (sdk.sessionStatus.value is SessionStatus.RefreshFailure) {
+                sdk.importSession(persisted, source = SessionSource.Storage)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Continue to deny private access. Explicit local logout remains available.
+        } finally {
+            logout.unlock()
+        }
+    }
+
+    override fun discardStepUp() = stepUp.clear()
+
+    override suspend fun readAvatar(reference: SessionReference, asset: String) =
+        withSession(reference) { session ->
+            ProfileMedia(checkNotNull(client), endpoint, session.accessToken) { isCurrent(reference) }.read(asset)
+        }
+
+    override suspend fun uploadAvatar(
+        reference: SessionReference, photo: AvatarUpload, version: Long, progress: (AvatarStage) -> Unit,
+    ) = withSession(reference) { session ->
+        ProfileMedia(checkNotNull(client), endpoint, session.accessToken) { isCurrent(reference) }
+            .upload(photo, version, progress)
+    }
+
+    override suspend fun requestDeletion(
+        reference: SessionReference, version: Long, requestId: String,
+    ): IdentityResult<Unit> = withSession(reference) { session ->
+        stepUp.useOnce(session) { proof ->
+            if (proof != null) {
+                val live = readIdentity(reference)
+                if (live is IdentityResult.Failure) return@useOnce live
+                if ((live as IdentityResult.Success).value?.accountStatus != "active" || !isCurrent(reference)) {
+                    return@useOnce rejected
+                }
+            }
+            val result = checkNotNull(client).accountRpc(endpoint, proof ?: session.accessToken,
+                "request_account_deletion", buildJsonObject {
+                    put("p_confirm", true)
+                    put("p_expected_version", version)
+                    put("p_idempotency_key", requestId)
+                })
+            val body = result.json()
+            if (result.status.value != 200) identityFailure(result.status.value, body["message"]?.jsonPrimitive?.content)
+            else if (body.field("status") == "pending_deletion") IdentityResult.Success(Unit)
+            else identityFailure(503)
+        }
+    }
+
+    override suspend fun changePassword(
+        reference: SessionReference, password: String,
+    ): IdentityResult<Unit> = withSession(reference) { session ->
+        stepUp.useOnce(session) { proof ->
+            if (proof == null) return@useOnce IdentityResult.Failure(IdentityFailure.StepUp)
+            val live = readIdentity(reference)
+            if (live is IdentityResult.Failure) return@useOnce live
+            if ((live as IdentityResult.Success).value?.accountStatus != "active" || !isCurrent(reference)) {
+                return@useOnce rejected
+            }
+            val response = checkNotNull(client).httpClient.request("$endpoint/auth/v1/user") {
+                method = HttpMethod.Put
+                bearerAuth(proof)
+                contentType(ContentType.Application.Json)
+                setBody(buildJsonObject { put("password", password) }.toString())
+            }
+            if (response.status.value == 200) IdentityResult.Success(Unit)
+            else identityFailure(response.status.value)
+        }
+    }
+
+    override suspend fun signOut(rejectedSession: SessionReference?): IdentityResult<Unit> = logout.withLock {
+        // A rejection from a previous request must never sign out a newer session.
+        if (rejectedSession != null && !isCurrent(rejectedSession)) return@withLock IdentityResult.Success(Unit)
+        discardStepUp()
         val sdk = auth ?: return@withLock IdentityResult.Success(Unit)
         val token = (sdk.sessionStatus.value as? SessionStatus.Authenticated)?.session?.accessToken
         sdk.stopAutoRefreshForCurrentSession()
@@ -159,7 +260,7 @@ class SupabaseIdentity @Inject constructor(
         } catch (_: Exception) {
             return@withLock IdentityResult.Failure(IdentityFailure.Unavailable)
         }
-        if (token != null) {
+        if (token != null && rejectedSession == null) {
             try {
                 val endpoint = checkNotNull(config).endpoint.trimEnd('/')
                 checkNotNull(client).httpClient.post("$endpoint/auth/v1/logout?scope=local") {
@@ -186,10 +287,10 @@ class SupabaseIdentity @Inject constructor(
         } catch (error: AuthRestException) {
             when (error.errorCode) {
                 AuthErrorCode.SessionNotFound, AuthErrorCode.SessionExpired -> rejected
-                else -> failure(error.statusCode)
+                else -> identityFailure(error.statusCode)
             }
         } catch (error: RestException) {
-            failure(error.statusCode)
+            identityFailure(error.statusCode)
         } catch (_: Exception) {
             IdentityResult.Failure(IdentityFailure.Unavailable)
         }
@@ -202,14 +303,5 @@ class SupabaseIdentity @Inject constructor(
 
         fun NetworkConfiguration.Supabase.restUrl(path: String) = "${endpoint.trimEnd('/')}/rest/v1/$path"
 
-        fun failure(status: Int) = IdentityResult.Failure(
-            when (status) {
-                401 -> IdentityFailure.SessionRejected
-                403 -> IdentityFailure.Forbidden
-                409 -> IdentityFailure.Conflict
-                422 -> IdentityFailure.InvalidInput
-                else -> IdentityFailure.Unavailable
-            },
-        )
     }
 }

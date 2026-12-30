@@ -50,6 +50,7 @@ class SupabaseInteractiveAuth @Inject constructor(
     @ApplicationContext private val context: Context,
     connection: SupabaseConnection,
     configuration: NetworkConfiguration,
+    val stepUp: AccountStepUp,
 ) {
     private val client = connection.client
     private val sdk = client?.auth
@@ -176,14 +177,42 @@ class SupabaseInteractiveAuth @Inject constructor(
         if (result != EmailAuthResult.Accepted) return@userAction result
         try {
             check(auth.guest())
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(checkNotNull(url)))
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            openBrowser(checkNotNull(url))
             if (!validation) mutableGoogle.value = GoogleStatus.Waiting
             EmailAuthResult.Accepted
         } catch (failure: Exception) {
             withContext(NonCancellable) { clearPending(auth) }
             throw failure
         }
+    }
+
+    suspend fun startGoogleStepUp(userId: String): EmailAuthResult = userAction { auth ->
+        val original = auth.currentSessionOrNull() ?: return@userAction EmailAuthResult.Busy
+        if (original.user?.id != userId || original.user?.identities.orEmpty().none { it.provider == "google" } ||
+            recoveryRecord() != null
+        ) return@userAction EmailAuthResult.Busy
+        val attempt = stepUp.begin(original) ?: return@userAction EmailAuthResult.Busy
+        var opened = false
+        try {
+            var url: String? = null
+            val result = requestWithVerifier(auth, null, RedirectPurpose.GoogleStepUp, attemptId = attempt.id) {
+                url = auth.getOAuthUrl(Google, redirectUrl = authRedirect) {
+                    queryParams["prompt"] = "select_account"
+                }
+            }
+            if (result != EmailAuthResult.Accepted || stepUp.currentAttempt() !== attempt) {
+                return@userAction EmailAuthResult.Unavailable
+            }
+            openBrowser(checkNotNull(url))
+            opened = true
+            EmailAuthResult.Accepted
+        } finally {
+            if (!opened) stepUp.fail(attempt, StepUpState.Unavailable)
+        }
+    }
+
+    private fun openBrowser(url: String) {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     suspend fun cancelGoogle() = lock.withLock {
@@ -200,7 +229,6 @@ class SupabaseInteractiveAuth @Inject constructor(
         if (callback == AuthCallback.Invalid) return@withLock AuthRedirectResult.Ignored
         val auth = sdk ?: return@withLock AuthRedirectResult.Ignored
         auth.awaitInitialization()
-        if (!auth.guest()) return@withLock AuthRedirectResult.Ignored
         val expected = try {
             loadPending(fromCallback = true)
         } catch (error: CancellationException) {
@@ -209,6 +237,35 @@ class SupabaseInteractiveAuth @Inject constructor(
             return@withLock AuthRedirectResult.Ignored
         }
         if (expected == null) return@withLock AuthRedirectResult.Ignored
+        if (expected.purpose == RedirectPurpose.GoogleStepUp) {
+            val attempt = stepUp.currentAttempt()
+            if (attempt == null || !expected.matchesAttempt(attempt.id)) {
+                clearPending(auth)
+                return@withLock AuthRedirectResult.Ignored
+            }
+            try {
+                val result = runSafely {
+                    if (callback !is AuthCallback.Code || !expected.validAt(System.currentTimeMillis()) ||
+                        auth.codeVerifierCache.loadCodeVerifier()?.let(::digestVerifier) != expected.verifierDigest
+                    ) return@runSafely EmailAuthResult.LinkRejected
+                    val candidate = auth.exchangeCodeForSession(callback.value, saveSession = false)
+                    val user = candidate.user
+                    if (user == null || !expected.validAt(System.currentTimeMillis()) ||
+                        !expected.acceptsIdentity(user.email, user.identities.orEmpty().map { it.provider }, user.emailConfirmedAt != null)
+                    ) {
+                        revoke(candidate.accessToken)
+                        return@runSafely EmailAuthResult.LinkRejected
+                    }
+                    if (stepUp.accept(attempt, candidate.accessToken)) EmailAuthResult.Accepted else EmailAuthResult.LinkRejected
+                }
+                if (result == EmailAuthResult.Unavailable) stepUp.fail(attempt, StepUpState.Unavailable)
+            } finally {
+                stepUp.fail(attempt)
+                withContext(NonCancellable) { clearPending(auth) }
+            }
+            return@withLock AuthRedirectResult.Application
+        }
+        if (!auth.guest()) return@withLock AuthRedirectResult.Ignored
         if (!expected.validAt(System.currentTimeMillis())) {
             clearPending(auth)
             if (expected.google) mutableGoogle.value = GoogleStatus.Failed
@@ -287,6 +344,7 @@ class SupabaseInteractiveAuth @Inject constructor(
         email: String?,
         purpose: RedirectPurpose,
         returnTo: String? = null,
+        attemptId: String? = null,
         send: suspend () -> Unit,
     ): EmailAuthResult {
         val prior = auth.codeVerifierCache.loadCodeVerifier()
@@ -310,6 +368,7 @@ class SupabaseInteractiveAuth @Inject constructor(
                 email?.let { put("email", it) }
                 put("flow", purpose.name)
                 returnTo?.let { put("return_to", it) }
+                attemptId?.let { put("attempt_id", it) }
                 val sent = System.currentTimeMillis()
                 put("sent", sent)
                 put("expires", sent + if (email == null) PendingRedirect.GoogleWindowMs else PendingRedirect.EmailWindowMs)
@@ -333,8 +392,10 @@ class SupabaseInteractiveAuth @Inject constructor(
             data.getValue("sent").jsonPrimitive.long,
             data.getValue("expires").jsonPrimitive.long,
             data["return_to"]?.jsonPrimitive?.content,
+            data["attempt_id"]?.jsonPrimitive?.content,
         )
-        if (!fromCallback && !record.validAt(System.currentTimeMillis())) {
+        if (!fromCallback && (record.purpose == RedirectPurpose.GoogleStepUp && !record.matchesAttempt(stepUp.currentAttempt()?.id) ||
+                !record.validAt(System.currentTimeMillis()))) {
             store.delete()
             sdk?.codeVerifierCache?.deleteCodeVerifier()
             if (record.google) mutableGoogle.compareAndSet(GoogleStatus.Waiting, GoogleStatus.Failed)
