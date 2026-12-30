@@ -1,6 +1,7 @@
-param([ValidatePattern('^emulator-\d+$')][string] $Emulator)
+param([ValidatePattern('^emulator-\d+$')][string] $Emulator, [switch] $Auth04, [switch] $SessionOnly)
 
 $ErrorActionPreference = 'Stop'
+if ($SessionOnly -and !$Auth04) { throw 'SessionOnly requires Auth04.' }
 $project = 'mzrzxqsmdwnvkjgwejve'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $cli = Join-Path $root '.rentora-local/cli/node_modules/@supabase/cli-windows-x64/bin/supabase.exe'
@@ -19,18 +20,22 @@ $secret = @($values | Where-Object { $_ -like 'sb_secret_*' })
 if ($publishable.Count -ne 1 -or $secret.Count -ne 1) { throw 'Expected one publishable and one secret key.' }
 
 $adb = $null
+if ($Auth04 -and !$Emulator) { throw 'AUTH-04 requires the dedicated AVD.' }
 if ($Emulator) {
     $sdk = $env:ANDROID_HOME
     if (-not $sdk) { $sdk = 'D:/SDK' }
     $adb = Join-Path $sdk 'platform-tools/adb.exe'
     $avd = & $adb -s $Emulator emu avd name 2>$null | Select-Object -First 1
-    if ($LASTEXITCODE -ne 0 -or $avd -ne 'Rentora_Auth01_API_33') {
-        throw 'Expected the dedicated AUTH-01 AVD.'
+    $expected = if ($Auth04) { 'Rentora_Auth04_API_33' } else { 'Rentora_Auth01_API_33' }
+    if ($LASTEXITCODE -ne 0 -or $avd.Trim() -ne $expected) {
+        throw 'Expected the dedicated validation AVD.'
     }
     if ((& $adb -s $Emulator get-state 2>$null) -ne 'device') { throw 'ADB for the test AVD is unavailable.' }
 }
 
 @{
+    phase04 = [bool]$Auth04
+    sessionOnly = [bool]$SessionOnly
     project = $project
     root = $root
     cli = $cli
@@ -39,4 +44,4 @@ if ($Emulator) {
     adb = $adb
     emulator = $Emulator
 } | ConvertTo-Json -Compress | node (Join-Path $PSScriptRoot 'auth01.mjs')
-if ($LASTEXITCODE -ne 0) { throw 'AUTH-01 assertions or cleanup failed.' }
+if ($LASTEXITCODE -ne 0) { throw 'Hosted Auth assertions or cleanup failed.' }

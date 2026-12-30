@@ -8,6 +8,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 const config = JSON.parse(readFileSync(0, 'utf8'))
 const project = 'mzrzxqsmdwnvkjgwejve'
 const idPattern = /^[a-f0-9-]{36}$/
+const lane = config.phase04 ? 'auth04' : 'auth01'
 const appId = 'vn.rentora.app.debug'
 const users = []
 const names = []
@@ -79,7 +80,7 @@ function tapLabel(screen, label) {
 async function instrument(mode, user) {
   onAvd('shell', 'am', 'force-stop', appId)
   const args = ['-s', config.emulator, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'mode', mode]
-  const socketName = 'rentora-auth01-' + randomUUID().replaceAll('-', '')
+  const socketName = 'rentora-' + lane + '-' + randomUUID().replaceAll('-', '')
   const port = user ? Number(onAvd('forward', 'tcp:0', 'localabstract:' + socketName).trim()) : null
   if (user) {
     check(Number.isInteger(port) && port > 0)
@@ -97,6 +98,7 @@ async function instrument(mode, user) {
           sent = true
           const socket = createConnection(port, '127.0.0.1', () => socket.write(JSON.stringify({
             authId: user.authId, accountId: user.accountId, email: user.email, password: user.password,
+            key: user.key, replacement: user.replacement,
           }) + '\n'))
           socket.setTimeout(20_000, () => socket.destroy())
           socket.on('error', reject)
@@ -105,7 +107,7 @@ async function instrument(mode, user) {
       proc.on('error', reject)
       proc.on('close', () => resolve(report))
     })
-    const reason = output.match(/failure_(?:type|at)=[\w:]+/g)?.join(' ')
+    const reason = output.match(/(?:avatar_stage|failure_type|failure_at)=[\w:]+/g)?.join(' ')
     if (!output.includes('validation=PASS') && reason) console.log('AVD ' + reason)
     check(output.includes('validation=PASS'))
   } finally {
@@ -125,7 +127,7 @@ function me(token, query = '') {
 }
 
 async function createFixture(suffix) {
-  const user = { email: 'auth01-' + runId + '-' + suffix + '@example.test', password: randomUUID() + '!a1' }
+  const user = { email: lane + '-' + runId + '-' + suffix + '@example.test', password: randomUUID() + '!a1' }
   names.push(user.email)
   const prior = sql("select count(*)::int as count from auth.users where email='" + user.email + "'")
   check(prior[0].count === 0)
@@ -152,6 +154,20 @@ async function group(label, test) {
 
 try {
   check(config.project === project)
+  if (config.phase04) {
+    const { runAuth04 } = await import('./auth04.mjs')
+    await runAuth04({ check, createFixture, group, instrument, api, me, sql, signIn, onAvd, screenWith, tapLabel }, config.sessionOnly)
+  } else {
+    await runAuth01()
+  }
+} catch {
+  console.error('FAIL ' + stage)
+  failed = true
+} finally {
+  await cleanup()
+}
+
+async function runAuth01() {
   let a, b
   await group('Hosted Auth bootstrap and api.me for two real JWTs', async () => {
     a = await createFixture('a')
@@ -230,22 +246,31 @@ try {
     check(oldMe.status === 401 || (oldMe.status === 200 && oldMe.data.length === 0))
   })
   if (config.emulator) await group('AVD revoked session and local purge', () => instrument('auth01_revoked'))
-} catch {
-  console.error('FAIL ' + stage)
-  failed = true
-} finally {
-  try {
-    for (const user of users) {
+}
+
+async function cleanup() {
+  for (const user of users) {
+    try {
+      check(names.includes(user.email) && user.email.startsWith(lane + '-' + runId + '-') && idPattern.test(user.authId))
+      if (config.phase04 && user.accountId) {
+        const { cleanAvatar } = await import('./auth04.mjs')
+        await cleanAvatar({ user, sql, api, check })
+      }
       sql("update private.accounts set status='closed',closed_at=clock_timestamp(),auth_user_id=null where auth_user_id='" +
         user.authId + "' and exists (select 1 from auth.users where id='" + user.authId + "' and email='" + user.email + "')")
       const removed = await api('/auth/v1/admin/users/' + user.authId, { admin: true, method: 'DELETE' })
       check([200, 204].includes(removed.status))
+    } catch {
+      console.error('FAIL synthetic fixture cleanup')
+      failed = true
     }
+  }
+  try {
     if (names.length > 0) {
       const remaining = sql("select count(*)::int as count from auth.users where email in ('" + names.join("','") + "')")
       check(remaining[0].count === 0)
     }
-    if (users.length > 0) console.log('PASS cleanup of ' + users.length + ' synthetic Auth users, account history retained')
+    if (users.length > 0 && !failed) console.log('PASS cleanup of ' + users.length + ' synthetic Auth users, account history retained')
   } catch {
     console.error('FAIL synthetic Auth cleanup')
     failed = true
