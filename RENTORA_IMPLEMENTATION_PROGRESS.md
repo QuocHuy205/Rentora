@@ -2,7 +2,7 @@
 
 ## Baseline và thiết kế
 
-Foundation đã chốt tại `69c0a4f`, kế thừa bằng chứng nghiệm thu `c57d84a`. Hosted Email Auth E2E vẫn **DEFERRED UNTIL AUTHENTICATION IMPLEMENTATION**. Phép thử đầu cuối Signup, Verification, Password Recovery và Android Callback cần hộp thư thử đủ điều kiện và phải giữ Confirm email. [Biên bản Foundation](RENTORA_TECHNICAL_FOUNDATION.md#224-nghiệm-thu-các-hạng-mục-cloud-dev-còn-lại)
+Foundation đã chốt tại `69c0a4f`, kế thừa bằng chứng nghiệm thu `c57d84a`. [Biên bản Foundation](RENTORA_TECHNICAL_FOUNDATION.md#224-nghiệm-thu-các-hạng-mục-cloud-dev-còn-lại) · [Trạng thái Authentication hiện tại](#phase-0106--authentication-finalization)
 
 Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp trang, đọc Design Context và ảnh tham chiếu theo nhóm màn hình. Figma có 29 biến primitive và 17 biến semantic, với Light và Dark. Giá trị primary đối chiếu lần lượt là `#285DAB` và `#8CB4F4`. Plugin API ghi nhận 0 điểm bắt đầu prototype và 0 node có liên kết prototype. Điều hướng theo đặc tả hệ thống. [Figma W1](https://www.figma.com/design/5wsmv993yjNPk9B80VtqGO/Untitled?node-id=0-1) · [Điều hướng và kiểm kê màn hình](RENTORA_SYSTEM_DESIGN.md#19-screen-inventory--navigation)
 
@@ -15,8 +15,8 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | S01 Khám phá và tìm kiếm | `40:1353`, `48:3090`, `48:2943` | MOCK FUNCTIONAL | Có khung chờ tải lần đầu. AVD đã kiểm lỗi khi chưa có dữ liệu, giữ danh sách khi mất mạng nếu còn cache, thử lại, bộ lọc rỗng và khôi phục vị trí cuộn khi quay lại từ chi tiết. |
 | S02 Bộ lọc và địa bàn | `40:1237` | MOCK FUNCTIONAL | AVD kiểm khoảng giá sai, Đặt lại, giữ và bỏ ngày vào ở. Chọn Dưới 3 triệu đồng bộ hai ô với thanh trượt W1. Kéo đầu trên đến `12 tr+` bỏ giá tối đa và trả đủ bốn phòng mẫu. Dùng danh sách theo quyết định bản đồ OD-01a. |
 | S03 Chi tiết phòng và ảnh | `40:1102`, `40:1061` | MOCK FUNCTIONAL | Chi tiết, thư viện, xem ảnh lớn, phí cố định/ước tính, cọc riêng và tác vụ qua auth gate. AVD đã kiểm tin thiếu ảnh, nhóm ảnh trống, lỗi tải rồi thử lại, link tin không khả dụng và quay về đúng vị trí danh sách. |
-| S04 Authentication | `40:299`, `41:1482`, `41:1551`, `41:1583`, `41:1615`, `41:1651`, `48:3165`, `48:3219`, `48:3234`, `49:3290` | MOCK FUNCTIONAL | AVD kiểm đăng ký, xác minh, liên kết hết hạn, gửi lại, đặt lại mật khẩu và hết phiên. Sau xác minh, nút chính **Bắt đầu khám phá** mở chế độ khách, và **Đăng nhập ngay** vẫn có sẵn. Hosted Email Auth E2E thuộc giai đoạn Authentication. |
-| S05 Tài khoản | `40:375`, `48:3002`, `48:2780`, `48:2817`, `48:2860`, `48:2907`, `48:3059` | MOCK FUNCTIONAL | Đã đối chiếu màn khách, tài khoản đã đăng nhập, hồ sơ, giao diện, thông báo, quyền riêng tư và xác nhận xóa. AVD chặn số điện thoại không hợp lệ, giữ số đã lưu và công tắc thông báo qua lần tạo lại UI. |
+| S04 Authentication | `40:299`, `41:1482`, `41:1551`, `41:1583`, `41:1615`, `41:1651`, `48:3165`, `48:3219`, `48:3234`, `49:3290` | DATA INTEGRATED | Phiên Dev và Google OAuth Hosted PASS. Email tích hợp thật, E2E local PASS. Xem phạm vi nghiệm thu [Phase 01](#phase-0106--authentication-finalization). |
+| S05 Tài khoản | `40:375`, `48:3002`, `48:2780`, `48:2817`, `48:2860`, `48:2907`, `48:3059` | DATA INTEGRATED | Hồ sơ, ảnh riêng tư, đổi mật khẩu và yêu cầu xóa dùng hợp đồng thật trên Dev. Giao diện và công tắc thông báo theo phiên. Chưa chạy Google step-up với nhà cung cấp thật. |
 | S06 Phòng đã lưu | `40:162`, `48:3177` | MOCK FUNCTIONAL | AVD kiểm lỗi tải, diện tích/ngày vào ở, tin không còn khả dụng và trạng thái trống. Màn trống ở chế độ người thuê hiển thị thanh điều hướng với Tài khoản được chọn. Đã kiểm chuyển sang Tin nhắn, mở lại từ Tài khoản và giữ đúng đường quay về khi mở từ chế độ chủ trọ. |
 | S07 Tổng quan chủ trọ | `40:876` | MOCK FUNCTIONAL | Tổng quan, chọn nhà, chỉ số và tác vụ theo phạm vi. KPI thay đổi khi phòng trả được xác nhận. AVD đã kiểm tài khoản chưa có nhà có nút tạo nhà và phạm vi đã thu hồi hiện thông báo từ chối truy cập. |
 | S08 Nhà và phòng | `40:487`, `40:697` | MOCK FUNCTIONAL | AVD kiểm tạo, sửa, lọc, lưu trữ và chặn lưu trữ khi còn người thuê. Hộp quyền thành viên có đúng một nút có nhãn và trạng thái cho mỗi quyền. Sau trả phòng, P.301 về Trống và có thể tạo hồ sơ nháp mới. |
@@ -48,8 +48,8 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 7. UI Quality Assurance | PASS | Đối chiếu đủ 47 frame W1 với ảnh AVD. Kiểm sáng/tối, chiều rộng 360/390/412/664dp, cỡ chữ 130%, tắt hiệu ứng, bàn phím và TalkBack. |
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
 | 9. Database & Backend Implementation | DB-09 LOCAL PASS. Hosted Dev PARTIAL ở vận hành lịch | Hosted đã áp 59/59, parity 144 hợp đồng và 12 nhóm nghiệm thu Hosted đạt. Authentication Integration có thể bắt đầu trên Dev. Lịch worker và gửi live còn ngoài nghiệm thu. [DB-09](#db-09--backend-integration-acceptance) · [Kết quả Hosted](#hosted-auth-recovery-va-trien-khai) |
-| 10. Authentication Integration | AUTH-01 PASS trên Dev. AUTH-02 PARTIAL, chờ Hosted Email Auth E2E | [AUTH-01](#auth-01--authentication-core--session-integration) · [AUTH-02](#auth-02--email-authentication) · [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md) |
-| 11. Real Data Integration | Chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
+| 10. Authentication Integration | Phase 01 đạt điều kiện tích hợp Dev. Nghiệm thu toàn phần PARTIAL | [AUTH-04 và kiểm thử](#phase-0106--authentication-finalization) · [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md) |
+| 11. Real Data Integration | GO trên Dev, chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
 | 13. Functional Testing | Chưa bắt đầu | Nghiệm thu AC-01–AC-12 trên chức năng thật, nhiều vai trò và trường hợp xung đột. |
 | 14. Security & Performance Review | Chưa bắt đầu | Kiểm quyền liên tài khoản/nhà, thông tin riêng tư, secret, cache, lỗi mạng, hiệu năng và trợ năng. |
@@ -349,7 +349,7 @@ Baseline `3813910`. **PARTIAL** trên Debug Dev. Dùng lại client PKCE, Keysto
 - **Liên kết danh tính.** Dùng cơ chế tự động của Supabase và ràng buộc unique trên Auth user của DB-02. Unit test kiểm tra phản hồi có một hoặc hai provider. Chưa kiểm tài khoản có cả Google và email thật. Không thay đổi provider hoặc tạo tài khoản bằng cách so khớp email trên Android.
 - **HTTPS App Links BLOCKED.** Android phân giải `vn.rentora.app.debug://auth/callback` tới Activity Debug. `pm get-app-links` không có host HTTPS đã xác minh. `signingReport` cho Debug có SHA-256 `87:05:B2:21:CA:27:B0:7B:14:01:AB:29:A4:BC:65:5D:D4:00:CA:CD:45:58:BD:E3:37:BA:4A:1D:C3:2C:32:5D`. Release `vn.rentora.app` có `Config: null`. Chưa có domain được duyệt, hosting Digital Asset Links hoặc fingerprint Play App Signing cho Release.
 
-**AUTH-04 GO cho phần độc lập.** Trước nghiệm thu toàn phần cần hoàn tất [hai lượt Google Dev](README.md#google-trên-android-debug), xác minh trường hợp liên kết provider, kiểm tra App Links đúng variant và gỡ giới hạn hộp thư AUTH-02. Hosted Email E2E vẫn BLOCKED. Giữ Confirm email.
+Kết quả trên ghi nhận trạng thái tại mốc `eb3691a`. Bằng chứng Hosted bổ sung nằm ở phần sau.
 
 ## Nghiệm thu Hosted AUTH-02 và AUTH-03
 
@@ -363,7 +363,23 @@ Baseline `eb3691a`. Rentora-Dev `ACTIVE_HEALTHY`. Đã kiểm chỉ đọc Auth 
 - **AUTH-03 PARTIAL về liên kết.** Đối chiếu sau khi mở thư cho cùng cặp ID như lượt Google. Tại thời điểm kiểm tra, Supabase có một phiên với phương thức `oauth`, không có phiên `password`. Cùng Auth user có một identity Google và chưa có hàng identity email. Các số liệu này chưa chứng minh đăng nhập được bằng cả hai phương thức. Đã đăng xuất phiên thử, kiểm tra không còn phiên và bỏ qua lượt nhập lại mật khẩu theo yêu cầu.
 - **Dừng kiểm thử email theo yêu cầu.** Hộp thư thứ hai không có Auth user ở hai lần đối chiếu. Đã chuẩn bị màn hình đăng ký, chưa ghi nhận signup hay thư xác minh trên địa chỉ đó. Chưa kiểm chứng đăng ký mới, xác minh, đăng nhập mật khẩu, khôi phục đầy đủ và từ chối mật khẩu cũ trên Hosted. Không gửi lại thư, không ép xác nhận. [Kế hoạch tiếp tục khi được yêu cầu](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md#nghiệm-thu-email-và-liên-kết-trên-hosted).
 
-Đã xóa và kiểm tra không còn mốc ID mã hóa của lượt so sánh cuối trên AVD. HTTPS App Links **DEFERRED** theo yêu cầu. Không thay đổi cấu hình nhà cung cấp, không xóa tài khoản. **AUTH-04 GO cho phần độc lập**, chưa bắt đầu triển khai. Chưa chốt nghiệm thu Authentication.
+Đã xóa và kiểm tra không còn mốc ID mã hóa của lượt so sánh cuối trên AVD. Không thay đổi cấu hình nhà cung cấp, không xóa tài khoản cá nhân. Lượt kiểm này kết thúc tại `303a807`.
+
+## Phase 01/06 — Authentication Finalization
+
+Baseline `303a807`. **Phase 02 GO trên Rentora-Dev. Nghiệm thu Authentication toàn phần PARTIAL.** S04/S05 dùng lại phiên Supabase Kotlin, Android Keystore, PKCE và `api.me`. Repository nghiệp vụ vẫn là mock. [Hợp đồng AUTH-04 và ranh giới Phase 02](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md#auth-04-và-ranh-giới-phase-02).
+
+| Mốc | Bằng chứng áp dụng |
+| --- | --- |
+| AUTH-01 | **PASS** trên Dev. Khôi phục, xoay token, chuyển tài khoản, hạn chế và thu hồi được kiểm lại trong AUTH-04. |
+| AUTH-02 | **PASS** triển khai và E2E local. Hosted **PARTIAL**. |
+| AUTH-03 | **PASS** Google OAuth Hosted trên Debug. Phạm vi còn lại theo [quyết định hoãn của chủ dự án](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md#nghiệm-thu-email-và-liên-kết-trên-hosted). |
+| AUTH-04 | **PASS** cho hồ sơ, avatar, xác thực lại bằng mật khẩu và vòng đời tài khoản đã kiểm trên Dev. Google step-up có mã và unit test ràng buộc phiên, **NOT RUN** với nhà cung cấp thật. Cần thao tác người dùng trong trình duyệt để nghiệm thu đường đi này. |
+
+- **Android PASS.** JDK 17 chạy `:app:assembleDebug :app:assembleDebugAndroidTest lintDebug testDebugUnitTest`. 125/125 unit test đạt, gồm 109 app và 16 core network, tăng 15 so với baseline, không bỏ qua test nào. Lint có 0 lỗi, 25 cảnh báo và 1 gợi ý ở app, 1 cảnh báo ở core network. Kiểm lỗi mạng, xung đột phiên bản, phản hồi muộn, rời màn hình sau xác nhận, lệnh trùng, giới hạn ảnh, đường dẫn ký và giao dịch xác thực cũ.
+- **AVD và Hosted PASS 8/8 nhóm** trên `Rentora_Auth04_API_33` với hai Auth user tổng hợp và JWT thật. Kiểm khách, hồ sơ chưa hoàn tất → hoàn tất, dữ liệu sai 422, phiên bản cũ hoặc đổi payload cùng khóa 409, replay đúng phiên bản. Kiểm khôi phục và refresh, upload PNG → Edge → gắn ảnh → đọc lại, từ chối đọc trực tiếp, ký cho khách hoặc tài khoản khác, gắn chéo và sai phạm vi. Mở S05 và đổi chế độ hiển thị trên AVD.
+- **Quyền nhạy cảm.** Sau hơn 300 giây, backend trả 403 `STEP_UP_REQUIRED`. AVD từ chối sai chủ thể và sai mật khẩu, xác thực đúng rồi gửi lệnh riêng. `pending_deletion` có một yêu cầu, một bản ghi outbox, replay cùng ID. Từ chối sửa hồ sơ và cấp URL mới. Chuyển sang tài khoản thứ hai, đổi mật khẩu, đăng xuất, từ chối mật khẩu cũ, nhận mật khẩu mới, chặn tài khoản hạn chế và phiên bị thu hồi.
+- **Hồi quy có trọng tâm.** Chạy `-SessionOnly` sau khi sửa dọn phiên bị từ chối và chạy lại sau khi tách vòng đời lệnh đã xác nhận khỏi màn hình. Mỗi lượt 3/3 nhóm đạt. Đăng nhập lại sau thu hồi không cần tự đăng xuất trước. Tài khoản hạn chế vẫn bị chặn. Đã dọn ảnh thử và Auth user của từng lượt, giữ lịch sử tài khoản và audit. Fixture do Admin xác nhận chỉ kiểm phiên và lệnh tài khoản. [Cách chạy](README.md#kiểm-tra-s05-và-vòng-đời-tài-khoản-trên-dev).
 
 ## Bằng chứng UI trên AVD
 
