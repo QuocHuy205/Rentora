@@ -1,5 +1,16 @@
 package vn.rentora.app.feature.management
 
+import java.math.BigDecimal
+import java.math.BigInteger
+import java.time.LocalDate
+import vn.rentora.app.feature.marketplace.domain.Catalog
+import vn.rentora.app.feature.marketplace.domain.PriceLine
+
+data class PropertyStats(
+    val rooms: Long?, val occupied: Long?, val reserved: Long?,
+    val receipts: BigInteger?, val outstanding: BigInteger?, val deposit: BigInteger?,
+)
+
 sealed interface ManagementDestination {
     data object Dashboard : ManagementDestination
     data object Houses : ManagementDestination
@@ -41,6 +52,9 @@ data class ManagementUiState(
     val listings: List<ManagementListing> = emptyList(),
     val tasks: List<ManagementTask> = emptyList(),
     val reports: List<ManagementReport> = emptyList(),
+    val catalog: Catalog? = null,
+    val stats: Map<String, PropertyStats> = emptyMap(),
+    val verificationHistory: Map<String, List<ManagementVerification>> = emptyMap(),
     val verificationByHouse: Map<String, ManagementVerification> = emptyMap(),
 )
 
@@ -54,7 +68,7 @@ internal fun ManagementUiState.allowsPropertyOperations(houseId: String? = null,
     }
 
 enum class ManagementMessage {
-    LoadFailed, AccessRevoked, Conflict, Duplicate, Invalid, Occupied, VerificationSubmitFailed, Saved, Submitted,
+    Quota, LoadFailed, AccessRevoked, Conflict, Duplicate, Invalid, Occupied, VerificationSubmitFailed, Saved, Submitted,
 }
 
 data class ManagementHouse(
@@ -70,12 +84,15 @@ data class ManagementHouse(
     val canViewFinance: Boolean = false,
     val members: List<ManagementMember> = emptyList(),
     val archived: Boolean = false,
+    val areaCode: String? = null,
+    val draft: Boolean = false,
 )
 
 data class ManagementMember(
     val id: String,
     val name: String,
     val owner: Boolean,
+    val active: Boolean = true,
     val canManageRooms: Boolean = false,
     val canManageListings: Boolean = false,
     val canViewFinance: Boolean = false,
@@ -99,6 +116,10 @@ data class ManagementRoom(
     val version: Long = 1,
     val maintenanceNote: String? = null,
     val hasLeaseReservation: Boolean = false,
+    val name: String? = null,
+    val exactArea: BigDecimal? = null,
+    val referenceOnly: Boolean = false,
+    val draft: Boolean = false,
 )
 
 internal fun ManagementRoom.preventsArchive(): Boolean = status == ManagementRoomStatus.Occupied || hasLeaseReservation
@@ -124,6 +145,9 @@ data class ManagementListing(
     val rejectionReason: String? = null,
     val views: Int = 0,
     val requests: Int = 0,
+    val availableFrom: LocalDate? = null,
+    val feeLines: List<PriceLine> = emptyList(),
+    val facilityCodes: Set<String> = emptySet(),
 )
 
 data class ManagementTask(
@@ -138,7 +162,7 @@ enum class ManagementTaskKind { Viewing, RentalRequest }
 
 enum class ManagementReportReason { Price, Content, Availability, Fraud, Other }
 
-enum class ManagementReportStatus { Received, InReview, Resolved }
+enum class ManagementReportStatus { Received, InReview, Resolved, Dismissed }
 
 data class ManagementReport(
     val id: String,
@@ -157,12 +181,14 @@ data class ManagementVerification(
     val status: ManagementVerificationStatus = ManagementVerificationStatus.New,
     val submittedNote: String? = null,
     val decisionReason: String? = null,
+    val caseId: String? = null,
+    val listingId: String? = null,
 )
 
 internal fun ManagementVerificationStatus.acceptsSubmission(): Boolean =
     this != ManagementVerificationStatus.Pending && this != ManagementVerificationStatus.Verified
 
-data class ManagementHouseInput(val name: String, val district: String, val address: String)
+data class ManagementHouseInput(val name: String, val district: String, val address: String, val draft: Boolean = false)
 
 data class ManagementRoomInput(
     val houseId: String,
@@ -174,6 +200,10 @@ data class ManagementRoomInput(
     val rent: Long,
     val deposit: Long,
     val status: ManagementRoomStatus,
+    val name: String = code,
+    val exactArea: BigDecimal = area.toBigDecimal(),
+    val reason: String? = null,
+    val draft: Boolean = false,
 )
 
 data class ManagementListingInput(
@@ -188,6 +218,8 @@ data class ManagementListingInput(
     val rules: String,
     val description: String,
     val photoUris: List<String>,
+    val availableFrom: LocalDate? = null,
+    val facilityCodes: Set<String> = emptySet(),
 )
 
 sealed interface ManagementUiAction {
@@ -197,12 +229,14 @@ sealed interface ManagementUiAction {
     data class SaveRoom(val room: ManagementRoom?, val input: ManagementRoomInput) : ManagementUiAction
     data class ArchiveHouse(val houseId: String, val version: Long) : ManagementUiAction
     data class ArchiveRoom(val roomId: String, val version: Long) : ManagementUiAction
-    data class UpdateMember(val houseId: String, val member: ManagementMember) : ManagementUiAction
+    data class UpdateMember(val houseId: String, val member: ManagementMember, val version: Long? = null) : ManagementUiAction
     data class SaveListing(
         val listing: ManagementListing?,
         val input: ManagementListingInput,
         val submit: Boolean,
+        val editorId: String? = null,
     ) : ManagementUiAction
+    data class ArchiveListing(val listingId: String, val version: Long) : ManagementUiAction
     data class PauseListing(val listingId: String, val version: Long) : ManagementUiAction
     data class ConfirmViewing(val viewingId: String) : ManagementUiAction
     data class SubmitReport(
@@ -211,5 +245,11 @@ sealed interface ManagementUiAction {
         val reason: ManagementReportReason,
         val description: String,
     ) : ManagementUiAction
-    data class SubmitVerification(val houseId: String, val note: String, val attachmentUri: String) : ManagementUiAction
+    data class SubmitVerification(val houseId: String, val note: String, val attachmentUri: String, val listingId: String? = null) : ManagementUiAction
 }
+
+// The history contract supplies no submission timestamp. Prefer effective cases over inactive history.
+internal fun List<ManagementVerification>.currentVerification() =
+    firstOrNull { it.status == ManagementVerificationStatus.Verified }
+        ?: firstOrNull { it.status == ManagementVerificationStatus.Pending }
+        ?: singleOrNull() ?: ManagementVerification()
