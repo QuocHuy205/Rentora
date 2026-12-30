@@ -82,15 +82,35 @@ internal fun ManagementDashboard(
             }
             return@LazyColumn
         }
-        item { DashboardMetrics(rooms, listings) }
-        item {
+        if (state.catalog == null) item { DashboardMetrics(rooms, listings) }
+        else {
+            items(visibleHouses, key = { "metrics-" + it.id }) { house ->
+                val metrics = state.stats[house.id]
+                if (metrics != null) ManagementCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(house.name, style = MaterialTheme.typography.titleMedium)
+                        if (metrics.rooms != null && metrics.occupied != null && metrics.reserved != null) ManagementMuted(stringResource(R.string.management_inventory_real,
+                            metrics.rooms, metrics.occupied, metrics.reserved))
+                        listOf(R.string.management_real_receipts to metrics.receipts,
+                            R.string.management_real_outstanding to metrics.outstanding,
+                            R.string.management_real_deposit to metrics.deposit).forEach { (label, total) ->
+                            if (total != null) Text(stringResource(R.string.management_two_labels, stringResource(label),
+                                stringResource(R.string.management_amount, vn.rentora.app.feature.marketplace.presentation.formatNumber(total))))
+                        }
+                    }
+                }
+            }
+            item { ManagementMuted(stringResource(R.string.management_phase_four)) }
+        }
+        val listingAccess = state.catalog == null || visibleHouses.any(ManagementHouse::canManageListings)
+        if (listingAccess) item {
             ManagementSection(stringResource(R.string.management_listing_followups)) {
                 if (visibleHouses.any(ManagementHouse::canManageListings)) {
                     ManagementLink(R.string.management_manage_listings) { onNavigate(ManagementDestination.Listings) }
                 }
             }
         }
-        if (followups.isEmpty()) {
+        if (listingAccess && followups.isEmpty()) {
             item { ManagementMuted(stringResource(R.string.management_no_followups)) }
         }
         items(followups, key = { "listing-${it.id}" }) { listing ->
@@ -147,7 +167,7 @@ internal fun ManagementDashboard(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(house.name, style = MaterialTheme.typography.titleMedium)
-                                ManagementMuted(houseSummary(rooms.filter { it.houseId == house.id }))
+                                ManagementMuted(if (state.catalog != null) house.district else houseSummary(rooms.filter { it.houseId == house.id }))
                             }
                             ManagementIcon(R.drawable.management_next, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }

@@ -67,7 +67,7 @@ private class DebugManagementRepository(
             is ManagementUiAction.ConfirmViewing -> confirmViewing(current, action)
             is ManagementUiAction.SubmitReport -> submitReport(current, action)
             is ManagementUiAction.SubmitVerification -> submitVerification(current, action)
-            ManagementUiAction.DismissMessage, ManagementUiAction.Retry -> ManagementResult(ManagementMessage.Invalid)
+            is ManagementUiAction.ArchiveListing, ManagementUiAction.DismissMessage, ManagementUiAction.Retry -> ManagementResult(ManagementMessage.Invalid)
         }
     }
 

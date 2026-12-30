@@ -96,7 +96,7 @@ internal fun ManagementHouses(state: ManagementUiState, onNavigate: (ManagementD
                         ) {
                             Text(candidate.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                houseSummary(state.rooms.filter { it.houseId == candidate.id }),
+                                if (state.catalog != null) candidate.district else houseSummary(state.rooms.filter { it.houseId == candidate.id }),
                                 color = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -116,7 +116,7 @@ internal fun ManagementHouses(state: ManagementUiState, onNavigate: (ManagementD
                 },
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text(stringResource(R.string.management_room_list, active.size), Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                Text(if (house.canManageRooms || house.canManageListings) stringResource(R.string.management_room_list, active.size) else house.name, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                 ManagementMuted(house.district)
             }
             Row(
@@ -127,12 +127,19 @@ internal fun ManagementHouses(state: ManagementUiState, onNavigate: (ManagementD
             }
             if (house.canManageRooms && !state.offline) ManagementAddButton(R.string.management_room, { onNavigate(ManagementDestination.RoomEditor(house.id)) }, compact = true)
         }
+        if (!house.canManageRooms && !house.canManageListings) {
+            ManagementMuted(stringResource(R.string.management_rooms_unavailable))
+            return@Column
+        }
         ManagementChoices {
             ManagementChoice(stringResource(R.string.management_all_count, active.size), selectedFilter == null, { selectedFilter = null })
             ManagementRoomStatus.entries.forEach { status ->
+                if (state.catalog != null && status == ManagementRoomStatus.Occupied) return@forEach
+                val label = if (state.catalog != null && status == ManagementRoomStatus.Available)
+                    R.string.management_active_or_draft else status.label
                 val count = rooms.count { it.status == status }
                 if (status != ManagementRoomStatus.Archived || count != 0) {
-                    ManagementChoice(stringResource(R.string.management_filter_count, stringResource(status.label), count), selectedFilter == status, { selectedFilter = status })
+                    ManagementChoice(stringResource(R.string.management_filter_count, stringResource(label), count), selectedFilter == status, { selectedFilter = status })
                 }
             }
         }
@@ -172,10 +179,11 @@ private fun ManagementRoomCard(
         onClick = { onNavigate(ManagementDestination.RoomDetail(room.id)) },
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val title = stringResource(R.string.management_room_title, room.code, stringResource(room.type.label))
-            val summary = stringResource(R.string.management_room_summary, room.area, room.rent.vnd())
+            val title = if (room.referenceOnly) room.code else stringResource(R.string.management_room_title, room.code, stringResource(room.type.label))
+            val summary = if (room.name == null) stringResource(R.string.management_room_summary, room.area, room.rent.vnd())
+                else room.summary()
             if (compact) {
-                ManagementBadge(room.status.label, room.status.tone)
+                ManagementBadge(room.statusLabel, room.status.tone)
                 Text(title, style = MaterialTheme.typography.titleMedium)
                 ManagementMuted(summary)
             } else {
@@ -184,7 +192,7 @@ private fun ManagementRoomCard(
                         Text(title, style = MaterialTheme.typography.titleMedium)
                         ManagementMuted(summary)
                     }
-                    ManagementBadge(room.status.label, room.status.tone)
+                    ManagementBadge(room.statusLabel, room.status.tone)
                 }
             }
             ManagementDivider()
@@ -195,7 +203,7 @@ private fun ManagementRoomCard(
                     Box(Modifier.weight(1f)) { RoomOperationalNote(room, listing) }
                     if (listing != null && canManageListings) {
                         ManagementLink(R.string.management_view_listing) { onNavigate(ManagementDestination.ListingPreview(listing.id)) }
-                    } else if (room.status != ManagementRoomStatus.Maintenance) {
+                    } else if (canManageListings && room.status != ManagementRoomStatus.Maintenance) {
                         ManagementMuted(stringResource(R.string.management_room_not_listed))
                     }
                 }
@@ -209,7 +217,7 @@ private fun RoomOperationalNote(room: ManagementRoom, listing: ManagementListing
     ManagementMuted(
         room.maintenanceNote?.takeIf { room.status == ManagementRoomStatus.Maintenance }
             ?: listing?.let { stringResource(R.string.management_room_listing, stringResource(it.status.label)) }
-            ?: stringResource(R.string.management_room_regular_operation),
+            ?: room.name ?: stringResource(R.string.management_room_regular_operation),
     )
 }
 
@@ -238,7 +246,7 @@ internal fun HouseDetail(
             Text(house.name, style = MaterialTheme.typography.headlineMedium)
             ManagementMuted(house.district)
         }
-        item {
+        if (house.address.isNotBlank()) item {
             ManagementCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ManagementMuted(stringResource(R.string.management_exact_address))
@@ -247,13 +255,16 @@ internal fun HouseDetail(
                 }
             }
         }
-        item {
+        if (house.canManageRooms || house.canManageListings) item {
             ManagementSection(stringResource(R.string.management_room_list, rooms.size)) {
                 if (house.canManageRooms && canMutate) ManagementAddButton(R.string.management_room, { onNavigate(ManagementDestination.RoomEditor(house.id)) }, compact = true)
             }
         }
         items(rooms, key = ManagementRoom::id) { room ->
             ManagementRoomCard(room, state.listings.find { it.roomId == room.id }, house.canManageListings, onNavigate)
+        }
+        if (house.areaCode != null && house.canManageMembers && canMutate) item {
+            ManagementLink(R.string.management_add_member) { editingMember = "" }
         }
         if (house.members.isNotEmpty()) {
             item { ManagementSection(stringResource(R.string.management_members)) }
@@ -279,27 +290,36 @@ internal fun HouseDetail(
     if (archive) ArchiveDialog(R.string.management_archive_house, { archive = false }) {
         onAction(ManagementUiAction.ArchiveHouse(house.id, house.version))
     }
-    house.members.find { it.id == editingMember }?.let { member ->
-        ManagementMemberEditor(member, { editingMember = null }) { onAction(ManagementUiAction.UpdateMember(house.id, it)) }
+    val target = if (editingMember == "") ManagementMember("", "", false) else house.members.find { it.id == editingMember }
+    target?.let { member ->
+        val version = rememberSaveable(member.id) { house.version }
+        ManagementMemberEditor(member, house.areaCode != null, { editingMember = null }) {
+            onAction(ManagementUiAction.UpdateMember(house.id, it, version))
+        }
     }
 }
 
 @Composable
-private fun ManagementMemberEditor(member: ManagementMember, onDismiss: () -> Unit, onSave: (ManagementMember) -> Unit) {
+private fun ManagementMemberEditor(member: ManagementMember, online: Boolean, onDismiss: () -> Unit, onSave: (ManagementMember) -> Unit) {
+    var accountId by rememberSaveable(member.id) { mutableStateOf(member.id) }
+    val valid = !online || accountId.matches(Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"))
+    var revoke by rememberSaveable(member.id) { mutableStateOf(false) }
     var rooms by rememberSaveable(member.id) { mutableStateOf(member.canManageRooms) }
     var listings by rememberSaveable(member.id) { mutableStateOf(member.canManageListings) }
     var finance by rememberSaveable(member.id) { mutableStateOf(member.canViewFinance) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(member.name) },
+        title = { Text(member.name.ifBlank { stringResource(R.string.management_add_member) }) },
         text = {
             Column {
+                if (member.id.isBlank()) ManagementField(accountId, { accountId = it.trim().lowercase() }, R.string.management_member_id)
+                if (online && member.id.isNotBlank()) MemberPermission(R.string.management_revoke, revoke) { revoke = it }
                 MemberPermission(R.string.management_role_room, rooms, { rooms = it })
                 MemberPermission(R.string.management_role_listing, listings, { listings = it })
                 MemberPermission(R.string.management_role_finance, finance, { finance = it })
             }
         },
-        confirmButton = { TextButton({ onSave(member.copy(canManageRooms = rooms, canManageListings = listings, canViewFinance = finance)); onDismiss() }) { Text(stringResource(R.string.management_permission_save)) } },
+        confirmButton = { TextButton(enabled = valid, onClick = { onSave(member.copy(id = accountId, active = !revoke, canManageRooms = rooms, canManageListings = listings, canViewFinance = finance)); onDismiss() }) { Text(stringResource(R.string.management_permission_save)) } },
         dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.management_cancel)) } },
     )
 }
@@ -324,11 +344,12 @@ private fun MemberPermission(label: Int, checked: Boolean, onChecked: (Boolean) 
 internal fun HouseEditor(houseId: String?, state: ManagementUiState, onBack: () -> Unit, onAction: (ManagementUiAction) -> Unit) {
     val house = state.houses.find { it.id == houseId && it.canEdit && !it.archived }
     if (houseId != null && house == null || houseId == null && !state.canCreateHouse) return ManagementUnavailable(onBack)
-    var name by rememberSaveable(houseId) { mutableStateOf(house?.name.orEmpty()) }
-    var area by rememberSaveable(houseId) { mutableStateOf(house?.district.orEmpty()) }
-    var address by rememberSaveable(houseId) { mutableStateOf(house?.address.orEmpty()) }
-    var validation by rememberSaveable(houseId) { mutableStateOf(false) }
-    val version = rememberSaveable(houseId) { house?.version ?: 0L }
+    var name by rememberSaveable(houseId, house?.version) { mutableStateOf(house?.name.orEmpty()) }
+    var area by rememberSaveable(houseId, house?.version) { mutableStateOf(house?.areaCode ?: house?.district.orEmpty()) }
+    var draft by rememberSaveable(houseId, house?.version) { mutableStateOf(house?.draft == true) }
+    var address by rememberSaveable(houseId, house?.version) { mutableStateOf(house?.address.orEmpty()) }
+    var validation by rememberSaveable(houseId, house?.version) { mutableStateOf(false) }
+    val version = rememberSaveable(houseId, house?.version) { house?.version ?: 0L }
     ManagementForm(
         stringResource(if (houseId == null) R.string.management_add_house else R.string.management_house_edit),
         onBack,
@@ -338,7 +359,7 @@ internal fun HouseEditor(houseId: String?, state: ManagementUiState, onBack: () 
                 {
                     validation = true
                     if (name.isNotBlank() && area.isNotBlank() && address.isNotBlank()) {
-                        onAction(ManagementUiAction.SaveHouse(house?.copy(version = version), ManagementHouseInput(name.trim(), area.trim(), address.trim())))
+                        onAction(ManagementUiAction.SaveHouse(house?.copy(version = version), ManagementHouseInput(name.trim(), area.trim(), address.trim(), draft)))
                     }
                 },
                 Modifier.fillMaxWidth(),
@@ -348,7 +369,12 @@ internal fun HouseEditor(houseId: String?, state: ManagementUiState, onBack: () 
         },
     ) {
         ManagementField(name, { name = it.take(120) }, R.string.management_house_name, error = validation && name.isBlank())
-        ManagementField(area, { area = it.take(120) }, R.string.management_area, error = validation && area.isBlank())
+        if (state.catalog != null) {
+            val choices = state.catalog.areas
+            ManagementPicker(choices[area] ?: stringResource(if (choices.isEmpty()) R.string.management_no_area else R.string.management_area),
+                choices.map { it.key to it.value }) { area = it }
+            MemberPermission(R.string.management_draft_asset, draft) { draft = it }
+        } else ManagementField(area, { area = it.take(120) }, R.string.management_area, error = validation && area.isBlank())
         ManagementField(address, { address = it.take(240) }, R.string.management_exact_address, error = validation && address.isBlank())
         ManagementMuted(stringResource(R.string.management_exact_address_note))
     }
@@ -376,16 +402,18 @@ internal fun RoomDetail(
     ) {
         Text(room.code, style = MaterialTheme.typography.headlineMedium)
         ManagementMuted(house.name)
-        ManagementBadge(room.status.label, room.status.tone)
+        ManagementBadge(room.statusLabel, room.status.tone)
         ManagementCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.management_room_type_summary, stringResource(room.type.label), room.area, room.capacity), style = MaterialTheme.typography.titleMedium)
-                ManagementMuted(stringResource(R.string.management_two_labels, stringResource(R.string.management_floor), room.floor.toString()))
-                ManagementDivider()
-                ManagementMuted(stringResource(R.string.management_base_rent))
-                Text(stringResource(R.string.management_monthly_rent, room.rent.vnd()), style = MaterialTheme.typography.titleMedium)
-                ManagementMuted(stringResource(R.string.management_deposit))
-                Text(stringResource(R.string.management_amount, room.deposit.vnd()), style = MaterialTheme.typography.titleMedium)
+                Text(room.summary(), style = MaterialTheme.typography.titleMedium)
+                if (!room.referenceOnly) ManagementMuted(stringResource(R.string.management_two_labels, stringResource(R.string.management_floor), room.floor.toString()))
+                if (state.catalog == null) {
+                    ManagementDivider()
+                    ManagementMuted(stringResource(R.string.management_base_rent))
+                    Text(stringResource(R.string.management_monthly_rent, room.rent.vnd()), style = MaterialTheme.typography.titleMedium)
+                    ManagementMuted(stringResource(R.string.management_deposit))
+                    Text(stringResource(R.string.management_amount, room.deposit.vnd()), style = MaterialTheme.typography.titleMedium)
+                }
                 room.maintenanceNote?.let { ManagementMuted(it) }
             }
         }
@@ -405,7 +433,7 @@ internal fun RoomDetail(
 }
 
 @Composable
-private fun ArchiveDialog(label: Int, onDismiss: () -> Unit, onArchive: () -> Unit) {
+internal fun ArchiveDialog(label: Int, onDismiss: () -> Unit, onArchive: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(label)) },
@@ -419,22 +447,26 @@ private fun ArchiveDialog(label: Int, onDismiss: () -> Unit, onArchive: () -> Un
 internal fun RoomEditor(destination: ManagementDestination.RoomEditor, state: ManagementUiState, onBack: () -> Unit, onAction: (ManagementUiAction) -> Unit) {
     val room = state.rooms.find { it.id == destination.roomId && it.houseId == destination.houseId }
     val houses = state.houses.filter { it.canManageRooms && !it.archived }
-    var houseId by rememberSaveable(destination.roomId, destination.houseId) { mutableStateOf(destination.houseId) }
+    var houseId by rememberSaveable(destination.roomId, destination.houseId, room?.version) { mutableStateOf(destination.houseId) }
     val house = houses.find { it.id == houseId }
     if (house == null || destination.roomId != null && (room == null || room.status == ManagementRoomStatus.Archived)) return ManagementUnavailable(onBack)
-    var code by rememberSaveable(destination.roomId, destination.houseId) { mutableStateOf(room?.code.orEmpty()) }
-    var floor by rememberSaveable(destination.roomId, destination.houseId) { mutableStateOf(room?.floor?.toString().orEmpty()) }
-    var type by rememberSaveable(destination.roomId, destination.houseId) { mutableStateOf(room?.type ?: ManagementRoomType.Room) }
-    var area by rememberSaveable(destination.roomId, destination.houseId) { mutableStateOf(room?.area?.toString().orEmpty()) }
-    var capacity by rememberSaveable(destination.roomId, destination.houseId) { mutableStateOf(room?.capacity?.toString().orEmpty()) }
-    var rent by rememberSaveable(destination.roomId, destination.houseId) { mutableStateOf(room?.rent?.vnd().orEmpty()) }
-    var deposit by rememberSaveable(destination.roomId, destination.houseId) { mutableStateOf(room?.deposit?.vnd().orEmpty()) }
-    var status by rememberSaveable(destination.roomId, destination.houseId) { mutableStateOf(room?.status ?: ManagementRoomStatus.Available) }
-    var validate by rememberSaveable(destination.roomId, destination.houseId) { mutableStateOf(false) }
-    val version = rememberSaveable(destination.roomId) { room?.version ?: 0L }
-    val floorValue = floor.toIntOrNull()?.takeIf { it >= 0 }
-    val areaValue = area.toIntOrNull()?.takeIf { it > 0 }
-    val capacityValue = capacity.toIntOrNull()?.takeIf { it > 0 }
+    var code by rememberSaveable(destination.roomId, destination.houseId, room?.version) { mutableStateOf(room?.code.orEmpty()) }
+    val online = state.catalog != null
+    var name by rememberSaveable(destination.roomId, room?.version) { mutableStateOf(room?.name.orEmpty()) }
+    var draft by rememberSaveable(destination.roomId, room?.version) { mutableStateOf(room?.draft == true) }
+    var reason by rememberSaveable(destination.roomId, room?.version) { mutableStateOf(room?.maintenanceNote.orEmpty()) }
+    var floor by rememberSaveable(destination.roomId, destination.houseId, room?.version) { mutableStateOf(room?.floor?.toString().orEmpty()) }
+    var type by rememberSaveable(destination.roomId, destination.houseId, room?.version) { mutableStateOf(room?.type ?: ManagementRoomType.Room) }
+    var area by rememberSaveable(destination.roomId, destination.houseId, room?.version) { mutableStateOf(room?.exactArea?.toPlainString() ?: room?.area?.toString().orEmpty()) }
+    var capacity by rememberSaveable(destination.roomId, destination.houseId, room?.version) { mutableStateOf(room?.capacity?.toString().orEmpty()) }
+    var rent by rememberSaveable(destination.roomId, destination.houseId, room?.version) { mutableStateOf(room?.rent?.vnd().orEmpty()) }
+    var deposit by rememberSaveable(destination.roomId, destination.houseId, room?.version) { mutableStateOf(room?.deposit?.vnd().orEmpty()) }
+    var status by rememberSaveable(destination.roomId, destination.houseId, room?.version) { mutableStateOf(room?.status ?: ManagementRoomStatus.Available) }
+    var validate by rememberSaveable(destination.roomId, destination.houseId, room?.version) { mutableStateOf(false) }
+    val version = rememberSaveable(destination.roomId, room?.version) { room?.version ?: 0L }
+    val floorValue = floor.toIntOrNull()?.takeIf { it in 0..Short.MAX_VALUE.toInt() }
+    val areaValue = area.replace(',', '.').toBigDecimalOrNull()?.takeIf { it.signum() > 0 && it.scale() in 0..2 && it <= "99999.99".toBigDecimal() }
+    val capacityValue = capacity.toIntOrNull()?.takeIf { it in 1..100 }
     val rentValue = rent.amountOrNull()?.takeIf { it > 0 }
     val depositValue = deposit.amountOrNull()
 
@@ -446,8 +478,9 @@ internal fun RoomEditor(destination: ManagementDestination.RoomEditor, state: Ma
                 R.string.management_save_room,
                 {
                     validate = true
-                    if (code.isNotBlank() && floorValue != null && areaValue != null && capacityValue != null && rentValue != null && depositValue != null) {
-                        onAction(ManagementUiAction.SaveRoom(room?.copy(version = version), ManagementRoomInput(house.id, code.trim(), floorValue, type, areaValue, capacityValue, rentValue, depositValue, status)))
+                    if (code.isNotBlank() && floorValue != null && areaValue != null && capacityValue != null && (if (online) status != ManagementRoomStatus.Maintenance || reason.isNotBlank() else rentValue != null && depositValue != null)) {
+                        onAction(ManagementUiAction.SaveRoom(room?.copy(version = version), ManagementRoomInput(house.id, code.trim(), floorValue, type, areaValue.toInt(), capacityValue, rentValue ?: 0, depositValue ?: 0, status,
+                            name.trim().ifBlank { code.trim() }, areaValue, reason.trim(), draft)))
                     }
                 },
                 Modifier.fillMaxWidth(),
@@ -464,8 +497,12 @@ internal fun RoomEditor(destination: ManagementDestination.RoomEditor, state: Ma
                 { houseId = it },
             )
         }
+        if (online) {
+            ManagementField(name, { name = it.take(150) }, R.string.management_room_name)
+            MemberPermission(R.string.management_draft_asset, draft) { draft = it }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ManagementField(code, { code = it.take(80) }, R.string.management_room_code, Modifier.weight(1f), error = validate && code.isBlank())
+            ManagementField(code, { code = it.take(40) }, R.string.management_room_code, Modifier.weight(1f), error = validate && code.isBlank())
             ManagementField(floor, { floor = it.take(4) }, R.string.management_floor, Modifier.weight(1f), number = true, error = validate && floorValue == null)
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -477,22 +514,24 @@ internal fun RoomEditor(destination: ManagementDestination.RoomEditor, state: Ma
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ManagementField(area, { area = it.take(5) }, R.string.management_room_size, Modifier.weight(1f), number = true, error = validate && areaValue == null)
+            ManagementField(area, { area = it.take(8) }, R.string.management_room_size, Modifier.weight(1f), number = true, error = validate && areaValue == null)
             ManagementField(capacity, { capacity = it.take(3) }, R.string.management_capacity, Modifier.weight(1f), number = true, error = validate && capacityValue == null)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!online) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             ManagementField(rent, { rent = it.take(19) }, R.string.management_base_rent, Modifier.weight(1f), number = true, error = validate && rentValue == null)
             ManagementField(deposit, { deposit = it.take(19) }, R.string.management_deposit, Modifier.weight(1f), number = true, error = validate && depositValue == null)
         }
+        if (online && status == ManagementRoomStatus.Maintenance)
+            ManagementField(reason, { reason = it.take(500) }, R.string.management_reason_service, error = validate && reason.isBlank())
         ManagementDivider()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.management_operation_status), style = MaterialTheme.typography.bodyMedium)
             if (room?.status == ManagementRoomStatus.Occupied) {
-                ManagementBadge(room.status.label, room.status.tone)
+                ManagementBadge(room.statusLabel, room.status.tone)
                 ManagementMuted(stringResource(R.string.management_hold_occupancy_note))
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ManagementChoice(stringResource(R.string.management_room_ready), status == ManagementRoomStatus.Available, { status = ManagementRoomStatus.Available }, Modifier.weight(1f), filledSelection = false)
+                    ManagementChoice(stringResource(if (online) R.string.management_room_active else R.string.management_room_ready), status == ManagementRoomStatus.Available, { status = ManagementRoomStatus.Available }, Modifier.weight(1f), filledSelection = false)
                     ManagementChoice(stringResource(R.string.management_room_maintenance_action), status == ManagementRoomStatus.Maintenance, { status = ManagementRoomStatus.Maintenance }, Modifier.weight(1f), filledSelection = false)
                 }
             }
@@ -521,3 +560,18 @@ internal fun ManagementPicker(text: String, choices: List<Pair<String, String>>,
         }
     }
 }
+
+@Composable
+internal fun ManagementRoom.summary(): String = when {
+    referenceOnly -> name.orEmpty()
+    exactArea != null -> stringResource(R.string.management_room_dimensions, stringResource(type.label),
+        exactArea.stripTrailingZeros().toPlainString(), capacity)
+    else -> stringResource(R.string.management_room_type_summary, stringResource(type.label), area, capacity)
+}
+
+internal val ManagementRoom.statusLabel: Int
+    get() = when {
+        draft -> R.string.management_listing_draft
+        name != null && status == ManagementRoomStatus.Available -> R.string.management_room_active
+        else -> status.label
+    }

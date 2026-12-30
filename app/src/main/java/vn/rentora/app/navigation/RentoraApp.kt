@@ -18,6 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import vn.rentora.app.feature.marketplace.presentation.LocalCatalog
+import vn.rentora.app.feature.marketplace.presentation.LocalPhotoReader
+import vn.rentora.app.feature.marketplace.domain.Catalog
+import vn.rentora.app.feature.marketplace.domain.MarketError
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -168,10 +174,11 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
     val operations: OperationsViewModel = viewModel(businessOwner) { OperationsViewModel(uiScenario) }
     val management: ManagementViewModel = viewModel(businessOwner) {
         ManagementViewModel(
-            managementRepository(enableConnections = true, enableOperations = true, leaseState = operations.uiState, scenario = uiScenario),
+            if (!mock) appModel.managementData() else managementRepository(enableConnections = true, enableOperations = true, leaseState = operations.uiState, scenario = uiScenario),
+            onPublicChange = { if (!mock) market.refresh() },
         )
     }
-    val currentUnpublishedListingIds = if (BuildConfig.DEBUG) {
+    val currentUnpublishedListingIds = if (mock) {
         val currentManagement by management.state.collectAsStateWithLifecycle()
         unpublishedManagedListingIds(currentManagement)
     } else emptySet()
@@ -190,7 +197,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
     var connectionTab by rememberSaveable { mutableStateOf(ConnectionTab.Chats) }
 
     fun openListing(id: String) {
-        if (marketState.allListings.any { it.id == id }) nav.open(listingRoute(id))
+        if (marketState.listing(id) != null) nav.open(listingRoute(id))
     }
 
     fun connect(route: ConnectionRoute) {
@@ -252,7 +259,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
     }
 
     fun perform(action: ProtectedAction, id: String?, resumeAfterSignIn: Boolean = false) {
-        val listing = id?.let { key -> marketState.allListings.firstOrNull { it.id == key } }
+        val listing = id?.let { key -> marketState.listing(key) }
         when (action) {
             ProtectedAction.Favorites -> nav.open(FavoritesRoute)
             ProtectedAction.Favorite -> listing?.let { market.setSaved(it.id, resumeAfterSignIn || it.id !in marketState.savedIds) }
@@ -376,9 +383,33 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
         }
     } else emptyList()
 
+    val snackbar = remember { SnackbarHostState() }
+    val failure = marketState.requests.error
+    if (failure != null) {
+        val message = stringResource(when (failure) {
+            MarketError.Network -> R.string.market_load_error_help
+            MarketError.Conflict -> R.string.management_error_conflict
+            MarketError.Invalid -> R.string.management_error_invalid
+            MarketError.Quota -> R.string.market_quota
+            MarketError.Permission -> R.string.management_access_denied
+            MarketError.Unavailable -> R.string.market_load_error
+        })
+        LaunchedEffect(failure) {
+            snackbar.showSnackbar(message)
+            market.dismissError()
+        }
+    }
+    val catalog = if (mock) null else marketState.catalog ?: Catalog(emptyMap(), emptyMap())
+    val reader: (suspend (String) -> ByteArray?)? = remember(market) { if (mock) null else market::image }
+    if (!mock) {
+        LaunchedEffect(app.signedIn) { if (app.signedIn) market.favorites() else market.clearPrivateState() }
+        LaunchedEffect(app.signedIn) { if (!app.signedIn) management.reset() }
+    }
+    CompositionLocalProvider(LocalCatalog provides catalog, LocalPhotoReader provides reader) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val rail = maxWidth >= 600.dp
         Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
             containerColor = MaterialTheme.colorScheme.surface,
             bottomBar = { if (tabs.isNotEmpty() && !rail) RentoraBottomNavigation(tabs) },
             modifier = Modifier.imePadding(),
@@ -395,11 +426,13 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                     ) {
                         navigation(startDestination = ExploreRoute, route = TabsGraph) {
                             composable(ExploreRoute) {
+                                if (!mock) LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { market.onExplore() }
                                 DiscoverScreen(
                                     marketState, app.signedIn, market::search, market::applyFilters, market::refresh,
                                     onFilters = { nav.open(FiltersRoute) },
                                     onFavorites = { requireAccount(ProtectedAction.Favorites) },
                                     onNotifications = { requireAccount(ProtectedAction.Notifications) },
+                                    onMore = market::more,
                                     onListing = ::openListing,
                                     onFavorite = { requireAccount(ProtectedAction.Favorite, it) },
                                 )
@@ -432,7 +465,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                             }
                         }
                         composable(FiltersRoute) {
-                            ListingFiltersScreen(marketState.filters, marketState.query, marketState.allListings, { market.applyFilters(it); nav.popBackStack() }, { nav.popBackStack() })
+                            ListingFiltersScreen(marketState.filters, marketState.query, marketState.allListings, { market.applyFilters(it); nav.popBackStack() }, { nav.popBackStack() }, catalog)
                         }
                         composable(
                             ListingPattern,
@@ -440,8 +473,9 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                             deepLinks = if (BuildConfig.DEBUG) listOf(navDeepLink { uriPattern = "rentora-ui://market/listing/{id}" }) else emptyList(),
                         ) { backStack ->
                             val id = backStack.argument("id")
+                            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { market.detail(id) }
                             ListingDetailsScreen(
-                                marketState.allListings.firstOrNull { it.id == id },
+                                marketState.listing(id),
                                 app.signedIn && id in marketState.savedIds,
                                 onBack = { if (!nav.popBackStack()) nav.open(ExploreRoute) },
                                 onFavorite = { requireAccount(ProtectedAction.Favorite, id) },
@@ -450,23 +484,25 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                                 onChat = { requireAccount(ProtectedAction.Chat, id) },
                                 onViewing = { requireAccount(ProtectedAction.Viewing, id) },
                                 onRentalRequest = { requireAccount(ProtectedAction.Request, id) },
-                                feed = marketState.feed,
-                                onRetry = market::refresh,
+                                feed = marketState.detailFeed(id),
+                                onRetry = { if (mock) market.refresh() else market.detail(id) },
                             )
                         }
                         composable(GalleryPattern, arguments = listOf(navArgument("id") { type = NavType.StringType })) { backStack ->
                             val id = backStack.argument("id")
+                            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { market.detail(id) }
                             ListingGalleryScreen(
-                                marketState.allListings.firstOrNull { it.id == id },
+                                marketState.listing(id),
                                 app.signedIn && id in marketState.savedIds,
                                 onBack = { nav.popBackStack() },
                                 onFavorite = { requireAccount(ProtectedAction.Favorite, id) },
-                                feed = marketState.feed,
-                                onRetry = market::refresh,
+                                feed = marketState.detailFeed(id),
+                                onRetry = { if (mock) market.refresh() else market.detail(id) },
                             )
                         }
                         composable(FavoritesRoute) {
                             if (app.signedIn) {
+                                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { market.favorites() }
                                 FavoritesScreen(
                                     feed = marketState,
                                     onBack = { nav.popBackStack() },
@@ -524,9 +560,9 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                         )
                         composable(ManagementPattern, arguments = pageArguments) { backStack ->
                             val destination = backStack.managementDestination { id ->
-                                marketState.allListings.firstOrNull { it.id == id }?.let { listing ->
+                                marketState.listing(id)?.let { listing ->
                                     val rent = stringResource(R.string.market_price_month, formatNumber(listing.rent.toLong()))
-                                    val summary = stringResource(R.string.management_two_labels, rent, districtLabel(listing.district))
+                                    val summary = stringResource(R.string.management_two_labels, rent, listing.district?.let { districtLabel(it) } ?: listing.areaName)
                                     ManagementDestination.ReportEditor(listing.id, listing.title, summary)
                                 }
                             }
@@ -557,6 +593,7 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
                 }
             }
         }
+    }
     }
 }
 

@@ -192,4 +192,26 @@
     <string name="management_status_label">Trạng thái</string>
     <string name="management_hold_occupancy_note">Trạng thái đang thuê lấy từ hồ sơ thuê.</string>
     <string name="management_viewing_unavailable">Lịch xem hiện không khả dụng.</string>
+    <string name="management_dismissed">Đã bác báo cáo</string>
+    <string name="management_room_name">Tên phòng</string>
+    <string name="management_current_month">Tháng này</string>
+    <string name="management_inventory_real">%1$d phòng · %2$d đang thuê · %3$d có lịch giữ</string>
+    <string name="management_real_receipts">Thực nhận ròng tháng này</string>
+    <string name="management_real_outstanding">Công nợ hiện tại</string>
+    <string name="management_real_deposit">Số dư cọc hiện tại</string>
+    <string name="management_phase_four">Chi tiết thuê và tài chính sẽ có ở giai đoạn 04.</string>
+    <string name="management_add_member">Thêm người quản lý</string>
+    <string name="management_member_id">Mã tài khoản Rentora</string>
+    <string name="management_revoke">Thu hồi quyền quản lý</string>
+    <string name="management_reason_service">Lý do tạm ngừng</string>
+    <string name="management_draft_asset">Giữ ở trạng thái nháp</string>
+    <string name="management_archive_listing">Lưu trữ tin</string>
+    <string name="management_available_date">Ngày có thể vào ở (yyyy-MM-dd)</string>
+    <string name="management_make_cover">Đặt làm ảnh bìa</string>
+    <string name="management_no_area">Chưa có khu vực được kích hoạt trên Dev.</string>
+    <string name="management_room_dimensions">%1$s · %2$s m² · %3$d người</string>
+    <string name="management_verification_history">Lịch sử xác minh</string>
+    <string name="management_room_active">Đang hoạt động</string>
+    <string name="management_active_or_draft">Hoạt động hoặc nháp</string>
+    <string name="management_rooms_unavailable">Bạn chưa có quyền xem phòng của nhà này.</string>
 </resources>

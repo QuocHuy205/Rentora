@@ -1,6 +1,12 @@
 package vn.rentora.app.feature.management
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import vn.rentora.app.feature.marketplace.presentation.LocalPhotoReader
+import vn.rentora.app.feature.management.data.DevManagement
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -43,7 +49,10 @@ data class ManagementEvent(
     val destination: ManagementDestination? = null,
 )
 
-class ManagementViewModel(private val repository: ManagementRepository) : ViewModel() {
+class ManagementViewModel(
+    private val repository: ManagementRepository,
+    private val onPublicChange: () -> Unit = {},
+) : ViewModel() {
     private data class Operation(val busy: Boolean = false, val refreshing: Boolean = false, val message: ManagementMessage? = null)
 
     private val operation = MutableStateFlow(Operation())
@@ -83,7 +92,9 @@ class ManagementViewModel(private val repository: ManagementRepository) : ViewMo
     internal fun bindManualLeaseRoom(action: OperationsAction.AddLease): OperationsAction.AddLease =
         repository.snapshot().bindManualLeaseRoom(action)
 
-    private fun refresh() {
+    internal val live get() = repository as? DevManagement
+
+    internal fun refresh() {
         if (operation.value.busy || operation.value.refreshing) return
         operation.value = Operation(refreshing = true)
         viewModelScope.launch {
@@ -101,6 +112,9 @@ class ManagementViewModel(private val repository: ManagementRepository) : ViewMo
         viewModelScope.launch {
             try {
                 val result = repository.apply(action)
+                if (result.message in setOf(ManagementMessage.Saved, ManagementMessage.Submitted) &&
+                    action !is ManagementUiAction.SubmitReport && action !is ManagementUiAction.SubmitVerification &&
+                    action !is ManagementUiAction.UpdateMember) onPublicChange()
                 operation.value = Operation(message = result.message)
                 if (result.closeEditor || result.destination != null) mutableEvents.emit(ManagementEvent(source, result.destination))
             } finally {
@@ -158,8 +172,13 @@ fun ManagementRoute(
             }
         }
     }
-    ManagementScreen(destination, state, onNavigate, onBack, { action ->
-        if (action is ManagementUiAction.ConfirmViewing && onConfirmViewing != null) onConfirmViewing(action.viewingId)
-        else model.onAction(destination, action)
-    }, modifier)
+    val live = model.live
+    if (live != null) LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.refresh() }
+    val reader: (suspend (String) -> ByteArray?)? = remember(live) { live?.let { it::photo } }
+    CompositionLocalProvider(LocalPhotoReader provides reader) {
+        ManagementScreen(destination, state, onNavigate, onBack, { action ->
+            if (action is ManagementUiAction.ConfirmViewing && onConfirmViewing != null) onConfirmViewing(action.viewingId)
+            else model.onAction(destination, action)
+        }, modifier)
+    }
 }

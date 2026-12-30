@@ -21,7 +21,7 @@ object MarketReleaseModule {
     fun marketplaceRepository(): MarketplaceRepository = object : MarketplaceRepository {
         override val feed = MutableStateFlow<ListingFeed>(ListingFeed.Unavailable).asStateFlow()
         override suspend fun refresh() = Unit
-        override fun setSaved(listingId: String, enabled: Boolean) = Unit
+        override suspend fun setSaved(listingId: String, enabled: Boolean) = Unit
         override fun clearPrivateState() = Unit
     }
 }

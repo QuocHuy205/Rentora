@@ -29,6 +29,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import vn.rentora.app.feature.marketplace.presentation.RemotePhoto
+import vn.rentora.app.feature.marketplace.presentation.LocalPhotoReader
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +53,9 @@ import kotlinx.coroutines.withContext
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.domain.ListingCosts
 import vn.rentora.app.feature.marketplace.presentation.ListingCostSection
+import vn.rentora.app.feature.marketplace.presentation.PublishedCosts
+import vn.rentora.app.feature.marketplace.domain.PriceLine
+import vn.rentora.app.feature.management.data.lines
 import vn.rentora.core.designsystem.RentoraButtonKind
 import vn.rentora.core.designsystem.RentoraIcon
 import vn.rentora.core.designsystem.RentoraShapes
@@ -120,7 +125,11 @@ private fun ListingCard(
     onAction: (ManagementUiAction) -> Unit,
 ) {
     var menu by rememberSaveable(listing.id) { mutableStateOf(false) }
-    val draft = listing.status == ManagementListingStatus.Draft
+    var archive by rememberSaveable(listing.id) { mutableStateOf(false) }
+    if (archive && canEdit) ArchiveDialog(R.string.management_archive_listing, { archive = false }) {
+        onAction(ManagementUiAction.ArchiveListing(listing.id, listing.version))
+    }
+    val draft = listing.status == ManagementListingStatus.Draft && house.areaCode == null
     val pending = listing.status == ManagementListingStatus.Pending
     val preview = { onNavigate(ManagementDestination.ListingPreview(listing.id)) }
     val edit = { onNavigate(ManagementDestination.ListingEditor(listing.id)) }
@@ -136,6 +145,12 @@ private fun ListingCard(
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem({ Text(stringResource(R.string.management_preview)) }, { menu = false; preview() })
                                 if (!pending && canEdit) DropdownMenuItem({ Text(stringResource(R.string.management_edit)) }, { menu = false; edit() })
+                                if (house.areaCode != null && canEdit) {
+                                    DropdownMenuItem({ Text(stringResource(R.string.management_archive_listing)) }, {
+                                        menu = false
+                                        archive = true
+                                    })
+                                }
                                 if (listing.status == ManagementListingStatus.Published && canEdit) {
                                     DropdownMenuItem({ Text(stringResource(R.string.management_listing_paused)) }, {
                                         menu = false
@@ -163,7 +178,7 @@ private fun ListingCard(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.management_monthly_rent, listing.rent.vnd()), style = MaterialTheme.typography.titleMedium)
-                        ManagementMuted(
+                        if (house.areaCode == null) ManagementMuted(
                             listing.rejectionReason ?: listing.submittedLabel?.takeIf { pending }
                                 ?.let { stringResource(R.string.management_submission_label, it) }
                                 ?: stringResource(R.string.management_listing_activity, listing.views, listing.requests),
@@ -188,7 +203,7 @@ internal fun ListingEditor(
     val housesById = state.houses.filter { it.canManageListings && !it.archived }.associateBy(ManagementHouse::id)
     val rooms = state.rooms.filter { room ->
         room.status != ManagementRoomStatus.Archived && room.houseId in housesById &&
-            (room.id == listing?.roomId || state.listings.none { it.roomId == room.id })
+            (state.catalog != null || room.id == listing?.roomId || state.listings.none { it.roomId == room.id })
     }
     val initialRoomId = listing?.roomId ?: destination.roomId
     val initialRoom = if (initialRoomId == null) rooms.firstOrNull() else rooms.find { it.id == initialRoomId }
@@ -202,24 +217,29 @@ internal fun ListingEditor(
         return ManagementEmpty(R.string.management_copied_listing)
     }
 
+    val online = state.catalog != null
     val identity = destination.listingId ?: destination.roomId
-    var roomId by rememberSaveable(identity) { mutableStateOf(initialRoom.id) }
-    val room = rooms.find { it.id == roomId } ?: initialRoom
+    val editorId = rememberSaveable(identity) { java.util.UUID.randomUUID().toString() }
+    var roomId by rememberSaveable(identity, listing?.version) { mutableStateOf(initialRoom.id) }
+    val room = rooms.find { it.id == roomId } ?: return ManagementUnavailable(onBack)
     val house = housesById.getValue(room.houseId)
-    var title by rememberSaveable(identity) { mutableStateOf(listing?.title.orEmpty()) }
-    var rent by rememberSaveable(identity) { mutableStateOf((listing?.rent ?: initialRoom.rent).vnd()) }
-    var deposit by rememberSaveable(identity) { mutableStateOf((listing?.deposit ?: initialRoom.deposit).vnd()) }
-    var electricity by rememberSaveable(identity) { mutableStateOf(listing?.electricity?.vnd().orEmpty()) }
-    var water by rememberSaveable(identity) { mutableStateOf(listing?.water?.vnd().orEmpty()) }
-    var service by rememberSaveable(identity) { mutableStateOf(listing?.serviceFee?.vnd().orEmpty()) }
-    var amenities by rememberSaveable(identity) { mutableStateOf(listing?.amenities.orEmpty()) }
-    var rules by rememberSaveable(identity) { mutableStateOf(listing?.rules.orEmpty()) }
-    var description by rememberSaveable(identity) { mutableStateOf(listing?.description.orEmpty()) }
-    var photos by rememberSaveable(identity) { mutableStateOf<List<String>>(ArrayList(listing?.photoUris.orEmpty())) }
-    var preview by rememberSaveable(identity) { mutableStateOf(false) }
-    var validate by rememberSaveable(identity) { mutableStateOf(false) }
-    var requireMedia by rememberSaveable(identity) { mutableStateOf(false) }
-    val version = rememberSaveable(identity) { listing?.version ?: 0L }
+    var title by rememberSaveable(identity, listing?.version) { mutableStateOf(listing?.title.orEmpty()) }
+    var rent by rememberSaveable(identity, listing?.version) { mutableStateOf(if (online && listing == null) "" else (listing?.rent ?: initialRoom.rent).vnd()) }
+    var deposit by rememberSaveable(identity, listing?.version) { mutableStateOf(if (online && listing == null) "" else (listing?.deposit ?: initialRoom.deposit).vnd()) }
+    var electricity by rememberSaveable(identity, listing?.version) { mutableStateOf(listing?.electricity?.vnd().orEmpty()) }
+    var water by rememberSaveable(identity, listing?.version) { mutableStateOf(listing?.water?.vnd().orEmpty()) }
+    var service by rememberSaveable(identity, listing?.version) { mutableStateOf(listing?.serviceFee?.vnd().orEmpty()) }
+    var available by rememberSaveable(identity, listing?.version) { mutableStateOf(listing?.availableFrom?.toString().orEmpty()) }
+    val date = runCatching { java.time.LocalDate.parse(available) }.getOrNull()
+    var codes by rememberSaveable(identity, listing?.version) { mutableStateOf<List<String>>(listing?.facilityCodes.orEmpty().toList()) }
+    var amenities by rememberSaveable(identity, listing?.version) { mutableStateOf(listing?.amenities.orEmpty()) }
+    var rules by rememberSaveable(identity, listing?.version) { mutableStateOf(listing?.rules.orEmpty()) }
+    var description by rememberSaveable(identity, listing?.version) { mutableStateOf(listing?.description.orEmpty()) }
+    var photos by rememberSaveable(identity, listing?.version) { mutableStateOf<List<String>>(ArrayList(listing?.photoUris.orEmpty())) }
+    var preview by rememberSaveable(identity, listing?.version) { mutableStateOf(false) }
+    var validate by rememberSaveable(identity, listing?.version) { mutableStateOf(false) }
+    var requireMedia by rememberSaveable(identity, listing?.version) { mutableStateOf(false) }
+    val version = rememberSaveable(identity, listing?.version) { listing?.version ?: 0L }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { selected ->
         photos = ArrayList((photos + selected.map(Uri::toString)).distinct().take(10))
     }
@@ -239,25 +259,25 @@ internal fun ListingEditor(
         electricityValue,
         waterValue,
         serviceValue,
-        amenities.trim(),
+        if (online) codes.joinToString(", ") { state.catalog?.amenities?.get(it) ?: it } else amenities.trim(),
         rules.trim(),
         description.trim(),
-        photos.toList(),
+        photos.toList(), date, codes.toSet(),
     )
 
     fun save(submit: Boolean) {
         validate = true
         requireMedia = submit
-        val complete = photos.isNotEmpty() && electricityValue != null && waterValue != null
-        if (title.isNotBlank() && rentValue != null && depositValue != null && !hasBadFee && (!submit || complete)) {
-            onAction(ManagementUiAction.SaveListing(listing?.copy(version = version), currentInput(), submit))
+        val complete = photos.isNotEmpty() && (online || electricityValue != null && waterValue != null)
+        if ((available.isBlank() || date != null) && title.isNotBlank() && rentValue != null && depositValue != null && !hasBadFee && (!submit || complete)) {
+            onAction(ManagementUiAction.SaveListing(listing?.copy(version = version), currentInput(), submit, editorId))
         }
     }
 
     if (preview) {
         BackHandler { preview = false }
         ManagementHeader(stringResource(R.string.management_preview), { preview = false })
-        ListingPreviewContent(currentInput(), room, house.district, rentValue, depositValue)
+        ListingPreviewContent(currentInput(), room, house.district, rentValue, depositValue, listing?.feeLines.orEmpty())
         return
     }
     ManagementForm(
@@ -280,8 +300,10 @@ internal fun ListingEditor(
             ManagementPicker(stringResource(R.string.management_two_labels, room.code, house.name), choices) { selected ->
                 roomId = selected
                 rooms.find { it.id == selected }?.let { replacement ->
-                    rent = replacement.rent.vnd()
-                    deposit = replacement.deposit.vnd()
+                    if (!online) {
+                        rent = replacement.rent.vnd()
+                        deposit = replacement.deposit.vnd()
+                    }
                 }
             }
         }
@@ -289,7 +311,7 @@ internal fun ListingEditor(
             ManagementSection(stringResource(R.string.management_photos)) {
                 ManagementMuted(stringResource(R.string.management_photo_count, photos.size))
             }
-            PhotoPickerRow(photos, { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { uri ->
+            PhotoPickerRow(photos, if (!online) null else { key -> photos = ArrayList(listOf(key) + (photos - key)) }, { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { uri ->
                 photos = ArrayList(photos.filterNot { it == uri })
             }
             if (requireMedia && photos.isEmpty()) ManagementMuted(stringResource(R.string.management_listing_missing))
@@ -302,14 +324,21 @@ internal fun ListingEditor(
         ManagementDivider()
         ManagementSection(stringResource(R.string.management_fee_title))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            ManagementField(electricity, { electricity = it.take(19) }, R.string.management_electricity, Modifier.weight(1f), number = true, error = electricityValue == null && (requireMedia || validate && electricity.isNotBlank()))
-            ManagementField(water, { water = it.take(19) }, R.string.management_water, Modifier.weight(1f), number = true, error = waterValue == null && (requireMedia || validate && water.isNotBlank()))
+            ManagementField(electricity, { electricity = it.take(19) }, R.string.management_electricity, Modifier.weight(1f), number = true, error = electricityValue == null && (!online && requireMedia || validate && electricity.isNotBlank()))
+            ManagementField(water, { water = it.take(19) }, R.string.management_water, Modifier.weight(1f), number = true, error = waterValue == null && (!online && requireMedia || validate && water.isNotBlank()))
         }
         ManagementField(service, { service = it.take(19) }, R.string.management_service_fee, number = true, error = validate && service.isNotBlank() && serviceValue == null)
         ManagementDivider()
-        ManagementField(amenities, { amenities = it.take(600) }, R.string.management_listing_amenities, multiline = true)
-        ManagementField(rules, { rules = it.take(600) }, R.string.management_listing_rules, multiline = true)
-        ManagementField(description, { description = it.take(1600) }, R.string.management_listing_description, multiline = true)
+        if (state.catalog != null) {
+            ManagementField(available, { available = it.take(10) }, R.string.management_available_date, error = validate && available.isNotBlank() && date == null)
+            ManagementChoices {
+                state.catalog.amenities.forEach { (key, label) ->
+                    ManagementChoice(label, key in codes, { codes = ArrayList(if (key in codes) codes - key else codes + key) })
+                }
+            }
+        } else ManagementField(amenities, { amenities = it.take(600) }, R.string.management_listing_amenities, multiline = true)
+        if (!online) ManagementField(rules, { rules = it.take(600) }, R.string.management_listing_rules, multiline = true)
+        ManagementField(description, { description = it.take(if (online) 4000 else 1600) }, R.string.management_listing_description, multiline = true)
     }
 }
 
@@ -320,15 +349,15 @@ private fun LinkedRoomSummary(room: ManagementRoom, house: ManagementHouse) {
             Column(Modifier.weight(1f)) {
                 ManagementMuted(stringResource(R.string.management_listing_linked_room))
                 Text(stringResource(R.string.management_two_labels, room.code, house.name), style = MaterialTheme.typography.titleMedium)
-                ManagementMuted(stringResource(R.string.management_room_type_summary, stringResource(room.type.label), room.area, room.capacity))
+                ManagementMuted(room.summary())
             }
-            ManagementBadge(room.status.label, room.status.tone)
+            ManagementBadge(room.statusLabel, room.status.tone)
         }
     }
 }
 
 @Composable
-private fun PhotoPickerRow(photos: List<String>, onAdd: () -> Unit, onRemove: (String) -> Unit) {
+private fun PhotoPickerRow(photos: List<String>, onCover: ((String) -> Unit)?, onAdd: () -> Unit, onRemove: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
     if (photos.isEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -340,6 +369,9 @@ private fun PhotoPickerRow(photos: List<String>, onAdd: () -> Unit, onRemove: (S
             photos.forEachIndexed { index, uri ->
                 Box(Modifier.size(112.dp).clip(RentoraShapes.control).background(scheme.surfaceVariant)) {
                     LocalManagementPhoto(uri, Modifier.fillMaxSize())
+                    if (index != 0 && onCover != null) androidx.compose.material3.TextButton({ onCover(uri) }, Modifier.align(Alignment.BottomCenter)) {
+                        Text(stringResource(R.string.management_make_cover))
+                    }
                     if (index == 0) {
                         Text(stringResource(R.string.management_cover_photo), Modifier.align(Alignment.BottomStart).padding(6.dp).background(scheme.inverseSurface, RentoraShapes.control).padding(5.dp), color = scheme.inverseOnSurface, style = MaterialTheme.typography.labelSmall)
                     }
@@ -371,9 +403,10 @@ internal fun ListingPreview(destination: ManagementDestination.ListingPreview, s
     val house = state.houses.find { it.id == room.houseId && it.canManageListings && !it.archived } ?: return ManagementUnavailable(onBack)
     ManagementHeader(stringResource(R.string.management_preview), onBack)
     ListingPreviewContent(
-        ManagementListingInput(room.id, listing.title, listing.rent, listing.deposit, listing.electricity, listing.water, listing.serviceFee, listing.amenities, listing.rules, listing.description, listing.photoUris),
+        ManagementListingInput(room.id, listing.title, listing.rent, listing.deposit, listing.electricity, listing.water, listing.serviceFee, listing.amenities, listing.rules, listing.description, listing.photoUris, listing.availableFrom),
         room,
         house.district,
+        fees = listing.feeLines,
     )
 }
 
@@ -384,6 +417,7 @@ private fun ListingPreviewContent(
     approximateArea: String,
     rent: Long? = input.rent,
     deposit: Long? = input.deposit,
+    fees: List<PriceLine> = emptyList(),
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -391,12 +425,14 @@ private fun ListingPreviewContent(
         input.photoUris.firstOrNull()?.let { LocalManagementPhoto(it, Modifier.fillMaxWidth().aspectRatio(1.6f).clip(RentoraShapes.card)) }
         Text(input.title.ifBlank { stringResource(R.string.management_listing_title) }, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
         ManagementMuted(stringResource(R.string.market_approx_address, approximateArea))
-        ManagementMuted(stringResource(R.string.management_room_type_summary, stringResource(room.type.label), room.area, room.capacity))
+        ManagementMuted(room.summary())
         ManagementCard(Modifier.fillMaxWidth()) {
-            ListingCostSection(
+            if (room.name != null) {
+                PublishedCosts(input.lines(fees), rent, deposit)
+            } else ListingCostSection(
                 input.roomId,
                 ListingCosts(rent, deposit, input.serviceFee, input.electricity, input.water),
-                room.capacity,
+                room.capacity.coerceAtLeast(1),
                 Modifier.padding(16.dp),
             )
         }
@@ -410,6 +446,10 @@ private fun ListingPreviewContent(
 
 @Composable
 private fun LocalManagementPhoto(uri: String?, modifier: Modifier) {
+    if (uri != null && LocalPhotoReader.current != null && !uri.startsWith("content:")) {
+        RemotePhoto(uri, null, modifier)
+        return
+    }
     val context = LocalContext.current
     val resolver = context.contentResolver
     val bitmap by key(uri) {

@@ -39,6 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -80,7 +82,13 @@ fun ManagementScreen(
         ),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+        val checking = state.catalog != null && state.refreshing
+        // Retain the form (including a picker result), but do not present stale property data during reauthorization.
+        val visibility = if (checking) Modifier.clearAndSetSemantics { }.layout { _, constraints ->
+            layout(constraints.maxWidth, constraints.maxHeight) {}
+        } else Modifier
+        if (checking) ManagementLoading()
+        Column(visibility.widthIn(max = 640.dp).fillMaxSize()) {
             when {
                 state.busy && state.houses.isEmpty() && !allowed -> ManagementLoading()
                 state.message == ManagementMessage.LoadFailed && state.houses.isEmpty() && !allowed -> {
@@ -350,7 +358,11 @@ internal fun ManagementField(
             minLines = if (multiline) 3 else 1,
             shape = RentoraShapes.control,
             keyboardOptions = KeyboardOptions(
-                keyboardType = if (number) KeyboardType.Number else KeyboardType.Text,
+                keyboardType = when {
+                    label == R.string.management_room_size -> KeyboardType.Decimal
+                    number -> KeyboardType.Number
+                    else -> KeyboardType.Text
+                },
                 imeAction = if (multiline) ImeAction.Default else ImeAction.Next,
             ),
             colors = OutlinedTextFieldDefaults.colors(
@@ -439,7 +451,9 @@ internal fun ManagementAction(
 
 internal fun Long.vnd(): String = NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(this)
 
-internal fun String.amountOrNull(): Long? = trim().replace(".", "").toLongOrNull()?.takeIf { it >= 0 }
+private val vndInput = Regex("[0-9]+|[0-9]{1,3}([.][0-9]{3})+")
+internal fun String.amountOrNull(): Long? = trim().takeIf(vndInput::matches)
+    ?.replace(".", "")?.toLongOrNull()?.takeIf { it <= 1_000_000_000_000L }
 
 internal val ManagementRoomType.label: Int
     @StringRes get() = when (this) {
@@ -484,6 +498,7 @@ internal val ManagementListingStatus.tone: ManagementTone
 
 private val ManagementMessage.text: Int
     @StringRes get() = when (this) {
+        ManagementMessage.Quota -> R.string.market_quota
         ManagementMessage.LoadFailed -> R.string.management_error_load
         ManagementMessage.AccessRevoked -> R.string.management_access_denied
         ManagementMessage.Conflict -> R.string.management_error_conflict

@@ -2,7 +2,6 @@
 <resources>
     <string name="market_hanoi">Hà Nội</string>
     <string name="market_search_hint">Tìm quận, phường, trường học</string>
-    <string name="market_search_default_scope">Hà Nội · Dưới 5,5 triệu</string>
     <string name="market_filter">Bộ lọc tìm kiếm</string>
     <string name="market_all">Tất cả</string>
     <string name="market_under_budget">Dưới 5,5 triệu</string>
@@ -18,10 +17,10 @@
     <string name="market_largest">Diện tích lớn nhất</string>
     <string name="market_appearance_date">Trống từ %1$s</string>
     <string name="market_available_now">Vào ở ngay</string>
-    <string name="market_listing_meta">%1$s · %2$d m² · Tối đa %3$d người</string>
+    <string name="market_listing_meta">%1$s · %2$s m² · Tối đa %3$d người</string>
     <string name="market_result_meta">%1$s · %2$s</string>
-    <string name="market_saved_listing_meta">%1$s · %2$d m² · %3$s</string>
-    <string name="market_size_and_occupants">%1$d m² · Tối đa %2$d người</string>
+    <string name="market_saved_listing_meta">%1$s · %2$s m² · %3$s</string>
+    <string name="market_size_and_occupants">%1$s m² · Tối đa %2$d người</string>
     <string name="market_price_month">%1$s đ/tháng</string>
     <string name="market_money">%1$s đ</string>
     <string name="market_deposit_short">Cọc %1$s đ</string>
@@ -132,4 +131,16 @@
     <string name="market_empty_favorites">Chưa có phòng nào được lưu</string>
     <string name="market_empty_favorites_help">Nhấn biểu tượng trái tim trên tin đăng để lưu lại và so sánh chi phí trước khi đặt lịch xem.</string>
     <string name="market_explore">Khám phá phòng ngay</string>
+    <string name="market_apply_remote">Áp dụng bộ lọc</string>
+    <string name="market_next">Tải thêm tin</string>
+    <string name="market_quota">Đã đạt giới hạn yêu cầu hoặc tệp. Vui lòng thử lại sau.</string>
+    <string name="market_known_total">Chi phí cố định đã biết mỗi tháng</string>
+    <string name="market_extra">Còn phí theo mức dùng hoặc chưa xác định.</string>
+    <string name="market_once">một lần</string>
+    <string name="market_monthly">hằng tháng</string>
+    <string name="market_person">người</string>
+    <string name="market_use">đơn vị</string>
+    <string name="market_verified_host">Chủ nhà đã xác minh</string>
+    <string name="market_verified_listing">Tin đã xác minh</string>
+    <string name="market_listing_description">Thông tin phòng</string>
 </resources>

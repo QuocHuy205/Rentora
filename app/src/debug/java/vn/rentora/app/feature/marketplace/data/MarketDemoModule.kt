@@ -82,7 +82,7 @@ private class DemoMarketplaceRepository(private val networkAvailable: () -> Bool
         }
     }
 
-    override fun setSaved(listingId: String, enabled: Boolean) {
+    override suspend fun setSaved(listingId: String, enabled: Boolean) {
         if (enabled && listings.none { it.id == listingId }) return
         synchronized(feedLock) {
             updateSavedIds(if (enabled) savedIds + listingId else savedIds - listingId)
