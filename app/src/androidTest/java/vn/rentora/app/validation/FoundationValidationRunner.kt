@@ -38,7 +38,7 @@ class FoundationValidationRunner : Instrumentation() {
         val report = Bundle().apply { putInt("app_pid", Process.myPid()) }
         try {
             runBlocking {
-                withTimeout(100_000) {
+                withTimeout(if (mode == "mvp_owner") 240_000 else 100_000) {
                     when (mode) {
                         "firebase_unconfigured" -> check(FirebaseApp.getApps(targetContext).isEmpty())
                         "cloud_health" -> check(BuildConfig.RENTORA_ENVIRONMENT == "dev" &&
@@ -54,6 +54,9 @@ class FoundationValidationRunner : Instrumentation() {
                         "auth03_first", "auth03_repeat" -> runAuth03(mode.orEmpty())
                         "auth04_profile", "auth04_avatar", "auth04_delete", "auth04_password", "auth04_revoked" ->
                             runAuth04(mode.orEmpty(), fixtureSocket)
+                        "mvp_owner", "mvp_public", "mvp_favorites", "mvp_revoked", "mvp_archive", "mvp_offline",
+                        "mvp_rooms", "mvp_finance" ->
+                            runMarketplace(mode.orEmpty(), fixtureSocket)
                         "local_health" -> check(BuildConfig.RENTORA_ENVIRONMENT == "local" &&
                             entryPoint().connection().checkAuthHealth())
                         "google_restore" -> GoogleOAuthProbe(entryPoint().connection()).verifyRestoredSession()

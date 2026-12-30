@@ -1,6 +1,9 @@
-param([ValidatePattern('^emulator-\d+$')][string] $Emulator, [switch] $Auth04, [switch] $SessionOnly)
+param([ValidatePattern('^emulator-\d+$')][string] $Emulator, [switch] $Auth04, [switch] $SessionOnly, [switch] $Marketplace,
+      [ValidatePattern('^mvp_[a-f0-9]{12}$')][string] $RecoverMarketplace)
 
 $ErrorActionPreference = 'Stop'
+if ($RecoverMarketplace -and ($Marketplace -or $Auth04 -or $SessionOnly -or $Emulator)) { throw 'Recovery runs separately.' }
+if ($Marketplace -and (!$Emulator -or $Auth04 -or $SessionOnly)) { throw 'Use Marketplace alone with the dedicated emulator.' }
 if ($SessionOnly -and !$Auth04) { throw 'SessionOnly requires Auth04.' }
 $project = 'mzrzxqsmdwnvkjgwejve'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
@@ -26,7 +29,7 @@ if ($Emulator) {
     if (-not $sdk) { $sdk = 'D:/SDK' }
     $adb = Join-Path $sdk 'platform-tools/adb.exe'
     $avd = & $adb -s $Emulator emu avd name 2>$null | Select-Object -First 1
-    $expected = if ($Auth04) { 'Rentora_Auth04_API_33' } else { 'Rentora_Auth01_API_33' }
+    $expected = if ($Auth04 -or $Marketplace) { 'Rentora_Auth04_API_33' } else { 'Rentora_Auth01_API_33' }
     if ($LASTEXITCODE -ne 0 -or $avd.Trim() -ne $expected) {
         throw 'Expected the dedicated validation AVD.'
     }
@@ -34,6 +37,8 @@ if ($Emulator) {
 }
 
 @{
+    recover = $RecoverMarketplace
+    marketplace = [bool]$Marketplace
     phase04 = [bool]$Auth04
     sessionOnly = [bool]$SessionOnly
     project = $project
