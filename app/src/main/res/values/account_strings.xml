@@ -84,4 +84,19 @@
     <string name="account_legal_privacy_title">Quyền riêng tư</string>
     <string name="account_legal_privacy_text">Người chưa đăng nhập có thể xem nội dung tin đăng công khai. Chỉ những người có quyền trong lịch xem hoặc hồ sơ thuê mới xem được địa chỉ chi tiết và thông tin liên hệ được chia sẻ.</string>
     <string name="account_debug_expire_session">Mô phỏng phiên hết hạn</string>
+    <string name="account_avatar_preparing">Đang chuẩn bị ảnh…</string>
+    <string name="account_avatar_uploading">Đang tải ảnh lên…</string>
+    <string name="account_avatar_finalizing">Đang kiểm tra ảnh…</string>
+    <string name="account_avatar_attaching">Đang cập nhật ảnh đại diện…</string>
+    <string name="account_avatar_invalid">Không thể dùng ảnh này. Hãy chọn ảnh PNG hoặc JPEG tối đa 5 MB và 12 triệu điểm ảnh.</string>
+    <string name="account_saving">Đang lưu…</string>
+    <string name="account_reload_profile">Tải lại hồ sơ và bỏ thay đổi</string>
+    <string name="account_local_notices">Các lựa chọn chỉ áp dụng trong phiên này. Thông báo đẩy chưa được bật.</string>
+    <string name="account_verify">Xác thực lại</string>
+    <string name="account_step_up">Vui lòng xác thực lại bằng tài khoản hiện tại để tiếp tục.</string>
+    <string name="account_verified">Đã xác thực. Hãy xác nhận thao tác để tiếp tục.</string>
+    <string name="account_proof_error">Không thể xác thực tài khoản hiện tại. Vui lòng kiểm tra và thử lại.</string>
+    <string name="account_request_detail">Sau khi gửi, bạn sẽ không thể sử dụng các tính năng riêng tư. Yêu cầu sẽ chờ xử lý và dữ liệu cần lưu giữ vẫn được bảo toàn.</string>
+    <string name="account_send_request">Gửi yêu cầu</string>
+    <string name="account_password_signout">Sau khi lưu, bạn cần đăng nhập lại bằng mật khẩu mới.</string>
 </resources>
