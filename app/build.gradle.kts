@@ -91,6 +91,9 @@ android {
 dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:network"))
+    implementation(libs.serialization.json)
+    implementation(libs.room.runtime)
+    ksp(libs.room.compiler)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
@@ -109,4 +112,5 @@ dependencies {
     debugImplementation(libs.androidx.compose.debugtooling)
     debugImplementation(libs.androidx.compose.preview)
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
 }
