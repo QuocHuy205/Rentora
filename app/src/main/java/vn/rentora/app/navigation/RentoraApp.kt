@@ -174,7 +174,8 @@ private fun RentoraNavHost(app: AppUiState, appModel: RentoraAppViewModel, uiSce
     val operations: OperationsViewModel = viewModel(businessOwner) { OperationsViewModel(uiScenario) }
     val management: ManagementViewModel = viewModel(businessOwner) {
         ManagementViewModel(
-            managementRepository(enableConnections = true, enableOperations = true, leaseState = operations.uiState, scenario = uiScenario),
+            if (!mock) appModel.managementData() else managementRepository(enableConnections = true, enableOperations = true, leaseState = operations.uiState, scenario = uiScenario),
+            onPublicChange = { if (!mock) market.refresh() },
         )
     }
     val currentUnpublishedListingIds = if (mock) {

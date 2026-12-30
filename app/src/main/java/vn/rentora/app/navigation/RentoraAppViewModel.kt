@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import vn.rentora.app.feature.management.data.DevManagement
+import vn.rentora.app.feature.management.data.SelectedMedia
 import vn.rentora.app.data.AccountScope
 import vn.rentora.core.network.SupabaseDataApi
 import vn.rentora.app.feature.marketplace.data.DevMarketplace
@@ -39,6 +41,7 @@ internal class RentoraAppViewModel @Inject constructor(
     private val sessions: SessionRepository,
     private val backend: SupabaseDataApi,
     private val cache: RoomPublicCache,
+    private val mediaFiles: SelectedMedia,
     val interactiveAuth: SupabaseInteractiveAuth,
 ) : ViewModel() {
     val mockEmailVerification = MockEmailVerification(savedState)
@@ -69,6 +72,7 @@ internal class RentoraAppViewModel @Inject constructor(
         DevMarketplace(backend, AccountScope(sessions.accounts), cache), SavedStateHandle(),
     )
 
+    fun managementData() = DevManagement(backend, AccountScope(sessions.accounts), mediaFiles)
 
     fun retrySession() = sessions.accounts.retry()
 
