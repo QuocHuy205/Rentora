@@ -52,6 +52,8 @@ class FoundationValidationRunner : Instrumentation() {
                             runAuth02(mode.orEmpty(), fixtureSocket)
                         "auth03_begin", "auth03_cancel", "auth03_denied", "auth03_failure", "auth03_offline",
                         "auth03_first", "auth03_repeat" -> runAuth03(mode.orEmpty())
+                        "auth04_profile", "auth04_avatar", "auth04_delete", "auth04_password", "auth04_revoked" ->
+                            runAuth04(mode.orEmpty(), fixtureSocket)
                         "local_health" -> check(BuildConfig.RENTORA_ENVIRONMENT == "local" &&
                             entryPoint().connection().checkAuthHealth())
                         "google_restore" -> GoogleOAuthProbe(entryPoint().connection()).verifyRestoredSession()
