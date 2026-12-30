@@ -80,6 +80,7 @@ import vn.rentora.app.feature.marketplace.domain.ListingFeed
 import vn.rentora.app.feature.marketplace.domain.ListingFilters
 import vn.rentora.app.feature.marketplace.domain.ListingSort
 import vn.rentora.app.feature.marketplace.domain.RoomType
+import vn.rentora.app.feature.marketplace.domain.areaLabel
 import vn.rentora.core.designsystem.RentoraFeedback
 import vn.rentora.core.designsystem.RentoraIcon
 import vn.rentora.core.designsystem.RentoraShapes
@@ -100,9 +101,13 @@ internal fun DiscoverScreen(
     onNotifications: () -> Unit,
     onListing: (String) -> Unit,
     onFavorite: (String) -> Unit,
+    onMore: () -> Unit = {},
 ) {
     val feed = state.feed
     val matches = state.matches
+    LaunchedEffect(state.query, state.allListings.size, (feed as? ListingFeed.Available)?.more) {
+        if (state.query.isNotBlank() && (feed as? ListingFeed.Available)?.more == true) onMore()
+    }
     val listState = rememberSaveable(state.query, state.filters, saver = LazyListState.Saver) { LazyListState() }
     // Hiding the tab bar can resize the outgoing list before navigation saves its state.
     var returnPosition by rememberSaveable(state.query, state.filters) { mutableStateOf<IntArray?>(null) }
@@ -149,7 +154,9 @@ internal fun DiscoverScreen(
                 )
                 is ListingFeed.Available -> Column(Modifier.fillMaxSize()) {
                     MarketFeedStatus(feed.status, onRefresh)
-                    if (matches.isEmpty()) {
+                    if (matches.isEmpty() && feed.more) {
+                        DiscoverLoading()
+                    } else if (matches.isEmpty()) {
                         MarketMessage(
                             icon = RentoraSymbol.Search,
                             title = stringResource(R.string.market_empty_title),
@@ -179,7 +186,7 @@ internal fun DiscoverScreen(
                                 MarketListingCard(
                                     listing = listing,
                                     saved = signedIn && listing.id in state.savedIds,
-                                    showPhoto = isResults,
+                                    showPhoto = state.online || isResults,
                                     compact = isResults,
                                     onOpen = { saveReturnPosition(); onListing(listing.id) },
                                     onFavorite = {
@@ -188,6 +195,11 @@ internal fun DiscoverScreen(
                                     },
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                 )
+                            }
+                            if (feed.more) item {
+                                Button(onClick = onMore, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                                    Text(stringResource(R.string.market_next))
+                                }
                             }
                         }
                     }
@@ -265,7 +277,7 @@ private fun SearchHeader(
                     TextButton(onClick = onFilters) {
                         RentoraIcon(RentoraSymbol.Location, null, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
                         Text(
-                            stringResource(R.string.market_hanoi), Modifier.padding(horizontal = 5.dp),
+                            marketLocation(filters), Modifier.padding(horizontal = 5.dp),
                             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface,
                         )
                         RentoraIcon(RentoraSymbol.ChevronDown, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -321,7 +333,7 @@ private fun SearchHeader(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         if (!isResults) Text(
-                                            stringResource(R.string.market_hanoi),
+                                            marketLocation(filters),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -347,6 +359,9 @@ private fun SearchHeader(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 if (isResults) {
+                    filters.areaCode?.let { AppliedFilterChip(marketLocation(filters), onFilters) }
+                    val lookup = LocalCatalog.current
+                    filters.amenityCodes.forEach { AppliedFilterChip(lookup?.amenities?.get(it) ?: it, onFilters) }
                     filters.district?.let { AppliedFilterChip(districtLabel(it), onFilters) }
                     filters.type?.let { AppliedFilterChip(typeLabel(it), onFilters) }
                     priceFilterLabel(filters.minRent, filters.maxRent)?.let { AppliedFilterChip(it, onFilters) }
@@ -359,7 +374,10 @@ private fun SearchHeader(
                         onQuickFilter(filters.copy(maxRent = 5_500_000))
                     }
                     MarketChip(typeLabel(RoomType.Studio), false) { onQuickFilter(filters.copy(type = RoomType.Studio)) }
-                    MarketChip(amenityLabel(Amenity.Balcony), false) {
+                    val entries = LocalCatalog.current?.amenities
+                    if (entries != null) entries.entries.firstOrNull()?.let { (key, title) ->
+                        MarketChip(title, false) { onQuickFilter(filters.copy(amenityCodes = setOf(key))) }
+                    } else MarketChip(amenityLabel(Amenity.Balcony), false) {
                         onQuickFilter(filters.copy(amenities = setOf(Amenity.Balcony)))
                     }
                 }
@@ -397,7 +415,7 @@ private fun ListingSectionHeader(
             if (!compact) {
                 Text(stringResource(R.string.market_new_listings), style = MaterialTheme.typography.titleLarge)
             }
-            val location = filters.district?.let { districtLabel(it) } ?: stringResource(R.string.market_hanoi)
+            val location = filters.district?.let { districtLabel(it) } ?: marketLocation(filters)
             Text(
                 if (compact) countLabel else stringResource(R.string.market_match_scope, countLabel, location),
                 style = MaterialTheme.typography.labelMedium,
@@ -460,7 +478,7 @@ private fun MarketListingCard(
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Text(
-                        stringResource(R.string.market_size_and_occupants, listing.areaSquareMeters, listing.maxOccupants),
+                        stringResource(R.string.market_size_and_occupants, listing.areaLabel, listing.maxOccupants),
                         Modifier.weight(1f),
                         textAlign = TextAlign.End,
                         style = MaterialTheme.typography.bodySmall,
@@ -472,7 +490,7 @@ private fun MarketListingCard(
             val meta = if (compact) {
                 stringResource(R.string.market_result_meta, listing.areaName, availability(listing))
             } else {
-                stringResource(R.string.market_listing_meta, listing.areaName, listing.areaSquareMeters, listing.maxOccupants)
+                stringResource(R.string.market_listing_meta, listing.areaName, listing.areaLabel, listing.maxOccupants)
             }
             Text(
                 meta,
@@ -525,6 +543,10 @@ internal fun FavoriteButton(saved: Boolean, onClick: () -> Unit, boxed: Boolean 
 
 @Composable
 internal fun MarketPhoto(photoKey: String?, title: String?, modifier: Modifier) {
+    if (photoKey != null && LocalPhotoReader.current != null) {
+        RemotePhoto(photoKey, title, modifier)
+        return
+    }
     val artwork = photoKey?.let(::roomArtwork)
     if (artwork == null) {
         Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant))
@@ -576,7 +598,7 @@ internal fun MarketMessage(
 internal fun formatNumber(amount: Number): String = NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)
 
 @Composable
-internal fun priceFilterLabel(minRent: Int?, maxRent: Int?): String? = when {
+internal fun priceFilterLabel(minRent: Long?, maxRent: Long?): String? = when {
     minRent != null && maxRent != null -> stringResource(R.string.market_applied_price_range, formatNumber(minRent), formatNumber(maxRent))
     minRent != null -> stringResource(R.string.market_applied_min_price, formatNumber(minRent))
     maxRent != null -> stringResource(R.string.market_applied_max_price, formatNumber(maxRent))
@@ -591,7 +613,7 @@ internal fun LocalDate.marketDate(): String = format(MarketDateFormatter)
 @Composable
 internal fun availability(listing: Listing): String = listing.availableFrom?.let {
     stringResource(R.string.market_appearance_date, it.format(MarketShortDateFormatter))
-} ?: stringResource(R.string.market_available_now)
+} ?: stringResource(if (listing.publication == null) R.string.market_available_now else R.string.market_cost_unknown)
 
 @Composable
 internal fun districtLabel(district: District): String = stringResource(when (district) {

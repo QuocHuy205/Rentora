@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.domain.Amenity
 import vn.rentora.app.feature.marketplace.domain.District
@@ -62,7 +62,9 @@ internal fun ListingFiltersScreen(
     listings: List<Listing>,
     onApply: (ListingFilters) -> Unit,
     onClose: () -> Unit,
+    catalog: vn.rentora.app.feature.marketplace.domain.Catalog? = null,
 ) {
+    var code by rememberSaveable { mutableStateOf(initial.areaCode) }
     var district by rememberSaveable { mutableStateOf(initial.district) }
     var districtQuery by rememberSaveable { mutableStateOf("") }
     var roomType by rememberSaveable { mutableStateOf(initial.type) }
@@ -73,14 +75,16 @@ internal fun ListingFiltersScreen(
     var moveInDay by rememberSaveable { mutableStateOf(initial.moveInOn?.toEpochDay()) }
     var choosingDate by rememberSaveable { mutableStateOf(false) }
     val moveInDate = moveInDay?.let { LocalDate.ofEpochDay(it) }
-    var amenities by rememberSaveable { mutableStateOf<List<String>>(ArrayList(initial.amenities.map(Amenity::name))) }
+    var amenities by rememberSaveable { mutableStateOf<List<String>>(ArrayList(if (catalog != null) initial.amenityCodes else initial.amenities.map(Amenity::name))) }
     val filters = ListingFilters(
+        areaCode = code,
+        amenityCodes = if (catalog != null) amenities.toSet() else emptySet(),
         district = district,
         type = roomType,
-        minRent = minimum.toIntOrNull(),
-        maxRent = maximum.toIntOrNull(),
+        minRent = minimum.toLongOrNull(),
+        maxRent = maximum.toLongOrNull(),
         minArea = minimumArea.toIntOrNull(),
-        amenities = Amenity.entries.filter { it.name in amenities }.toSet(),
+        amenities = if (catalog != null) emptySet() else Amenity.entries.filter { it.name in amenities }.toSet(),
         sort = sort,
         moveInOn = moveInDate,
     )
@@ -93,6 +97,7 @@ internal fun ListingFiltersScreen(
         topBar = {
             RentoraTopAppBar(title = stringResource(R.string.market_filter), onBack = onClose) {
                 TextButton(onClick = {
+                    code = null
                     district = null
                     districtQuery = ""
                     roomType = null
@@ -113,7 +118,7 @@ internal fun ListingFiltersScreen(
                         onClick = { onApply(filters) },
                         enabled = validPrice,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 52.dp),
-                    ) { Text(stringResource(R.string.market_apply, count)) }
+                    ) { Text(if (catalog != null) stringResource(R.string.market_apply_remote) else stringResource(R.string.market_apply, count)) }
                 }
             }
         },
@@ -131,8 +136,10 @@ internal fun ListingFiltersScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 FilterChips {
-                    MarketChip(stringResource(R.string.market_all_districts), district == null) { district = null }
-                    District.entries.forEach { item ->
+                    MarketChip(stringResource(R.string.market_all_districts), district == null && code == null) { district = null; code = null }
+                    if (catalog != null) catalog.areas.forEach { (key, label) ->
+                        if (districtMatches(label, districtQuery)) MarketChip(label, key == code) { code = key }
+                    } else District.entries.forEach { item ->
                         val label = districtLabel(item)
                         if (districtMatches(label, districtQuery)) {
                             MarketChip(label, item == district) { district = item }
@@ -176,7 +183,10 @@ internal fun ListingFiltersScreen(
             }
             FilterSection(stringResource(R.string.market_amenities)) {
                 FilterChips {
-                    Amenity.entries.forEach { amenity ->
+                    if (catalog != null) catalog.amenities.forEach { (key, label) ->
+                        val selected = key in amenities
+                        MarketChip(label, selected) { amenities = ArrayList(if (selected) amenities - key else amenities + key) }
+                    } else Amenity.entries.forEach { amenity ->
                         val selected = amenity.name in amenities
                         MarketChip(amenityLabel(amenity), selected) {
                             amenities = ArrayList(if (selected) amenities - amenity.name else amenities + amenity.name)
@@ -276,9 +286,9 @@ private fun RentRangeSlider(filters: ListingFilters, enabled: Boolean, onChange:
     }
 }
 
-private const val SliderMinRent = 1_500_000
-private const val SliderOpenMaxRent = 12_000_000
-private const val SliderRentIncrement = 100_000
+private const val SliderMinRent = 1_500_000L
+private const val SliderOpenMaxRent = 12_000_000L
+private const val SliderRentIncrement = 100_000L
 
 internal fun ListingFilters.sliderPriceRange(): ClosedFloatingPointRange<Float> {
     val upper = (maxRent ?: SliderOpenMaxRent).coerceIn(SliderMinRent, SliderOpenMaxRent)
@@ -292,7 +302,7 @@ internal fun ListingFilters.applySliderPriceRange(value: ClosedFloatingPointRang
     val endDelta = abs(value.endInclusive - displayed.endInclusive)
     // Only the moved thumb replaces its field. Typed prices may be more precise or outside the slider scale.
     return when {
-        startDelta > endDelta -> copy(minRent = sliderRent(value.start).coerceAtMost(maxRent ?: Int.MAX_VALUE))
+        startDelta > endDelta -> copy(minRent = sliderRent(value.start).coerceAtMost(maxRent ?: Long.MAX_VALUE))
         endDelta > 0 -> {
             val upper = sliderRent(value.endInclusive).takeIf { it < SliderOpenMaxRent }
             copy(maxRent = upper?.coerceAtLeast(minRent ?: 0))
@@ -301,7 +311,8 @@ internal fun ListingFilters.applySliderPriceRange(value: ClosedFloatingPointRang
     }
 }
 
-private fun sliderRent(value: Float): Int = ((value / SliderRentIncrement).roundToInt() * SliderRentIncrement)
+private fun sliderRent(value: Float): Long =
+    ((value.roundToLong() + SliderRentIncrement / 2) / SliderRentIncrement * SliderRentIncrement)
     .coerceIn(SliderMinRent, SliderOpenMaxRent)
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -319,7 +330,7 @@ internal fun NumberInput(
     label: Int,
     modifier: Modifier = Modifier,
     error: Boolean = false,
-    maxLength: Int = 9,
+    maxLength: Int = 13,
 ) {
     OutlinedTextField(
         value,
