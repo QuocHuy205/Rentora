@@ -2,7 +2,7 @@
 
 ## Baseline và thiết kế
 
-Foundation đã chốt tại `69c0a4f`, kế thừa bằng chứng nghiệm thu `c57d84a`. [Biên bản Foundation](RENTORA_TECHNICAL_FOUNDATION.md#224-nghiệm-thu-các-hạng-mục-cloud-dev-còn-lại) · [Trạng thái Authentication hiện tại](#phase-0106--authentication-finalization)
+Foundation đã chốt tại `69c0a4f`, kế thừa bằng chứng nghiệm thu `c57d84a`. [Biên bản Foundation](RENTORA_TECHNICAL_FOUNDATION.md#224-nghiệm-thu-các-hạng-mục-cloud-dev-còn-lại) · [Trạng thái Authentication hiện tại](#phase-0106--authentication-finalization) · [Phase 02 trên Dev](#phase-0206--real-data-foundation--mvp-1)
 
 Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp trang, đọc Design Context và ảnh tham chiếu theo nhóm màn hình. Figma có 29 biến primitive và 17 biến semantic, với Light và Dark. Giá trị primary đối chiếu lần lượt là `#285DAB` và `#8CB4F4`. Plugin API ghi nhận 0 điểm bắt đầu prototype và 0 node có liên kết prototype. Điều hướng theo đặc tả hệ thống. [Figma W1](https://www.figma.com/design/5wsmv993yjNPk9B80VtqGO/Untitled?node-id=0-1) · [Điều hướng và kiểm kê màn hình](RENTORA_SYSTEM_DESIGN.md#19-screen-inventory--navigation)
 
@@ -12,15 +12,15 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 
 | Màn hình | Frame W1 | Trạng thái | Phạm vi có trong mã và phần cần hoàn thiện |
 | --- | --- | --- | --- |
-| S01 Khám phá và tìm kiếm | `40:1353`, `48:3090`, `48:2943` | MOCK FUNCTIONAL | Có khung chờ tải lần đầu. AVD đã kiểm lỗi khi chưa có dữ liệu, giữ danh sách khi mất mạng nếu còn cache, thử lại, bộ lọc rỗng và khôi phục vị trí cuộn khi quay lại từ chi tiết. |
-| S02 Bộ lọc và địa bàn | `40:1237` | MOCK FUNCTIONAL | AVD kiểm khoảng giá sai, Đặt lại, giữ và bỏ ngày vào ở. Chọn Dưới 3 triệu đồng bộ hai ô với thanh trượt W1. Kéo đầu trên đến `12 tr+` bỏ giá tối đa và trả đủ bốn phòng mẫu. Dùng danh sách theo quyết định bản đồ OD-01a. |
-| S03 Chi tiết phòng và ảnh | `40:1102`, `40:1061` | MOCK FUNCTIONAL | Chi tiết, thư viện, xem ảnh lớn, phí cố định/ước tính, cọc riêng và tác vụ qua auth gate. AVD đã kiểm tin thiếu ảnh, nhóm ảnh trống, lỗi tải rồi thử lại, link tin không khả dụng và quay về đúng vị trí danh sách. |
+| S01 Khám phá và tìm kiếm | `40:1353`, `48:3090`, `48:2943` | DATA INTEGRATED | `search_listings` theo cursor, từ khóa trên kết quả công khai, sắp xếp và tải tiếp. Có cache công khai ngắn khi ngoại tuyến. |
+| S02 Bộ lọc và địa bàn | `40:1237` | DATA INTEGRATED | Danh mục `areas` và `amenities` từ Dev, giá BIGINT có cận mở, ngày vào ở, loại phòng và diện tích. AVD áp dụng địa bàn tổng hợp. |
+| S03 Chi tiết phòng và ảnh | `40:1102`, `40:1061` | DATA INTEGRATED | `listing_detail` và ảnh ký. Đã kiểm giá, cọc, phí, riêng tư, ID sai và tin bị ẩn. Tác vụ kết nối thuộc Phase 03. |
 | S04 Authentication | `40:299`, `41:1482`, `41:1551`, `41:1583`, `41:1615`, `41:1651`, `48:3165`, `48:3219`, `48:3234`, `49:3290` | DATA INTEGRATED | Phiên Dev và Google OAuth Hosted PASS. Email tích hợp thật, E2E local PASS. Xem phạm vi nghiệm thu [Phase 01](#phase-0106--authentication-finalization). |
 | S05 Tài khoản | `40:375`, `48:3002`, `48:2780`, `48:2817`, `48:2860`, `48:2907`, `48:3059` | DATA INTEGRATED | Hồ sơ, ảnh riêng tư, đổi mật khẩu và yêu cầu xóa dùng hợp đồng thật trên Dev. Giao diện và công tắc thông báo theo phiên. Chưa chạy Google step-up với nhà cung cấp thật. |
-| S06 Phòng đã lưu | `40:162`, `48:3177` | MOCK FUNCTIONAL | AVD kiểm lỗi tải, diện tích/ngày vào ở, tin không còn khả dụng và trạng thái trống. Màn trống ở chế độ người thuê hiển thị thanh điều hướng với Tài khoản được chọn. Đã kiểm chuyển sang Tin nhắn, mở lại từ Tài khoản và giữ đúng đường quay về khi mở từ chế độ chủ trọ. |
-| S07 Tổng quan chủ trọ | `40:876` | MOCK FUNCTIONAL | Tổng quan, chọn nhà, chỉ số và tác vụ theo phạm vi. KPI thay đổi khi phòng trả được xác nhận. AVD đã kiểm tài khoản chưa có nhà có nút tạo nhà và phạm vi đã thu hồi hiện thông báo từ chối truy cập. |
-| S08 Nhà và phòng | `40:487`, `40:697` | MOCK FUNCTIONAL | AVD kiểm tạo, sửa, lọc, lưu trữ và chặn lưu trữ khi còn người thuê. Hộp quyền thành viên có đúng một nút có nhãn và trạng thái cho mỗi quyền. Sau trả phòng, P.301 về Trống và có thể tạo hồ sơ nháp mới. |
-| S09 Tin đăng | `40:605`, `40:787` | MOCK FUNCTIONAL | AVD đã kiểm xem trước, mở lại nháp P.209 còn đúng tiêu đề và ảnh bìa, gửi duyệt lại P.208 bị từ chối và P.207 hết hạn, cùng tạm ẩn P.301. Danh sách chọn hiện mã phòng kèm tên nhà và bản xem trước dùng chung bảng chi phí với S03. |
+| S06 Phòng đã lưu | `40:162`, `48:3177` | DATA INTEGRATED | `my_favorites` và `set_favorite`. Đã kiểm lưu trùng, đồng bộ, ẩn nội dung, gỡ tin và đổi tài khoản. |
+| S07 Tổng quan chủ trọ | `40:876` | DATA INTEGRATED | Chọn nhà và đọc `property_stats` theo quyền. Chi tiết thuê và tài chính chờ Phase 04. |
+| S08 Nhà và phòng | `40:487`, `40:697` | DATA INTEGRATED | CRUD nhà/phòng, phiên bản, lưu trữ, quyền thành viên và tham chiếu phòng theo G02. Chuyển chủ theo OD-04a. |
+| S09 Tin đăng | `40:605`, `40:787` | DATA INTEGRATED | Tạo, sửa, gắn ảnh, gửi duyệt, đọc trạng thái và lưu trữ. Pause được kiểm bằng RPC chủ nhà. Chưa kiểm riêng tất cả nhánh gửi lại từ UI. |
 | S10 Inbox | `40:214` | MOCK FUNCTIONAL | AVD kiểm ba tab trống, thử lại sau lỗi, Back và giữ bộ lọc. Chuông hiện chấm theo thông báo chưa đọc của chế độ hiện tại và đọc hết thông báo làm mất chấm, giữ nguyên bộ đếm hội thoại. |
 | S11 Hội thoại | `40:80` | MOCK FUNCTIONAL | AVD đã kiểm gửi lại tin lỗi, gửi tin mới, hội thoại đóng chỉ đọc và thu hồi quyền ngay khi đang mở. Khi thu hồi, màn hình ẩn nội dung, tác vụ và bản nháp, đồng thời mục trao đổi biến mất khỏi Inbox. |
 | S12 Lịch xem | `40:2`, `41:2079` | MOCK FUNCTIONAL | Đề xuất giờ, xác nhận, đổi lịch, hủy, xung đột, hoàn thành, vắng mặt và hết hạn. AVD kiểm giờ trùng giữ đề xuất, vắng mặt và hết hạn bỏ thao tác cũ. Lịch đã xác nhận hủy được và giữ trạng thái khi quay lại danh sách. |
@@ -32,7 +32,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | S18 Bảo trì | `41:1800` | MOCK FUNCTIONAL | AVD kiểm người thuê giữ bản nháp sau khi đóng trình chọn ảnh, đính kèm ảnh, thấy ảnh trên phiếu đã gửi và hủy kèm lý do. Chủ trọ tiếp nhận, xử lý, phản hồi, hoàn thành, mở lại rồi đóng phiếu. Ca JVM từ chối thao tác trên phiên bản cũ và hồ sơ ngoài phạm vi. |
 | S19 Gia hạn, trả phòng và đối soát | `43:8`, `41:1876`, `43:84` | MOCK FUNCTIONAL | Trước khi gửi gia hạn P.302, hiện số ngày còn lại, phiên bản kế tiếp, ngày kỳ mới và giá thuê/cọc hiện tại. AVD kiểm ngày trả phòng định dạng Việt Nam, chỉ số cuối kỳ, hai số dư riêng theo AC-11, căn cứ khách ngoài và lịch sử các phiên bản đối soát. |
 | S20 Thông báo | `41:2008` | MOCK FUNCTIONAL | Inbox cá nhân, đánh dấu đã đọc, mở hóa đơn, bảo trì và bàn giao tại đúng bản ghi. AVD đã kiểm thông báo hội thoại cũ và thông báo P.302 bị chặn khi quyền tương ứng bị thu hồi. Chủ trọ giữ grant tài chính mở đúng hóa đơn P.302. |
-| S21 Báo cáo và xác minh | `40:1009`, `49:3248` | MOCK FUNCTIONAL | Form báo cáo hiện đúng tin, giá thuê và khu vực công khai. AVD kiểm gửi và mở đúng tin/lý do từ lịch sử, hủy hoặc chọn chứng từ xác minh, thử lại khi gửi lỗi, nộp lại hồ sơ hết hạn và trạng thái theo từng nhà. |
+| S21 Báo cáo và xác minh | `40:1009`, `49:3248` | DATA INTEGRATED | Đã kiểm biểu mẫu báo cáo, gửi trùng, lịch sử, tải chứng từ tổng hợp và gửi xác minh nhà. Xử lý kiểm duyệt thuộc S22. |
 | S22 Tác vụ moderator | Chưa có frame công khai cho ứng dụng | NOT STARTED | Queue/case, chứng cứ, step-up và audit là contract kiểm duyệt trong giai đoạn backend. Phạm vi MVP không có phân hệ moderator công khai hoặc Admin Web hoàn chỉnh. |
 
 ## Checkpoint bàn giao
@@ -49,7 +49,7 @@ Thiết kế Android dùng trang W1 (`0:1`). Đã kiểm kê 47 frame cấp tran
 | 8. UI Implementation Complete | UI IMPLEMENTATION COMPLETE | Đủ phạm vi S01–S21 cho ba MVP. Các luồng mẫu chính và trạng thái quan trọng đã chạy trên AVD. APK Debug build đạt, 82 unit test đạt, lint 0 lỗi, và bộ đếm log Android của Rentora Debug ghi 0 crash và 0 ANR trong lượt kiểm. |
 | 9. Database & Backend Implementation | DB-09 LOCAL PASS. Hosted Dev PARTIAL ở vận hành lịch | Hosted đã áp 59/59, parity 144 hợp đồng và 12 nhóm nghiệm thu Hosted đạt. Authentication Integration có thể bắt đầu trên Dev. Lịch worker và gửi live còn ngoài nghiệm thu. [DB-09](#db-09--backend-integration-acceptance) · [Kết quả Hosted](#hosted-auth-recovery-va-trien-khai) |
 | 10. Authentication Integration | Phase 01 đạt điều kiện tích hợp Dev. Nghiệm thu toàn phần PARTIAL | [AUTH-04 và kiểm thử](#phase-0106--authentication-finalization) · [Kế hoạch Authentication](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md) |
-| 11. Real Data Integration | GO trên Dev, chưa bắt đầu | Tích hợp nguồn thật qua repository, pagination, cache theo tài khoản và các luồng MVP trên Hosted Dev. |
+| 11. Real Data Integration | Phase 02 PASS trên Dev, Phase 03 GO | [MVP 1 và nghiệm thu](#phase-0206--real-data-foundation--mvp-1) · [Kiến trúc và phạm vi tiếp theo](RENTORA_REAL_DATA_INTEGRATION_PLAN.md) |
 | 12. FCM & Realtime Integration | Chưa bắt đầu | Kiểm subscription, token, điều hướng và quyền người nhận với dữ liệu nghiệp vụ. Kế thừa bằng chứng fixture Foundation. |
 | 13. Functional Testing | Chưa bắt đầu | Nghiệm thu AC-01–AC-12 trên chức năng thật, nhiều vai trò và trường hợp xung đột. |
 | 14. Security & Performance Review | Chưa bắt đầu | Kiểm quyền liên tài khoản/nhà, thông tin riêng tư, secret, cache, lỗi mạng, hiệu năng và trợ năng. |
@@ -367,7 +367,7 @@ Baseline `eb3691a`. Rentora-Dev `ACTIVE_HEALTHY`. Đã kiểm chỉ đọc Auth 
 
 ## Phase 01/06 — Authentication Finalization
 
-Baseline `303a807`. **Phase 02 GO trên Rentora-Dev. Nghiệm thu Authentication toàn phần PARTIAL.** S04/S05 dùng lại phiên Supabase Kotlin, Android Keystore, PKCE và `api.me`. Repository nghiệp vụ vẫn là mock. [Hợp đồng AUTH-04 và ranh giới Phase 02](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md#auth-04-và-ranh-giới-phase-02).
+Baseline `303a807`. **Phase 02 GO trên Rentora-Dev. Nghiệm thu Authentication toàn phần PARTIAL.** S04/S05 dùng lại phiên Supabase Kotlin, Android Keystore, PKCE và `api.me`. Tại thời điểm chốt Phase 01, repository nghiệp vụ còn là mock. [Hợp đồng AUTH-04 và ranh giới Phase 02](RENTORA_AUTHENTICATION_IMPLEMENTATION_PLAN.md#auth-04-và-ranh-giới-phase-02).
 
 | Mốc | Bằng chứng áp dụng |
 | --- | --- |
@@ -380,6 +380,19 @@ Baseline `303a807`. **Phase 02 GO trên Rentora-Dev. Nghiệm thu Authentication
 - **AVD và Hosted PASS 8/8 nhóm** trên `Rentora_Auth04_API_33` với hai Auth user tổng hợp và JWT thật. Kiểm khách, hồ sơ chưa hoàn tất → hoàn tất, dữ liệu sai 422, phiên bản cũ hoặc đổi payload cùng khóa 409, replay đúng phiên bản. Kiểm khôi phục và refresh, upload PNG → Edge → gắn ảnh → đọc lại, từ chối đọc trực tiếp, ký cho khách hoặc tài khoản khác, gắn chéo và sai phạm vi. Mở S05 và đổi chế độ hiển thị trên AVD.
 - **Quyền nhạy cảm.** Sau hơn 300 giây, backend trả 403 `STEP_UP_REQUIRED`. AVD từ chối sai chủ thể và sai mật khẩu, xác thực đúng rồi gửi lệnh riêng. `pending_deletion` có một yêu cầu, một bản ghi outbox, replay cùng ID. Từ chối sửa hồ sơ và cấp URL mới. Chuyển sang tài khoản thứ hai, đổi mật khẩu, đăng xuất, từ chối mật khẩu cũ, nhận mật khẩu mới, chặn tài khoản hạn chế và phiên bị thu hồi.
 - **Hồi quy có trọng tâm.** Chạy `-SessionOnly` sau khi sửa dọn phiên bị từ chối và chạy lại sau khi tách vòng đời lệnh đã xác nhận khỏi màn hình. Mỗi lượt 3/3 nhóm đạt. Đăng nhập lại sau thu hồi không cần tự đăng xuất trước. Tài khoản hạn chế vẫn bị chặn. Đã dọn ảnh thử và Auth user của từng lượt, giữ lịch sử tài khoản và audit. Fixture do Admin xác nhận chỉ kiểm phiên và lệnh tài khoản. [Cách chạy](README.md#kiểm-tra-s05-và-vòng-đời-tài-khoản-trên-dev).
+
+## Phase 02/06 — Real Data Foundation & MVP 1
+
+Baseline `8968f65`. **PASS trong phạm vi tích hợp MVP 1 trên Rentora-Dev. Phase 03 GO.** [Kế hoạch và sơ đồ màn hình → API](RENTORA_REAL_DATA_INTEGRATION_PLAN.md) · [Chạy kiểm thử](README.md#dữ-liệu-thật-mvp-1-trên-dev). Không có migration hoặc thay đổi cấu hình Hosted. Giữ 59 migration và 144 hợp đồng. Dev không chuyển về mẫu khi lỗi.
+
+- **Android** · JDK 17 chạy `:app:assembleDebug :app:assembleDebugAndroidTest lintDebug testDebugUnitTest :app:checkDebugAarMetadata` thành công. Gradle xác nhận `room-runtime-android:2.8.5`. 149/149 unit test qua (131 app, 18 core network), tăng 24, không bỏ qua. Lint 0 lỗi, 28 cảnh báo và 1 gợi ý. Unit test gồm DTO, lỗi HTTP, đường dẫn ảnh, đồng thời và hủy, khóa khi mất phản hồi, đổi ảnh nháp, dữ liệu đến trễ, kiểm phiên, ViewModel khám phá và quản lý.
+- **AVD và Hosted** · [Kịch bản kiểm tra](supabase/validation/hosted/marketplace.mjs) trên `Rentora_Auth04_API_33`, API 33. Lượt cuối qua 9 nhóm kịch bản gồm chuẩn bị, đối chiếu máy chủ và [Android instrumentation](app/src/androidTest/java/vn/rentora/app/validation/MarketplaceValidation.kt), cộng 6 bước Compose cho 8 màn hình. Hai tài khoản dùng JWT của SDK, kiểm Auth user khác Rentora account qua `api.me`. Moderator fixture AAL2 chỉ xử lý tài nguyên thử của đúng nhà, không có quyền này trong Android.
+- **A, B, I** · Khách đọc danh mục tổng hợp, lọc ngày, loại phòng, diện tích, giá và tiện ích, sắp xếp, qua hai trang có cursor, mở chi tiết, ảnh ký và từ chối ID sai. Kiểm không có địa chỉ riêng, ID nhà hoặc phòng trong projection. Hai tin có giá trên 32 bit, diện tích 20,75 m², kiểm tổng tiền cố định và cọc riêng. Tắt Wi-Fi và dữ liệu di động của AVD, đọc Room công khai rồi nối lại. Đã sửa đọc thời hạn có offset và đếm riêng ảnh `ready`.
+- **C, E, J** · Lưu hai lần được một mục. Tài khoản khác không thấy mục lưu. Cùng thành viên lần lượt chỉ được xem tin, phòng, tài chính rồi bị thu hồi. Đã kiểm chặn đọc chéo nhà, ẩn địa chỉ/danh sách thành viên, phần thống kê ngoài quyền trả về trống, JWT cũ không đọc được tin quản lý. Sau khi chủ nhà tạm ẩn tin qua RPC, không cấp URL mới cho người đã mất quyền. Mục đã lưu chỉ còn ID và vẫn gỡ được. Không suy diễn thu hồi tức thời URL đã cấp.
+- **D, F, G, H** · Android tạo, sửa và lưu trữ nhà/phòng, kiểm xung đột phiên bản, thêm quản lý, tạo và sửa nháp, tải ảnh PNG tổng hợp qua Storage/Edge, gắn và gửi duyệt, tải chứng từ xác minh nhà và kiểm lịch sử, báo cáo trùng chỉ có một hồ sơ. Chọn nhà và đối chiếu số phòng, thực thu tháng hiện hành theo quyền. Kiểm thao tác lưu trữ tin đã tạm ẩn. Các ràng buộc chặn lưu trữ vì thuê và sổ tài chính kế thừa kiểm thử DB, không tạo hợp đồng để lặp lại.
+- **Phạm vi bằng chứng** · Compose kiểm S01 tìm tin trong danh sách, S02 chọn địa bàn, S03 chi tiết, S06 phòng đã lưu, S07 chọn nhà, S08 tham chiếu phòng, S09 danh sách tin, S21 biểu mẫu báo cáo. Kịch bản nhận cả hai thứ tự tin. Kiểm ghi bằng repository Android, không tuyên bố tự động bấm hết biểu mẫu hay kiểm trình chọn tệp hệ thống. Kiểm gửi lại tin bị từ chối, hết hạn hoặc tạm ẩn và thứ tự ảnh ở mức unit. Sau lượt AVD đã siết nhập số, ẩn nhãn suy đoán khi thiếu quyền và sửa nhãn hiển thị, kiểm lại bằng Gradle.
+- **Dọn fixture** · Lượt cuối lưu trữ hai nhà, gỡ ba Auth user, thu hồi quyền kiểm duyệt và bỏ danh mục tổng hợp khỏi danh sách hoạt động. Lượt đầu bị ngắt khi máy ngủ đã dọn riêng theo đúng nhóm. Truy vấn cuối cả năm lượt xác nhận 0 Auth user thử, 0 nhà/tin hoạt động, 0 quyền hoặc phạm vi moderator còn hiệu lực, 0 danh mục thử hoạt động và 0 tệp staged. Giữ 10 nhà đã lưu trữ, 9 tài sản ready, lịch sử và audit theo chính sách.
+- **Chưa mở** · Địa bàn thật và quy trình pilot OD-02a/OD-04a, chuyển chủ hai phía AAL2, nghiệp vụ Phase 03/04, SMTP và App Links theo quyết định Auth. Không kích hoạt gửi thật hoặc worker. S07 chỉ tích hợp phạm vi chỉ số nêu trên.
 
 ## Bằng chứng UI trên AVD
 

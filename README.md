@@ -225,7 +225,7 @@ Dùng PowerShell 7, Node 24 và Docker Desktop. Lane a cài mới ở cổng API
 
 ## Authentication trên Dev
 
-AUTH-01 dùng lại Supabase Auth PKCE và Android Keystore. Khi khởi động hoặc đổi phiên, app xác minh Auth user và đọc `api.me` trước khi mở màn hình riêng tư. Hồ sơ và ảnh đại diện dùng API, Storage riêng tư và Edge của Dev. Dữ liệu nghiệp vụ vẫn dùng mock. Chế độ Người thuê/Chủ trọ chỉ đổi giao diện. Debug có thể chạy UI demo khi cấu hình `disabled` hoặc mở một kịch bản QA.
+AUTH-01 dùng lại Supabase Auth PKCE và Android Keystore. Khi khởi động hoặc đổi phiên, app xác minh Auth user và đọc `api.me` trước khi mở màn hình riêng tư. Hồ sơ và ảnh đại diện dùng API, Storage riêng tư và Edge của Dev. Các màn hình MVP 1 dùng dữ liệu Dev như mô tả bên dưới. Chế độ Người thuê/Chủ trọ chỉ đổi giao diện. Debug có thể chạy UI demo khi cấu hình `disabled` hoặc mở một kịch bản QA.
 
 Chạy unit test với `.\gradlew.bat :app:testDebugUnitTest :core:network:testDebugUnitTest`. Script `supabase/validation/hosted/auth01.ps1` kiểm Auth/Data API trên Rentora-Dev bằng fixture tổng hợp và xác minh dọn tài khoản. Để kiểm AVD, cài APK Debug môi trường `dev` và APK kiểm thử lên AVD riêng `Rentora_Auth01_API_33`. Truyền serial của thiết bị qua `-Emulator emulator-<port>`. Credential tổng hợp đến APK kiểm thử qua socket tạm trong bộ nhớ. Credential quản trị chỉ dùng ở máy chạy script.
 
@@ -255,6 +255,18 @@ Với APK `dev`, từ Khám phá chọn **Phòng đã lưu → Tiếp tục vớ
 - **Dev** dùng AVD AUTH-01. Sau đăng nhập Google thật với tài khoản thử được phép, chạy `auth03_first`. Ca này kiểm tra phiên, lưu tạm cặp ID mã hóa trong kho no-backup của AVD và đăng xuất phiên trên thiết bị. Đăng nhập lại bằng cùng tài khoản, chạy `auth03_repeat` để so sánh hai ID và xóa mốc đối chiếu.
 
 **HTTPS App Links chưa được xác minh.** Release cần domain do dự án kiểm soát, chứng chỉ Play App Signing và `https://<domain>/.well-known/assetlinks.json` cho `vn.rentora.app`. Khi có đủ điều kiện, thêm đúng route HTTPS vào manifest với `autoVerify`, parser và allowlist Supabase theo variant. Kiểm tra bằng `adb shell pm get-app-links vn.rentora.app` và mở link thật từ ngoài app. Custom scheme chỉ dùng trên Debug. [Xác minh App Links](https://developer.android.com/training/app-links/verify-android-applinks)
+
+## Dữ liệu thật MVP 1 trên Dev
+
+S01–S03, S06–S09 và S21 dùng Data API, Storage riêng và Edge hiện có. Xem [hợp đồng, cache và phạm vi từng màn hình](RENTORA_REAL_DATA_INTEGRATION_PLAN.md). S07 chỉ hiện số liệu được cấp từ `property_stats`. Chức năng liên lạc, thuê và tài chính chi tiết vẫn thuộc các giai đoạn tiếp theo. Danh mục hoặc tin trống trên Dev có thể là kết quả đúng. App không tự chèn dữ liệu mẫu.
+
+Để kiểm tra, cấu hình Debug `dev`, dùng JDK 17, PowerShell 7, Node và Supabase CLI đã đăng nhập với quyền tạo và dọn fixture Rentora-Dev. Dùng AVD thử riêng `Rentora_Auth04_API_33` đang đăng xuất, không chứa dữ liệu cá nhân. Ví dụ với serial `emulator-5566` sau khi đối chiếu tên AVD và cài cả hai APK Debug vừa build.
+
+```powershell
+.\supabase\validation\hosted\auth01.ps1 -Marketplace -Emulator emulator-5566
+```
+
+Script kiểm đích, tạo tạm ba tài khoản, địa bàn và tiện ích riêng, dùng moderator tổng hợp AAL2 giới hạn theo nhà để duyệt hai tin thử có thời hạn ngắn. Trong lúc chạy, tin tổng hợp có thể xuất hiện trên Dev. Script tắt rồi khôi phục mạng AVD để kiểm tra Room. Đừng đóng AVD hoặc cho máy ngủ giữa lượt. Kiểm tra kết quả dọn Auth, quyền tạm, danh mục, đối tượng staged và việc ẩn tin. Lịch sử giao dịch, audit và chứng từ đã gắn được giữ theo chính sách. Không dùng reset hoặc xóa hàng loạt. Nếu lượt chạy ngắt sau khi đã lưu trữ và thu hồi quyền, `-RecoverMarketplace` chỉ dùng riêng với mã chính xác của nhóm đã kiểm tra, không nhận serial.
 
 ## Kết nối dịch vụ dev khi có tài khoản
 
