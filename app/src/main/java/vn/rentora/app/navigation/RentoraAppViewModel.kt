@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
-import javax.inject.Provider
+import vn.rentora.app.data.AccountScope
+import vn.rentora.core.network.SupabaseDataApi
+import vn.rentora.app.feature.marketplace.data.DevMarketplace
+import vn.rentora.app.feature.marketplace.data.RoomPublicCache
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -17,7 +20,6 @@ import vn.rentora.app.feature.auth.AccountSession
 import vn.rentora.app.feature.account.AccountViewModel
 import vn.rentora.app.feature.auth.MockEmailVerification
 import vn.rentora.app.feature.auth.SessionRepository
-import vn.rentora.app.feature.marketplace.domain.MarketplaceRepository
 import vn.rentora.app.feature.marketplace.presentation.MarketplaceViewModel
 import vn.rentora.core.network.SupabaseInteractiveAuth
 
@@ -35,7 +37,8 @@ internal data class AppUiState(
 internal class RentoraAppViewModel @Inject constructor(
     private val savedState: SavedStateHandle,
     private val sessions: SessionRepository,
-    private val marketplace: Provider<MarketplaceRepository>,
+    private val backend: SupabaseDataApi,
+    private val cache: RoomPublicCache,
     val interactiveAuth: SupabaseInteractiveAuth,
 ) : ViewModel() {
     val mockEmailVerification = MockEmailVerification(savedState)
@@ -62,7 +65,10 @@ internal class RentoraAppViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AppUiState(session = AccountSession.Initializing))
 
-    fun createMarketplaceViewModel() = MarketplaceViewModel(marketplace.get(), SavedStateHandle())
+    fun createMarketplaceViewModel() = MarketplaceViewModel(
+        DevMarketplace(backend, AccountScope(sessions.accounts), cache), SavedStateHandle(),
+    )
+
 
     fun retrySession() = sessions.accounts.retry()
 
