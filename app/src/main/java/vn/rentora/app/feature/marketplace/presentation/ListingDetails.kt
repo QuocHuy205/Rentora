@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import vn.rentora.app.R
 import vn.rentora.app.feature.marketplace.domain.Listing
 import vn.rentora.app.feature.marketplace.domain.ListingCosts
+import vn.rentora.app.feature.marketplace.domain.areaLabel
 import vn.rentora.app.feature.marketplace.domain.ListingFeed
 import vn.rentora.app.feature.marketplace.domain.PhotoCategory
 import vn.rentora.core.designsystem.RentoraIcon
@@ -150,33 +151,34 @@ internal fun ListingDetailsScreen(
                         Text(stringResource(R.string.market_price_month, formatNumber(listing.rent)), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                         Text(stringResource(R.string.market_deposit_short, formatNumber(listing.deposit)), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                     }
-                    Text(stringResource(R.string.market_size_and_occupants, listing.areaSquareMeters, listing.maxOccupants), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.market_size_and_occupants, listing.areaLabel, listing.maxOccupants), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         RentoraIcon(RentoraSymbol.Location, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(stringResource(R.string.market_approx_address, listing.areaName), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                ListingCostSection(
+                if (listing.publication != null) PublishedCosts(listing.publication.fees, listing.rent, listing.deposit, listing.publication) else ListingCostSection(
                     listing.id,
                     ListingCosts(
                         listing.rent.toLong(),
                         listing.deposit.toLong(),
-                        listing.fixedServiceFee.toLong(),
-                        listing.electricityPerKwh.toLong(),
-                        listing.waterPerPerson.toLong(),
+                        listing.fixedServiceFee,
+                        listing.electricityPerKwh,
+                        listing.waterPerPerson,
                     ),
                     listing.maxOccupants,
                     Modifier.padding(16.dp),
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 DetailSection {
-                    Text(stringResource(R.string.market_rules), style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(if (listing.publication == null) R.string.market_rules else R.string.market_listing_description), style = MaterialTheme.typography.titleLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listing.publication?.facilities?.values?.forEach { Text(it) }
                         listing.amenities.forEach { amenity -> Text(amenityLabel(amenity)) }
                     }
                     Text(listing.rules, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                DetailSection {
+                if (listing.publication == null) DetailSection {
                     Text(listing.contactDisplayName, style = MaterialTheme.typography.titleMedium)
                     Text(listing.contactDescription, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -333,7 +335,7 @@ private fun GalleryPhotos(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         MarketChip(stringResource(R.string.market_all_photos, listing.photos.size), category == null) { onCategory(null) }
-        PhotoCategory.entries.forEach { choice -> MarketChip(photoCategory(choice), choice == category) { onCategory(choice) } }
+        if (listing.publication == null) PhotoCategory.entries.forEach { choice -> MarketChip(photoCategory(choice), choice == category) { onCategory(choice) } }
     }
     val displayed = listing.photos.withIndex().filter { category == null || it.value.category == category }
     if (displayed.isEmpty()) {
@@ -341,7 +343,7 @@ private fun GalleryPhotos(
     } else {
         LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             items(displayed, key = { it.index }) { (index, photo) ->
-                val label = photoCategory(photo.category)
+                val label = if (listing.publication != null) listing.title else photoCategory(photo.category)
                 val description = stringResource(R.string.market_gallery_photo_description, index + 1, listing.photos.size, label)
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.fillMaxWidth().aspectRatio(1.36f).clip(RoundedCornerShape(16.dp))
@@ -426,7 +428,10 @@ internal fun FavoritesScreen(
                         LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                     MarketFeedStatus(listingFeed.status, onRetry)
-                    if (listingFeed.savedIds.isEmpty()) {
+                    if (feed.requests.checkingFavorites) RentoraLoading(Modifier.fillMaxSize(), stringResource(R.string.market_favorites_loading))
+                    else if (feed.requests.favoritesFailed) MarketMessage(RentoraSymbol.Lock, stringResource(R.string.market_load_error),
+                        stringResource(R.string.market_load_error_help), stringResource(R.string.market_retry), onRetry)
+                    else if (listingFeed.savedIds.isEmpty()) {
                         MarketMessage(
                             icon = RentoraSymbol.Heart,
                             title = stringResource(R.string.market_empty_favorites),
@@ -445,7 +450,7 @@ internal fun FavoritesScreen(
 
 @Composable
 private fun FavoritesList(feed: ListingFeed.Available, onListing: (String) -> Unit, onRemove: (String) -> Unit) {
-    val listingsById = feed.listings.associateBy(Listing::id)
+    val listingsById = (feed.favorites ?: feed.listings).associateBy(Listing::id)
     LazyColumn(Modifier.fillMaxSize()) {
         items(feed.savedIds.toList(), key = { it }) { id ->
             val item = listingsById[id]
@@ -483,7 +488,7 @@ private fun FavoritesList(feed: ListingFeed.Available, onListing: (String) -> Un
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(item.title, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            stringResource(R.string.market_saved_listing_meta, districtLabel(item.district), item.areaSquareMeters, availability(item)),
+                            stringResource(R.string.market_saved_listing_meta, item.district?.let { districtLabel(it) } ?: item.areaName, item.areaLabel, availability(item)),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -494,5 +499,36 @@ private fun FavoritesList(feed: ListingFeed.Available, onListing: (String) -> Un
                 HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.outline)
             }
         }
+    }
+}
+
+@Composable
+internal fun PublishedCosts(
+    fees: List<vn.rentora.app.feature.marketplace.domain.PriceLine>,
+    rent: Long?,
+    deposit: Long?,
+    publication: vn.rentora.app.feature.marketplace.domain.Publication? = null,
+) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (publication?.hostVerified == true) Text(stringResource(R.string.market_verified_host), color = MaterialTheme.colorScheme.primary)
+        if (publication?.listingVerified == true) Text(stringResource(R.string.market_verified_listing), color = MaterialTheme.colorScheme.primary)
+        Text(stringResource(R.string.market_monthly_cost_heading), style = MaterialTheme.typography.titleLarge)
+        CostLine(stringResource(R.string.market_rent_cost), rent)
+        fees.forEach { fee ->
+            val cadence = stringResource(if (fee.cadence == "once") R.string.market_once else R.string.market_monthly)
+            val unit = when (fee.mode) {
+                "per_person" -> fee.unit ?: stringResource(R.string.market_person)
+                "per_use" -> fee.unit ?: stringResource(R.string.market_use)
+                else -> null
+            }
+            CostLine(listOfNotNull(fee.label, unit, cadence).joinToString(" · "), fee.amount)
+        }
+        val monthly = fees.filter { it.cadence == "monthly" }
+        val total = publication?.knownMonthly ?: rent?.let { base ->
+            base + monthly.filter { it.mode == "fixed" }.sumOf { it.amount ?: 0L }
+        }
+        CostLine(stringResource(R.string.market_known_total), total)
+        if (publication?.unestimated ?: monthly.any { it.mode != "fixed" }) Text(stringResource(R.string.market_extra))
+        CostLine(stringResource(R.string.market_deposit_once), deposit)
     }
 }
